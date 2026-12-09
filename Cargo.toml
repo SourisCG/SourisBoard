@@ -1,0 +1,24 @@
+[workspace]
+members = ["crates/souris-core", "src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+uuid = { version = "1.0", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6.0"
+tempfile = "3.0"
+walkdir = "2.5"
+
+[workspace.dependencies.insta]
+version = "1.40"
+
+[workspace.dependencies.proptest]
+version = "1.6"

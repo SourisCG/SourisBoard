@@ -1,0 +1,6 @@
+packages:
+  - "packages/*"
+  - "share"
+
+allowBuilds:
+  esbuild: true

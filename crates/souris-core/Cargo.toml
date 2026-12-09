@@ -1,0 +1,24 @@
+[package]
+name = "souris-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core vault, registry, and filesystem primitives for SourisBoard."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+dirs = { workspace = true }
+tempfile = { workspace = true }
+walkdir = { workspace = true }
+blake3 = "1"
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+insta = { workspace = true }
+proptest = { workspace = true }

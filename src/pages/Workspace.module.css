@@ -1,0 +1,120 @@
+.workspace {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--bg-app);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-app) 86%, transparent);
+  backdrop-filter: blur(8px);
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+}
+
+.heading h1 {
+  font-size: var(--text-lg);
+}
+
+.heading p {
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  word-break: break-all;
+}
+
+.localBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.localBadge svg {
+  width: 12px;
+  height: 12px;
+}
+
+.hero {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--space-16) var(--space-6);
+  overflow: hidden;
+}
+
+.heroGlow {
+  position: absolute;
+  width: 520px;
+  height: 320px;
+  background: radial-gradient(
+    50% 50% at 50% 50%,
+    rgba(147, 39, 255, 0.12),
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.heroIcon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-xl);
+  background: var(--action-soft);
+  color: var(--action-text);
+}
+
+.heroIcon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.hero h2 {
+  position: relative;
+  margin-top: var(--space-4);
+  font-size: var(--text-2xl);
+}
+
+.hero p {
+  position: relative;
+  margin-top: var(--space-2);
+  max-width: 420px;
+  color: var(--text-secondary);
+}
+
+.actions {
+  position: relative;
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+
+.footer {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}

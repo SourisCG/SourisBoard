@@ -1,0 +1,72 @@
+.page {
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-8);
+  background: var(--bg-app);
+}
+
+.header h1 {
+  font-size: var(--text-2xl);
+}
+
+.header p {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+}
+
+.section {
+  margin-top: var(--space-8);
+  padding: var(--space-5);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+}
+
+.section h2 {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.field {
+  max-width: 360px;
+  margin-top: var(--space-3);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.swatch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.swatchColor {
+  height: 48px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.swatchLabel {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.swatch code {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
