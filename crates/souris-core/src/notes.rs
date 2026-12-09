@@ -217,8 +217,8 @@ impl NoteService {
     /// Reads a note by vault-relative path.
     pub fn read_note(&self, relative_path: &str) -> Result<NoteFile, NoteError> {
         let (relative, path) = self.existing_note(relative_path)?;
-        let content = fs::read_to_string(&path).map_err(|error| map_io(error, &path))?;
-        let content = normalize_document(&content);
+        let bytes = fs::read(&path).map_err(|error| map_io(error, &path))?;
+        let content = normalize_note_bytes(&bytes);
         let metadata = fs::metadata(&path).map_err(|error| map_io(error, &path))?;
 
         Ok(NoteFile {
@@ -241,7 +241,7 @@ impl NoteService {
     ) -> Result<SaveResult, NoteError> {
         let relative = normalize_relative_path(relative_path, true)?;
         let path = self.root.join(&relative);
-        let content = normalize_document(content);
+        let content = normalize_note_text(content);
 
         let exists = match fs::symlink_metadata(&path) {
             Ok(_) => true,
@@ -251,9 +251,9 @@ impl NoteService {
 
         if exists {
             let (_, existing_path) = self.existing_note(&relative)?;
-            let current = fs::read_to_string(&existing_path)
-                .map_err(|error| map_io(error, &existing_path))?;
-            let current = normalize_document(&current);
+            let current =
+                fs::read(&existing_path).map_err(|error| map_io(error, &existing_path))?;
+            let current = normalize_note_bytes(&current);
             let actual = hash_content(&current);
             if let Some(expected) = expected_hash {
                 if expected != actual {
@@ -356,12 +356,8 @@ impl NoteService {
 
             let path = entry.path();
             let relative = relative_from_root(&self.root, path)?;
-            let content = match fs::read_to_string(path) {
-                Ok(content) => content,
-                Err(error) if error.kind() == ErrorKind::InvalidData => continue,
-                Err(error) => return Err(map_io(error, path)),
-            };
-            let content = normalize_document(&content);
+            let bytes = fs::read(path).map_err(|error| map_io(error, path))?;
+            let content = normalize_note_bytes(&bytes);
             let stem = path
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
@@ -502,9 +498,37 @@ pub fn slugify(input: &str) -> String {
     slug
 }
 
-/// Returns the lowercase hexadecimal BLAKE3 hash of note content.
+/// Normalizes note text to the canonical form used for hashing and storage.
+///
+/// A leading UTF-8 BOM is stripped and CRLF/CR line endings become LF. This is
+/// the single definition shared by [`NoteService`] and the search index.
+pub fn normalize_note_text(content: &str) -> String {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    normalize_document(content)
+}
+
+/// Decodes note bytes lossily and returns canonical UTF-8 note text.
+///
+/// Invalid UTF-8 is replaced with U+FFFD instead of being skipped, so the file
+/// still receives a stable hash in both note and index code paths.
+pub fn normalize_note_bytes(bytes: &[u8]) -> String {
+    normalize_note_text(&String::from_utf8_lossy(bytes))
+}
+
+/// Returns the canonical lowercase hexadecimal BLAKE3 hash of raw note bytes.
+pub fn hash_note_bytes(bytes: &[u8]) -> String {
+    hash_content(&normalize_note_bytes(bytes))
+}
+
+/// Returns the canonical lowercase hexadecimal BLAKE3 hash of note text.
+///
+/// The input is normalized first (BOM stripped, CRLF/CR to LF), so the same
+/// logical note always produces the same hash regardless of the source
+/// platform's line endings.
 pub fn hash_content(content: &str) -> String {
-    blake3::hash(content.as_bytes()).to_hex().to_string()
+    blake3::hash(normalize_note_text(content).as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 fn slug_filename(slug: &str, counter: usize) -> String {

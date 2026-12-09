@@ -8,6 +8,8 @@ use souris_core::{
 };
 use tempfile::tempdir;
 
+const VALID_ID: &str = "00000000-0000-4000-8000-000000000001";
+
 fn write_marker(root: &std::path::Path, marker: &serde_json::Value) {
     let path = marker_path(root);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -164,7 +166,7 @@ fn open_rejects_unsupported_format_versions() {
     let dir = tempdir().unwrap();
     write_marker(
         dir.path(),
-        &json!({ "id": "abc", "name": "Vault", "formatVersion": 2 }),
+        &json!({ "id": VALID_ID, "name": "Vault", "formatVersion": 2 }),
     );
 
     let error = Vault::open(dir.path()).unwrap_err();
@@ -173,18 +175,40 @@ fn open_rejects_unsupported_format_versions() {
 }
 
 #[test]
-fn open_rejects_empty_ids_and_invalid_names() {
+fn open_rejects_empty_and_non_uuid_v4_ids() {
     let dir = tempdir().unwrap();
     let cases = [
-        json!({ "id": "   ", "name": "Vault", "formatVersion": 1 }),
-        json!({ "id": "abc", "name": "", "formatVersion": 1 }),
-        json!({ "id": "abc", "name": "a/b", "formatVersion": 1 }),
-        json!({ "id": "abc", "name": " padded ", "formatVersion": 1 }),
-        json!({ "id": "abc", "formatVersion": 1 }),
+        "",
+        "   ",
+        "abc",
+        "00000000-0000-1000-8000-000000000001",
+        "00000000-0000-4000-8000-00000000000g",
+        "00000000-0000-4000-8000-000000000001-extra",
+    ];
+
+    for (index, id) in cases.iter().enumerate() {
+        let root = dir.path().join(format!("id-case-{index}"));
+        write_marker(
+            &root,
+            &json!({ "id": id, "name": "Vault", "formatVersion": 1 }),
+        );
+        let error = Vault::open(&root).unwrap_err();
+        assert_eq!(error.code(), "invalid_vault", "case: {id:?}");
+    }
+}
+
+#[test]
+fn open_rejects_invalid_names() {
+    let dir = tempdir().unwrap();
+    let cases = [
+        json!({ "id": VALID_ID, "name": "", "formatVersion": 1 }),
+        json!({ "id": VALID_ID, "name": "a/b", "formatVersion": 1 }),
+        json!({ "id": VALID_ID, "name": " padded ", "formatVersion": 1 }),
+        json!({ "id": VALID_ID, "formatVersion": 1 }),
     ];
 
     for (index, marker) in cases.iter().enumerate() {
-        let root = dir.path().join(format!("case-{index}"));
+        let root = dir.path().join(format!("name-case-{index}"));
         write_marker(&root, marker);
         let error = Vault::open(&root).unwrap_err();
         assert_eq!(error.code(), "invalid_vault", "case {index}");
@@ -199,6 +223,155 @@ fn open_rejects_a_marker_path_that_is_a_directory() {
     let error = Vault::open(dir.path()).unwrap_err();
 
     assert_eq!(error.code(), "invalid_vault");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_rejects_a_symlinked_marker_directory() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let root = dir.path().join("vault");
+    fs::create_dir(&root).unwrap();
+    let real_marker_dir = outside.path().join("metadata");
+    fs::create_dir(&real_marker_dir).unwrap();
+    fs::write(
+        real_marker_dir.join("vault.json"),
+        serde_json::to_vec(&json!({
+            "id": VALID_ID,
+            "name": "Vault",
+            "formatVersion": FORMAT_VERSION
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    symlink(&real_marker_dir, root.join(".sourisboard")).unwrap();
+
+    let error = Vault::open(&root).unwrap_err();
+
+    assert_eq!(error.code(), "invalid_vault");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_rejects_a_symlinked_marker_file() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let root = dir.path().join("vault");
+    fs::create_dir_all(root.join(".sourisboard")).unwrap();
+    let outside_marker = outside.path().join("vault.json");
+    fs::write(
+        &outside_marker,
+        serde_json::to_vec(&json!({
+            "id": VALID_ID,
+            "name": "Vault",
+            "formatVersion": FORMAT_VERSION
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    symlink(&outside_marker, root.join(".sourisboard/vault.json")).unwrap();
+
+    let error = Vault::open(&root).unwrap_err();
+
+    assert_eq!(error.code(), "invalid_vault");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_rejects_content_directories_that_symlink_outside_the_vault() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let root = dir.path().join("vault");
+    Vault::create(&root, "Vault").unwrap();
+    fs::remove_dir(root.join("notes")).unwrap();
+    fs::create_dir(outside.path().join("notes")).unwrap();
+    symlink(outside.path().join("notes"), root.join("notes")).unwrap();
+
+    let error = Vault::open(&root).unwrap_err();
+
+    assert_eq!(error.code(), "invalid_vault");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_accepts_content_directories_that_symlink_inside_the_vault() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("vault");
+    Vault::create(&root, "Vault").unwrap();
+    fs::remove_dir(root.join("notes")).unwrap();
+    fs::create_dir(root.join("real-notes")).unwrap();
+    symlink(root.join("real-notes"), root.join("notes")).unwrap();
+
+    let vault = Vault::open(&root).unwrap();
+
+    assert_eq!(vault.name(), "Vault");
+}
+
+#[cfg(unix)]
+#[test]
+fn create_rejects_a_content_directory_symlink_escaping_the_root() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let root = dir.path().join("vault");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(outside.path().join("notes")).unwrap();
+    symlink(outside.path().join("notes"), root.join("notes")).unwrap();
+
+    let error = Vault::create(&root, "Vault").unwrap_err();
+
+    assert_eq!(error.code(), "invalid_vault");
+    assert!(!root.join(".sourisboard/vault.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn create_and_open_store_the_canonical_root() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    let real = dir.path().join("real-vault");
+    Vault::create(&real, "Vault").unwrap();
+    let alias = dir.path().join("alias");
+    symlink(&real, &alias).unwrap();
+
+    let opened = Vault::open(&alias).unwrap();
+
+    assert_eq!(opened.path(), fs::canonicalize(&real).unwrap());
+    assert_eq!(
+        opened.marker_path(),
+        fs::canonicalize(&real)
+            .unwrap()
+            .join(".sourisboard/vault.json")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn create_rejects_a_symlinked_marker_directory() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let root = dir.path().join("vault");
+    fs::create_dir(&root).unwrap();
+    let real_marker_dir = outside.path().join("metadata");
+    fs::create_dir(&real_marker_dir).unwrap();
+    symlink(&real_marker_dir, root.join(".sourisboard")).unwrap();
+
+    let error = Vault::create(&root, "Vault").unwrap_err();
+
+    assert_eq!(error.code(), "invalid_vault");
+    assert!(!real_marker_dir.join("vault.json").exists());
 }
 
 #[test]
@@ -216,7 +389,7 @@ fn detect_and_is_vault_distinguish_presence_from_validity() {
     let broken = dir.path().join("broken");
     write_marker(
         &broken,
-        &json!({ "id": "abc", "name": "Broken", "formatVersion": 99 }),
+        &json!({ "id": VALID_ID, "name": "Broken", "formatVersion": 99 }),
     );
     assert!(Vault::is_vault(&broken));
     assert!(Vault::detect(&broken).is_none());
@@ -342,6 +515,104 @@ fn move_to_a_child_of_the_vault_is_rejected() {
 
     assert_eq!(error.code(), "invalid_vault");
     assert!(Vault::open(dir.path()).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn move_to_rejects_a_destination_parent_symlink_into_the_source() {
+    use std::os::unix::fs::symlink;
+
+    let source_parent = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let source = source_parent.path().join("source");
+    let vault = Vault::create(&source, "Movable").unwrap();
+    let link = outside.path().join("link");
+    symlink(&source, &link).unwrap();
+    let destination = link.join("child");
+
+    let error = vault.move_to(&destination).unwrap_err();
+
+    assert_eq!(error.code(), "invalid_vault");
+    assert!(Vault::open(&source).is_ok());
+    assert!(!source.join("child").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn move_to_rejects_a_destination_parent_symlink_to_the_outside() {
+    use std::os::unix::fs::symlink;
+
+    let source_parent = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let source = source_parent.path().join("source");
+    let vault = Vault::create(&source, "Movable").unwrap();
+    let link = source_parent.path().join("link");
+    symlink(outside.path(), &link).unwrap();
+    let destination = link.join("child");
+
+    let error = vault.move_to(&destination).unwrap_err();
+
+    assert_eq!(error.code(), "invalid_vault");
+    assert!(Vault::open(&source).is_ok());
+    assert!(!outside.path().join("child").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn move_to_rejects_dangling_symlinks_in_vault_content() {
+    use std::os::unix::fs::symlink;
+
+    let source_parent = tempdir().unwrap();
+    let destination_parent = tempdir().unwrap();
+    let source = source_parent.path().join("source");
+    let vault = Vault::create(&source, "Movable").unwrap();
+    symlink(source.join("missing.md"), source.join("notes/dangling.md")).unwrap();
+    let destination = destination_parent.path().join("moved");
+
+    let error = vault.move_to(&destination).unwrap_err();
+
+    assert_eq!(error.code(), "io_error");
+    assert!(Vault::open(&source).is_ok());
+    assert!(!destination.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn move_to_rejects_absolute_symlinks_in_vault_content() {
+    use std::os::unix::fs::symlink;
+
+    let source_parent = tempdir().unwrap();
+    let destination_parent = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let source = source_parent.path().join("source");
+    let vault = Vault::create(&source, "Movable").unwrap();
+    let secret = outside.path().join("secret.md");
+    fs::write(&secret, "# Secret\n").unwrap();
+    symlink(&secret, source.join("notes/absolute.md")).unwrap();
+    let destination = destination_parent.path().join("moved");
+
+    let error = vault.move_to(&destination).unwrap_err();
+
+    assert_eq!(error.code(), "io_error");
+    assert!(Vault::open(&source).is_ok());
+    assert!(!destination.exists());
+}
+
+#[test]
+fn move_to_leaves_no_temporary_directory_behind() {
+    let source_parent = tempdir().unwrap();
+    let destination_parent = tempdir().unwrap();
+    let source = source_parent.path().join("source");
+    let vault = Vault::create(&source, "Movable").unwrap();
+    let destination = destination_parent.path().join("moved");
+
+    vault.move_to(&destination).unwrap();
+
+    let entries: Vec<_> = fs::read_dir(destination_parent.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(entries, vec![std::ffi::OsString::from("moved")]);
 }
 
 #[test]

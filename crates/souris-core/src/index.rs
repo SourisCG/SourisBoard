@@ -14,11 +14,15 @@ use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
 use crate::markdown::{parse_note, LinkKind, ParsedNote};
+use crate::notes::{hash_note_bytes, normalize_note_bytes};
 
 /// Current on-disk index schema version.
 pub const INDEX_SCHEMA_VERSION: i64 = 1;
 /// Directory appended to the app configuration directory for index files.
 pub const INDEX_DIR: &str = "indexes";
+
+const SNIPPET_MARK_OPEN: char = '\u{1}';
+const SNIPPET_MARK_CLOSE: char = '\u{2}';
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -101,7 +105,12 @@ pub struct SearchHit {
     pub path: String,
     /// Resolved note title.
     pub title: String,
-    /// FTS5 snippet with `<mark>` tags around matching terms.
+    /// HTML-safe FTS5 snippet.
+    ///
+    /// All text originating in a note is HTML-escaped. The only markup added
+    /// by SourisBoard is `<mark>...</mark>` around matching terms, so the
+    /// snippet can be rendered as HTML without allowing note content to inject
+    /// elements or event handlers.
     pub snippet: String,
 }
 
@@ -232,13 +241,21 @@ impl VaultIndex {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(|source| IndexError::Io {
+                ensure_private_index_dir(parent).map_err(|source| IndexError::Io {
                     path: parent.to_path_buf(),
                     source,
                 })?;
             }
         }
+        prepare_index_file(path).map_err(|source| IndexError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
         let connection = Connection::open(path)?;
+        restrict_index_file(path).map_err(|source| IndexError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
         Self::from_connection(connection)
     }
 
@@ -304,13 +321,13 @@ impl VaultIndex {
                 path: path.to_path_buf(),
                 source,
             })?;
-            let content = String::from_utf8_lossy(&bytes);
+            let content = normalize_note_bytes(&bytes);
             let stem = path
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let parsed = parse_note(&stem, &content);
-            let hash = blake3::hash(&bytes).to_hex().to_string();
+            let hash = hash_note_bytes(&bytes);
             let metadata = fs::metadata(path).map_err(|source| IndexError::Io {
                 path: path.to_path_buf(),
                 source,
@@ -337,6 +354,12 @@ impl VaultIndex {
 
     /// Inserts or replaces one note and all of its links, tags, aliases, and
     /// headings.
+    ///
+    /// `hash` must come from [`crate::notes::hash_note_bytes`] or
+    /// [`crate::notes::hash_content`] so it matches the hash exposed by
+    /// [`crate::notes::NoteService`]. When raw file bytes are available, prefer
+    /// [`VaultIndex::upsert_note_bytes`], which computes the canonical hash
+    /// itself.
     pub fn upsert_note(
         &mut self,
         relative_path: &str,
@@ -348,6 +371,27 @@ impl VaultIndex {
         upsert_note_connection(&transaction, relative_path, parsed.borrow(), hash, mtime)?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Parses and indexes a note directly from its raw file bytes.
+    ///
+    /// The bytes are decoded lossily, stripped of a UTF-8 BOM, normalized to LF
+    /// line endings, and hashed with the same canonical function used by
+    /// [`crate::notes::NoteService`].
+    pub fn upsert_note_bytes(
+        &mut self,
+        relative_path: &str,
+        bytes: &[u8],
+        mtime: i64,
+    ) -> Result<(), IndexError> {
+        let content = normalize_note_bytes(bytes);
+        let stem = Path::new(relative_path)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| relative_path.to_owned());
+        let parsed = parse_note(&stem, &content);
+        let hash = hash_note_bytes(bytes);
+        self.upsert_note(relative_path, &parsed, &hash, mtime)
     }
 
     /// Removes a note and all of its outgoing metadata.
@@ -385,20 +429,22 @@ impl VaultIndex {
             return Ok(Vec::new());
         };
 
-        let mut statement = self.connection.prepare(
+        let sql = format!(
             "SELECT notes.path, notes.title, \
-                    snippet(notes_fts, 2, '<mark>', '</mark>', '…', 32) \
+                    snippet(notes_fts, 2, '{SNIPPET_MARK_OPEN}', '{SNIPPET_MARK_CLOSE}', '…', 32) \
              FROM notes_fts \
              JOIN notes ON notes.id = notes_fts.rowid \
              WHERE notes_fts MATCH ?1 \
              ORDER BY bm25(notes_fts), notes.path \
-             LIMIT ?2",
-        )?;
+             LIMIT ?2"
+        );
+        let mut statement = self.connection.prepare(&sql)?;
         let rows = statement.query_map(params![query, limit as i64], |row| {
+            let raw_snippet: String = row.get(2)?;
             Ok(SearchHit {
                 path: row.get(0)?,
                 title: row.get(1)?,
-                snippet: row.get(2)?,
+                snippet: sanitize_snippet(&raw_snippet),
             })
         })?;
 
@@ -542,11 +588,68 @@ impl VaultIndex {
 }
 
 /// Returns the index path for a vault inside the app configuration directory.
+///
+/// Vault ids are hashed before being used as a filename. The id is never
+/// interpolated raw, so path separators, `..`, absolute paths, and NUL bytes in
+/// a corrupt registry cannot escape the configuration directory.
 pub fn index_path(config_dir: impl AsRef<Path>, vault_id: &str) -> PathBuf {
-    config_dir
-        .as_ref()
-        .join(INDEX_DIR)
-        .join(format!("{vault_id}.sqlite3"))
+    let config_dir = config_dir.as_ref();
+    let digest = blake3::hash(vault_id.as_bytes()).to_hex();
+    let path = config_dir.join(INDEX_DIR).join(format!("{digest}.sqlite3"));
+    debug_assert!(path.starts_with(config_dir));
+    path
+}
+
+fn ensure_private_index_dir(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(path)
+    }
+}
+
+fn prepare_index_file(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "index path is a symlink",
+        )),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(path)?;
+            }
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn restrict_index_file(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
 }
 
 fn initialize_schema(connection: &Connection) -> Result<(), IndexError> {
@@ -845,6 +948,39 @@ fn file_stem(path: &str) -> String {
         .unwrap_or_else(|| path.to_owned())
 }
 
+fn sanitize_snippet(raw: &str) -> String {
+    let mut output = String::with_capacity(raw.len());
+    for (index, segment) in raw
+        .split([SNIPPET_MARK_OPEN, SNIPPET_MARK_CLOSE])
+        .enumerate()
+    {
+        let escaped = escape_html(segment);
+        if index % 2 == 1 {
+            output.push_str("<mark>");
+            output.push_str(&escaped);
+            output.push_str("</mark>");
+        } else {
+            output.push_str(&escaped);
+        }
+    }
+    output
+}
+
+fn escape_html(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => output.push_str("&amp;"),
+            '<' => output.push_str("&lt;"),
+            '>' => output.push_str("&gt;"),
+            '"' => output.push_str("&quot;"),
+            '\'' => output.push_str("&#39;"),
+            _ => output.push(ch),
+        }
+    }
+    output
+}
+
 fn fts_query(input: &str) -> Option<String> {
     let mut terms = Vec::new();
     for token in input.split_whitespace() {
@@ -1117,6 +1253,44 @@ mod tests {
     }
 
     #[test]
+    fn search_snippets_escape_note_html() {
+        let mut index = VaultIndex::open_in_memory().unwrap();
+        upsert(
+            &mut index,
+            "notes/a.md",
+            "# Alpha\n\n<img src=x onerror=\"alert(1)\"> needle here\n",
+        );
+
+        let hits = index.search("needle", 10).unwrap();
+
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].snippet.contains("<mark>needle</mark>"));
+        assert!(!hits[0].snippet.contains("<img"));
+        assert!(hits[0].snippet.contains("&lt;img"));
+        assert!(!hits[0].snippet.contains("onerror=\"alert(1)\">"));
+    }
+
+    #[test]
+    fn search_snippets_escape_literal_mark_tags_from_notes() {
+        let mut index = VaultIndex::open_in_memory().unwrap();
+        upsert(
+            &mut index,
+            "notes/a.md",
+            "# Alpha\n\nneedle <mark>not ours</mark> <script>alert(1)</script>\n",
+        );
+
+        let hits = index.search("needle", 10).unwrap();
+
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].snippet.contains("<mark>needle</mark>"));
+        assert!(hits[0]
+            .snippet
+            .contains("&lt;mark&gt;not ours&lt;/mark&gt;"));
+        assert!(hits[0].snippet.contains("&lt;script&gt;"));
+        assert!(!hits[0].snippet.contains("<script>"));
+    }
+
+    #[test]
     fn search_respects_limit_and_empty_queries() {
         let mut index = VaultIndex::open_in_memory().unwrap();
         upsert(&mut index, "notes/a.md", "# A\n\nterm\n");
@@ -1332,13 +1506,86 @@ mod tests {
     }
 
     #[test]
-    fn index_path_lives_under_the_config_directory() {
+    fn index_path_hashes_ids_and_stays_under_the_config_directory() {
         let config = PathBuf::from("/config");
+        let id = "00000000-0000-4000-8000-000000000001";
+
+        let path = index_path(&config, id);
 
         assert_eq!(
-            index_path(&config, "vault-id"),
-            config.join(INDEX_DIR).join("vault-id.sqlite3")
+            path,
+            config
+                .join(INDEX_DIR)
+                .join(format!("{}.sqlite3", blake3::hash(id.as_bytes()).to_hex()))
         );
+        assert!(path.starts_with(&config));
+        assert!(!path.to_string_lossy().contains(id));
+    }
+
+    #[test]
+    fn index_path_neutralizes_malicious_ids() {
+        let dir = tempdir().unwrap();
+        let config = dir.path().join("config");
+        let index_dir = config.join(INDEX_DIR);
+
+        for id in [
+            "../../escape",
+            "/absolute/escape",
+            "nested/../../escape",
+            "..",
+            ".",
+            "vault\0id",
+            "C:\\Windows\\system32",
+        ] {
+            let path = index_path(&config, id);
+            assert_eq!(path.parent(), Some(index_dir.as_path()), "id: {id:?}");
+            assert!(path.starts_with(&config), "id: {id:?}");
+            assert_eq!(
+                path.extension().and_then(|extension| extension.to_str()),
+                Some("sqlite3")
+            );
+            assert!(!path.to_string_lossy().contains("escape"), "id: {id:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_at_creates_private_index_directories_and_files() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempdir().unwrap();
+        let config = dir.path().join("config");
+        let path = index_path(&config, "00000000-0000-4000-8000-000000000001");
+
+        let index = VaultIndex::open_at(&path).unwrap();
+        assert_eq!(index.schema_version().unwrap(), INDEX_SCHEMA_VERSION);
+
+        let directory_mode = fs::metadata(path.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        let file_mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(directory_mode, 0o700);
+        assert_eq!(file_mode, 0o600);
+    }
+
+    #[test]
+    fn upsert_note_bytes_uses_the_canonical_hash() {
+        let mut index = VaultIndex::open_in_memory().unwrap();
+        let bytes = b"\xef\xbb\xbf# Alpha\r\n\r\nBody\r\n";
+
+        index.upsert_note_bytes("notes/a.md", bytes, 1).unwrap();
+
+        let stored: String = index
+            .connection()
+            .query_row(
+                "SELECT hash FROM notes WHERE path = ?1",
+                ["notes/a.md"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, crate::notes::hash_note_bytes(bytes));
     }
 
     #[test]
@@ -1366,6 +1613,21 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn index_path_never_escapes_the_config_directory(
+            id in proptest::collection::vec(any::<char>(), 0..100)
+                .prop_map(|chars| chars.into_iter().collect::<String>())
+        ) {
+            let config = PathBuf::from("/config");
+            let path = index_path(&config, &id);
+            prop_assert!(path.starts_with(&config));
+            prop_assert_eq!(path.parent(), Some(Path::new("/config/indexes")));
+            prop_assert_eq!(
+                path.extension().and_then(|extension| extension.to_str()),
+                Some("sqlite3")
+            );
+        }
+
         #[test]
         fn arbitrary_search_queries_do_not_fail(query in proptest::collection::vec(any::<char>(), 0..80)
             .prop_map(|chars| chars.into_iter().collect::<String>()))

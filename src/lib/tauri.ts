@@ -5,10 +5,9 @@ export interface VaultSummary {
   lastOpenedAt: string;
 }
 
-export const isTauri =
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-async function invoke<T>(
+export async function invoke<T>(
   command: string,
   args?: Record<string, unknown>,
 ): Promise<T> {
@@ -43,9 +42,7 @@ export const vaultApi = {
   },
 };
 
-export async function pickFolder(
-  defaultPath?: string,
-): Promise<string | null> {
+export async function pickFolder(defaultPath?: string): Promise<string | null> {
   if (!isTauri) {
     return null;
   }

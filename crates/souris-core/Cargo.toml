@@ -19,6 +19,9 @@ blake3 = "1"
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 unicode-normalization = "0.1"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 insta = { workspace = true }
 proptest = { workspace = true }

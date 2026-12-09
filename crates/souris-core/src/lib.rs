@@ -14,20 +14,23 @@ pub mod notes;
 pub mod registry;
 pub mod vault;
 
-pub use fsutil::{atomic_write, ensure_dir, read_to_string};
+pub use fsutil::{atomic_write, ensure_dir, read_to_string, resolve_within};
 pub use index::{
     index_path, Backlink, Graph, GraphEdge, GraphNode, IndexError, LinkRecord, OutgoingLink,
     SearchHit, TagCount, VaultIndex, INDEX_DIR, INDEX_SCHEMA_VERSION,
 };
 pub use markdown::{parse_note, serialize_note, Heading, LinkKind, NoteLink, ParsedNote};
 pub use notes::{
-    hash_content, slugify, DeleteResult, NoteError, NoteFile, NoteService, NoteSummary, SaveResult,
-    MAX_SLUG_LEN, NOTES_DIR, NOTE_EXTENSION, TRASH_DIR,
+    hash_content, hash_note_bytes, normalize_note_bytes, normalize_note_text, slugify,
+    DeleteResult, NoteError, NoteFile, NoteService, NoteSummary, SaveResult, MAX_SLUG_LEN,
+    NOTES_DIR, NOTE_EXTENSION, TRASH_DIR,
 };
 pub use registry::{
-    registry_path, RegistryError, VaultRecord, VaultRegistry, REGISTRY_FILE_NAME, REGISTRY_VERSION,
+    registry_path, RegistryError, VaultRecord, VaultRegistry, MAX_REGISTRY_BYTES,
+    REGISTRY_FILE_NAME, REGISTRY_VERSION,
 };
 pub use vault::{
-    default_vault_path, marker_path, validate_name, Vault, VaultError, VaultMarker, CONTENT_DIRS,
-    FORMAT_VERSION, MARKER_DIR, MARKER_FILE, MARKER_PATH, MARKER_RELATIVE_PATH, MAX_NAME_LEN,
+    default_vault_path, is_valid_vault_id, marker_path, validate_name, validate_vault_id, Vault,
+    VaultError, VaultMarker, CONTENT_DIRS, FORMAT_VERSION, MARKER_DIR, MARKER_FILE, MARKER_PATH,
+    MARKER_RELATIVE_PATH, MAX_NAME_LEN,
 };

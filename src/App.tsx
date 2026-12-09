@@ -34,10 +34,7 @@ function basename(path: string): string {
   return parts.at(-1) ?? "";
 }
 
-function upsertVault(
-  list: VaultSummary[],
-  vault: VaultSummary,
-): VaultSummary[] {
+function upsertVault(list: VaultSummary[], vault: VaultSummary): VaultSummary[] {
   const next = list.filter((item) => item.id !== vault.id);
   next.unshift(vault);
   return next;
@@ -52,6 +49,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [newNoteRequest, setNewNoteRequest] = useState(0);
+  const [searchRequest, setSearchRequest] = useState(0);
 
   const isLab = new URLSearchParams(window.location.search).get("lab") === "1";
 
@@ -154,8 +153,14 @@ export function App() {
             <Sidebar
               vault={activeVault}
               onOpenSettings={() => setSettingsOpen(true)}
+              onNewNote={() => setNewNoteRequest((value) => value + 1)}
+              onSearch={() => setSearchRequest((value) => value + 1)}
             />
-            <Workspace vault={activeVault} />
+            <Workspace
+              vault={activeVault}
+              newNoteRequest={newNoteRequest}
+              searchRequest={searchRequest}
+            />
           </>
         ) : (
           <Onboarding

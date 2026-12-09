@@ -25,9 +25,10 @@ export interface SidebarProps {
   vault: VaultSummary;
   onOpenSettings: () => void;
   onNewNote?: () => void;
+  onSearch?: () => void;
 }
 
-export function Sidebar({ vault, onOpenSettings, onNewNote }: SidebarProps) {
+export function Sidebar({ vault, onOpenSettings, onNewNote, onSearch }: SidebarProps) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [active, setActive] = useState<NavKey>("notes");
@@ -78,6 +79,7 @@ export function Sidebar({ vault, onOpenSettings, onNewNote }: SidebarProps) {
             type="button"
             aria-label={t("sidebar.search")}
             title={collapsed ? t("sidebar.search") : undefined}
+            onClick={onSearch}
           >
             <Search aria-hidden="true" />
             {!collapsed ? (
@@ -134,9 +136,7 @@ export function Sidebar({ vault, onOpenSettings, onNewNote }: SidebarProps) {
             />
           </Tooltip>
           <Tooltip
-            content={
-              collapsed ? t("sidebar.expand") : t("sidebar.collapse")
-            }
+            content={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
             side="top"
           >
             <IconButton

@@ -7,7 +7,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use tempfile::Builder;
 
@@ -45,6 +45,113 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 /// Creates `path` and any missing ancestors. Existing directories are fine.
 pub fn ensure_dir(path: impl AsRef<Path>) -> io::Result<()> {
     fs::create_dir_all(path)
+}
+
+/// Resolves `relative` below `root` without allowing it to escape.
+///
+/// Absolute paths, Windows path prefixes, and `..` components are rejected.
+/// The nearest existing ancestor is canonicalized before the missing tail is
+/// appended, so a symlink anywhere in the existing chain that points outside
+/// `root` is rejected. Existing symlinks whose target stays inside `root` are
+/// resolved to their canonical target. If `root` itself cannot be
+/// canonicalized, the helper fails closed.
+pub fn resolve_within(root: impl AsRef<Path>, relative: impl AsRef<Path>) -> io::Result<PathBuf> {
+    let relative = relative.as_ref();
+    if relative.as_os_str().is_empty() {
+        return Err(invalid_input("relative path is empty"));
+    }
+    if relative.is_absolute() {
+        return Err(invalid_input("absolute paths are not allowed"));
+    }
+
+    let mut parts = Vec::new();
+    for component in relative.components() {
+        match component {
+            Component::Normal(part) => {
+                let text = part.to_string_lossy();
+                if text.contains('\\') {
+                    return Err(invalid_input("backslashes are not allowed in paths"));
+                }
+                if is_windows_drive_prefix(&text) {
+                    return Err(invalid_input("Windows drive prefixes are not allowed"));
+                }
+                parts.push(part.to_os_string());
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                return Err(invalid_input("parent traversal is not allowed"));
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(invalid_input("absolute paths are not allowed"));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err(invalid_input("relative path is empty"));
+    }
+
+    let canonical_root =
+        fs::canonicalize(root.as_ref()).map_err(|error| with_context(error, root.as_ref()))?;
+    if !canonical_root.is_dir() {
+        return Err(invalid_input("containment root is not a directory"));
+    }
+
+    let mut candidate = canonical_root.clone();
+    for part in parts {
+        candidate.push(part);
+    }
+
+    let mut ancestor = candidate.as_path();
+    loop {
+        match fs::symlink_metadata(ancestor) {
+            Ok(_) => break,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                ancestor = ancestor
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .ok_or_else(|| invalid_input("path has no existing ancestor"))?;
+                if !ancestor.starts_with(&canonical_root) {
+                    return Err(escape_error());
+                }
+            }
+            Err(error) => return Err(with_context(error, ancestor)),
+        }
+    }
+
+    let canonical_ancestor =
+        fs::canonicalize(ancestor).map_err(|error| with_context(error, ancestor))?;
+    if !canonical_ancestor.starts_with(&canonical_root) {
+        return Err(escape_error());
+    }
+
+    let suffix = candidate
+        .strip_prefix(ancestor)
+        .map_err(|_| invalid_input("failed to resolve path below the containment root"))?;
+    let resolved = canonical_ancestor.join(suffix);
+    if !resolved.starts_with(&canonical_root) {
+        return Err(escape_error());
+    }
+    Ok(resolved)
+}
+
+fn with_context(error: io::Error, path: &Path) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
+fn invalid_input(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn is_windows_drive_prefix(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn escape_error() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "path escapes the containment root or follows an escaping symlink",
+    )
 }
 
 fn parent_dir(path: &Path) -> &Path {
@@ -145,5 +252,90 @@ mod tests {
         ensure_dir(&nested).unwrap();
 
         assert!(nested.is_dir());
+    }
+
+    #[test]
+    fn resolve_within_accepts_safe_relative_paths() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir_all(root.join("notes/nested")).unwrap();
+
+        let resolved = resolve_within(&root, "notes/nested/new.md").unwrap();
+
+        assert!(resolved.starts_with(fs::canonicalize(&root).unwrap()));
+        assert!(resolved.ends_with("new.md"));
+    }
+
+    #[test]
+    fn resolve_within_rejects_absolute_and_parent_paths() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+
+        for relative in [
+            PathBuf::from("/etc/passwd"),
+            PathBuf::from("../escape"),
+            PathBuf::from("notes/../../escape"),
+            PathBuf::from(r"notes\..\escape"),
+            PathBuf::from(r"C:\Windows\system32"),
+            PathBuf::from(""),
+        ] {
+            let error = resolve_within(&root, &relative).unwrap_err();
+            assert!(
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
+                ),
+                "case: {relative:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_within_rejects_symlinks_that_escape_the_root() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("root");
+        let outside = dir.path().join("outside");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        symlink(&outside, root.join("escape")).unwrap();
+
+        let error = resolve_within(&root, "escape/new.md").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_within_allows_symlinks_that_stay_inside_the_root() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir_all(root.join("real")).unwrap();
+        symlink(root.join("real"), root.join("alias")).unwrap();
+
+        let resolved = resolve_within(&root, "alias/new.md").unwrap();
+
+        assert_eq!(
+            resolved,
+            fs::canonicalize(root.join("real")).unwrap().join("new.md")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_within_rejects_dangling_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+        symlink(root.join("missing"), root.join("dangling")).unwrap();
+
+        assert!(resolve_within(&root, "dangling").is_err());
+        assert!(resolve_within(&root, "dangling/child").is_err());
     }
 }

@@ -1,0 +1,6 @@
+.mark {
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--action) 22%, transparent);
+  color: var(--text-primary);
+}

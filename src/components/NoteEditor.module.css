@@ -1,0 +1,90 @@
+.wrapper {
+  position: relative;
+  min-height: 420px;
+}
+
+.canvas {
+  min-height: 420px;
+}
+
+.canvas :global(.milkdown) {
+  --crepe-color-background: transparent;
+  --crepe-color-on-background: var(--text-primary);
+  --crepe-color-surface: var(--bg-surface);
+  --crepe-color-surface-low: var(--bg-hover);
+  --crepe-color-on-surface: var(--text-primary);
+  --crepe-color-on-surface-variant: var(--text-secondary);
+  --crepe-color-outline: var(--border-strong);
+  --crepe-color-primary: var(--action);
+  --crepe-color-secondary: var(--action-soft);
+  --crepe-color-on-secondary: var(--text-primary);
+  --crepe-color-inverse: var(--text-primary);
+  --crepe-color-on-inverse: var(--bg-surface);
+  --crepe-color-inline-code: var(--danger);
+  --crepe-color-error: var(--danger);
+  --crepe-color-hover: var(--bg-hover);
+  --crepe-color-selected: var(--bg-active);
+  --crepe-color-inline-area: var(--bg-code);
+  --crepe-base-font-size: var(--text-md);
+  --crepe-font-title: var(--font-display);
+  --crepe-font-default: var(--font-ui);
+  --crepe-font-code: var(--font-mono);
+  --crepe-shadow-1: var(--shadow-sm);
+  --crepe-shadow-2: var(--shadow-md);
+
+  min-height: 420px;
+  border-radius: var(--radius-lg);
+  background: transparent;
+}
+
+.canvas :global(.milkdown) [contenteditable="true"] {
+  min-height: 420px;
+  padding: var(--space-6) var(--space-8) var(--space-12);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--leading-relaxed);
+  color: var(--text-primary);
+}
+
+.canvas :global(.milkdown) [contenteditable="true"]::selection,
+.canvas :global(.milkdown) [contenteditable="true"] *::selection {
+  background: var(--selection);
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.overlay svg {
+  width: 20px;
+  height: 20px;
+}
+
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .canvas :global(.milkdown) [contenteditable="true"] {
+    padding: var(--space-4) var(--space-4) var(--space-10);
+  }
+}
