@@ -125,6 +125,10 @@ export function NoteSidePanel({
                 <span
                   className={styles.tag}
                   title={t("notes.tagCount", { count: tag.count })}
+                  aria-label={t("notes.tagCountLabel", {
+                    tag: tag.tag,
+                    count: tag.count,
+                  })}
                 >
                   <span className={styles.tagName}>{tag.tag}</span>
                   <span className={styles.tagCount}>{tag.count}</span>

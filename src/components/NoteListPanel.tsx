@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { IconButton } from "./IconButton";
 import { SnippetText } from "./SnippetText";
 import { cx } from "@/lib/cx";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import styles from "./NoteListPanel.module.css";
 
 export interface NoteListPanelProps {
@@ -46,11 +47,15 @@ export function NoteListPanel({
   const { t } = useTranslation();
   const trimmedQuery = query.trim();
   const searching = trimmedQuery.length >= 2;
+  const isMobile = useMediaQuery("(max-width: 900px)");
+  const hiddenOnMobile = isMobile && !open;
 
   return (
     <aside
       className={cx(styles.panel, open && styles.open)}
       aria-label={t("notes.title")}
+      aria-hidden={hiddenOnMobile || undefined}
+      {...(hiddenOnMobile ? { inert: "" } : {})}
     >
       <div className={styles.header}>
         <div className={styles.titleGroup}>
@@ -119,6 +124,7 @@ export function NoteListPanel({
             results={searchResults}
             loading={searchLoading}
             errorKey={searchErrorKey}
+            selectedPath={selectedPath}
             onSelectNote={onSelectNote}
           />
         ) : notes.length === 0 ? (
@@ -158,6 +164,7 @@ interface SearchListProps {
   results: SearchHit[] | null;
   loading: boolean;
   errorKey: string | null;
+  selectedPath: string | null;
   onSelectNote: (path: string, title: string) => void;
 }
 
@@ -166,6 +173,7 @@ function SearchList({
   results,
   loading,
   errorKey,
+  selectedPath,
   onSelectNote,
 }: SearchListProps) {
   const { t } = useTranslation();
@@ -204,6 +212,7 @@ function SearchList({
           <button
             type="button"
             className={styles.noteButton}
+            aria-current={hit.path === selectedPath ? "page" : undefined}
             onClick={() => onSelectNote(hit.path, hit.title)}
             title={hit.path}
           >

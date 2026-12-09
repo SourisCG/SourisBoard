@@ -84,6 +84,31 @@
   min-height: 0;
 }
 
+.switchNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--warning-soft);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+}
+
+.switchNotice svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-top: 1px;
+  color: var(--warning);
+}
+
+.switchNotice span {
+  min-width: 0;
+  flex: 1;
+}
+
 .noteHeader {
   display: flex;
   align-items: center;

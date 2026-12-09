@@ -10,8 +10,10 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use time::format_description::FormatItem;
+use time::macros::format_description;
+use time::OffsetDateTime;
 use unicode_normalization::UnicodeNormalization;
 use walkdir::WalkDir;
 
@@ -26,6 +28,9 @@ pub const TRASH_DIR: &str = ".trash";
 pub const NOTE_EXTENSION: &str = "md";
 /// Maximum number of Unicode scalar values in a generated slug.
 pub const MAX_SLUG_LEN: usize = 120;
+
+const TRASH_TIMESTAMP_FORMAT: &[FormatItem<'static>] =
+    format_description!("[year][month][day]T[hour][minute][second].[subsecond digits:3]Z");
 
 /// A note as stored on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,7 +292,9 @@ impl NoteService {
     /// Moves a note into `.trash/<timestamp>/<original-path>`.
     pub fn delete_note(&self, relative_path: &str) -> Result<DeleteResult, NoteError> {
         let (relative, path) = self.existing_note(relative_path)?;
-        let stamp = Utc::now().format("%Y%m%dT%H%M%S%.3fZ").to_string();
+        let stamp = OffsetDateTime::now_utc()
+            .format(TRASH_TIMESTAMP_FORMAT)
+            .expect("the built-in trash timestamp format is valid");
 
         let mut counter = 1usize;
         let trash_path = loop {

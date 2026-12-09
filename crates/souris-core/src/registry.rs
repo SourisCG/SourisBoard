@@ -10,8 +10,9 @@ use std::fs;
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::macros::format_description;
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::fsutil;
 use crate::vault::is_valid_vault_id;
@@ -35,16 +36,16 @@ pub struct VaultRecord {
     pub path: PathBuf,
     /// When the vault was first registered.
     #[serde(with = "rfc3339")]
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
     /// When the vault was most recently opened.
     #[serde(with = "rfc3339")]
-    pub last_opened_at: DateTime<Utc>,
+    pub last_opened_at: OffsetDateTime,
 }
 
 impl VaultRecord {
     /// Creates a record timestamped at the current instant.
     pub fn new(id: impl Into<String>, name: impl Into<String>, path: impl Into<PathBuf>) -> Self {
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         Self {
             id: id.into(),
             name: name.into(),
@@ -228,13 +229,13 @@ impl VaultRegistry {
 
     /// Marks a vault as opened now, returning whether a record matched.
     pub fn touch(&mut self, id: &str) -> bool {
-        self.touch_at(id, Utc::now())
+        self.touch_at(id, OffsetDateTime::now_utc())
     }
 
     /// Marks a vault as opened at a specific instant.
     ///
     /// This deterministic variant is primarily useful for tests and imports.
-    pub fn touch_at(&mut self, id: &str, at: DateTime<Utc>) -> bool {
+    pub fn touch_at(&mut self, id: &str, at: OffsetDateTime) -> bool {
         let Some(record) = self.vaults.iter_mut().find(|record| record.id == id) else {
             return false;
         };
@@ -321,37 +322,52 @@ fn paths_equal(left: &Path, right: &Path) -> bool {
     }
 }
 
-mod rfc3339 {
-    use chrono::{DateTime, SecondsFormat, Utc};
-    use serde::{Deserialize, Deserializer, Serializer};
+/// Formats an instant as a UTC RFC 3339 string with exactly millisecond
+/// precision, for example `2026-01-02T03:04:05.123Z`.
+///
+/// This is the canonical timestamp format used by `vaults.json` and the Tauri
+/// `VaultSummary` payload.
+pub fn format_rfc3339_millis(value: &OffsetDateTime) -> String {
+    const FORMAT: &[time::format_description::FormatItem<'static>] =
+        format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
+    value
+        .to_offset(UtcOffset::UTC)
+        .format(FORMAT)
+        .expect("the built-in RFC 3339 millisecond format is valid")
+}
 
-    pub fn serialize<S>(value: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
+mod rfc3339 {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use time::format_description::well_known::Rfc3339;
+    use time::OffsetDateTime;
+
+    use super::format_rfc3339_millis;
+
+    pub fn serialize<S>(value: &OffsetDateTime, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        serializer.serialize_str(&value.to_rfc3339_opts(SecondsFormat::AutoSi, true))
+        serializer.serialize_str(&format_rfc3339_millis(value))
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<OffsetDateTime, D::Error>
     where
         D: Deserializer<'de>,
     {
         let value = String::deserialize(deserializer)?;
-        DateTime::parse_from_rfc3339(&value)
-            .map(|timestamp| timestamp.with_timezone(&Utc))
-            .map_err(serde::de::Error::custom)
+        OffsetDateTime::parse(&value, &Rfc3339).map_err(serde::de::Error::custom)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use tempfile::tempdir;
+    use time::OffsetDateTime;
 
     use super::*;
 
-    fn timestamp(seconds: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(seconds, 0).unwrap()
+    fn timestamp(seconds: i64) -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(seconds).unwrap()
     }
 
     const ID_A: &str = "00000000-0000-4000-8000-000000000001";

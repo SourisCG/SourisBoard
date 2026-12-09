@@ -107,6 +107,8 @@
     "delete": "Eliminar nota",
     "deleteTitle": "¿Mover nota a la papelera?",
     "deleteDescription": "«{{title}}» se moverá a la papelera.",
+    "deletePendingWarning": "Esta nota tiene cambios sin guardar. Se guardarán antes de moverla a la papelera.",
+    "deleteConflictWarning": "Esta nota tiene un conflicto de contenido. Resuélvelo con Recargar o Sobrescribir antes de eliminarla.",
     "deleteConfirm": "Mover a la papelera",
     "untitled": "Sin título",
     "createTitle": "Crear nota",
@@ -120,10 +122,14 @@
     "createAction": "Crear nota",
     "showList": "Mostrar lista de notas",
     "closeList": "Cerrar lista de notas",
+    "switchBlocked": "No se pudo cambiar a «{{title}}» porque la nota actual no se guardó. Guárdala y vuelve a intentarlo.",
+    "switchBlockedConflict": "No se pudo cambiar a «{{title}}» porque la nota actual tiene un conflicto de contenido. Usa Recargar o Sobrescribir y vuelve a intentarlo.",
     "noteCount_one": "{{count}} nota",
     "noteCount_other": "{{count}} notas",
     "tagCount_one": "{{count}} nota usa esta etiqueta",
-    "tagCount_other": "{{count}} notas usan esta etiqueta"
+    "tagCount_other": "{{count}} notas usan esta etiqueta",
+    "tagCountLabel_one": "{{tag}}, {{count}} nota",
+    "tagCountLabel_other": "{{tag}}, {{count}} notas"
   },
   "settings": {
     "title": "Ajustes",

@@ -9,6 +9,8 @@ export interface DeleteNoteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   noteTitle: string;
+  unsavedChanges?: boolean;
+  conflict?: boolean;
   onConfirm: () => Promise<void>;
 }
 
@@ -16,6 +18,8 @@ export function DeleteNoteDialog({
   open,
   onOpenChange,
   noteTitle,
+  unsavedChanges = false,
+  conflict = false,
   onConfirm,
 }: DeleteNoteDialogProps) {
   const { t } = useTranslation();
@@ -61,6 +65,15 @@ export function DeleteNoteDialog({
         </>
       }
     >
+      {conflict ? (
+        <p className={styles.warning} role="status">
+          {t("notes.deleteConflictWarning")}
+        </p>
+      ) : unsavedChanges ? (
+        <p className={styles.warning} role="status">
+          {t("notes.deletePendingWarning")}
+        </p>
+      ) : null}
       {errorKey ? (
         <p className={styles.error} role="alert">
           {t(`errors.${errorKey}`)}

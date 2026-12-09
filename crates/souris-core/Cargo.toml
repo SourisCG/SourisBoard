@@ -8,15 +8,15 @@ description = "Core vault, registry, and filesystem primitives for SourisBoard."
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = "0.9"
+serde_yaml_ng = "0.10"
 thiserror = { workspace = true }
 uuid = { workspace = true }
-chrono = { workspace = true }
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 dirs = { workspace = true }
 tempfile = { workspace = true }
 walkdir = { workspace = true }
 blake3 = "1"
-rusqlite = { version = "0.32.1", features = ["bundled"] }
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]

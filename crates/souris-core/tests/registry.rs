@@ -1,12 +1,13 @@
 use std::fs;
 use std::path::PathBuf;
 
-use chrono::{DateTime, TimeZone, Utc};
 use souris_core::{
     registry_path, VaultRecord, VaultRegistry, MAX_REGISTRY_BYTES, REGISTRY_FILE_NAME,
     REGISTRY_VERSION,
 };
 use tempfile::tempdir;
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 
 const ID_1: &str = "00000000-0000-4000-8000-000000000001";
 const ID_2: &str = "00000000-0000-4000-8000-000000000002";
@@ -15,8 +16,8 @@ fn uuid(n: u128) -> String {
     format!("00000000-0000-4000-8000-{n:012}")
 }
 
-fn timestamp(seconds: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(seconds, 0).unwrap()
+fn timestamp(seconds: i64) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp(seconds).unwrap()
 }
 
 fn record(id: &str, name: &str, opened: i64) -> VaultRecord {
@@ -353,12 +354,14 @@ fn serialized_records_are_camel_case_rfc3339() {
     assert!(record.get("lastOpenedAt").is_some());
     assert!(record.get("created_at").is_none());
     let created_at = record["createdAt"].as_str().unwrap();
-    assert!(DateTime::parse_from_rfc3339(created_at).is_ok());
+    assert!(OffsetDateTime::parse(created_at, &Rfc3339).is_ok());
+    assert_eq!(created_at.len(), 24);
+    assert!(created_at.ends_with("Z"));
 }
 
 #[test]
 fn new_record_uses_the_current_time_for_both_timestamps() {
-    let before = Utc::now();
+    let before = OffsetDateTime::now_utc();
     let record = VaultRecord::new(ID_1, "Vault", "path");
 
     assert!(record.created_at >= before);

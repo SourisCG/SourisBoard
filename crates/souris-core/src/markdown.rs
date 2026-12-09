@@ -175,7 +175,7 @@ pub fn serialize_note(note: &ParsedNote) -> String {
         output.push_str(FRONTMATTER_DELIMITER);
         output.push('\n');
         let value = Value::Object(frontmatter.into_iter().collect());
-        let yaml = serde_yaml::to_string(&value).unwrap_or_else(|_| String::new());
+        let yaml = serde_yaml_ng::to_string(&value).unwrap_or_else(|_| String::new());
         let yaml = yaml
             .strip_prefix("---\n")
             .or_else(|| yaml.strip_prefix("---\r\n"))
@@ -263,7 +263,7 @@ fn parse_frontmatter_yaml(yaml: &str) -> Option<Value> {
     if yaml.trim().is_empty() {
         return Some(empty_frontmatter());
     }
-    match serde_yaml::from_str::<Value>(yaml) {
+    match serde_yaml_ng::from_str::<Value>(yaml) {
         Ok(Value::Object(map)) => Some(Value::Object(map)),
         Ok(Value::Null) => Some(empty_frontmatter()),
         _ => None,

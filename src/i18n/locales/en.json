@@ -107,6 +107,8 @@
     "delete": "Delete note",
     "deleteTitle": "Move note to trash?",
     "deleteDescription": "“{{title}}” will be moved to the trash.",
+    "deletePendingWarning": "This note has unsaved changes. They will be saved before it is moved to the trash.",
+    "deleteConflictWarning": "This note has a content conflict. Resolve it with Reload or Overwrite before deleting.",
     "deleteConfirm": "Move to trash",
     "untitled": "Untitled",
     "createTitle": "Create note",
@@ -120,10 +122,14 @@
     "createAction": "Create note",
     "showList": "Show note list",
     "closeList": "Close note list",
+    "switchBlocked": "Couldn’t switch to “{{title}}” because the current note was not saved. Save it and try again.",
+    "switchBlockedConflict": "Couldn’t switch to “{{title}}” because the current note has a content conflict. Use Reload or Overwrite, then try again.",
     "noteCount_one": "{{count}} note",
     "noteCount_other": "{{count}} notes",
     "tagCount_one": "{{count}} note uses this tag",
-    "tagCount_other": "{{count}} notes use this tag"
+    "tagCount_other": "{{count}} notes use this tag",
+    "tagCountLabel_one": "{{tag}}, {{count}} note",
+    "tagCountLabel_other": "{{tag}}, {{count}} notes"
   },
   "settings": {
     "title": "Settings",

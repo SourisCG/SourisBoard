@@ -26,8 +26,8 @@ pub use notes::{
     NOTES_DIR, NOTE_EXTENSION, TRASH_DIR,
 };
 pub use registry::{
-    registry_path, RegistryError, VaultRecord, VaultRegistry, MAX_REGISTRY_BYTES,
-    REGISTRY_FILE_NAME, REGISTRY_VERSION,
+    format_rfc3339_millis, registry_path, RegistryError, VaultRecord, VaultRegistry,
+    MAX_REGISTRY_BYTES, REGISTRY_FILE_NAME, REGISTRY_VERSION,
 };
 pub use vault::{
     default_vault_path, is_valid_vault_id, marker_path, validate_name, validate_vault_id, Vault,

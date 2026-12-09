@@ -119,6 +119,8 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
   const saveTimerRef = useRef<number | null>(null);
   const savePromiseRef = useRef<Promise<boolean> | null>(null);
   const enqueueSaveRef = useRef<(force: boolean) => Promise<boolean>>(async () => true);
+  const lastSaveErrorRef = useRef<unknown>(null);
+  const deletingRef = useRef(false);
   const loadTokenRef = useRef(0);
 
   const [notes, setNotes] = useState<NoteSummary[]>([]);
@@ -147,6 +149,10 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [listPanelOpen, setListPanelOpen] = useState(false);
   const [backlinksOpen, setBacklinksOpen] = useState(true);
+  const [blockedSwitch, setBlockedSwitch] = useState<{
+    title: string;
+    errorKey: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (window.matchMedia("(max-width: 900px)").matches) {
@@ -281,6 +287,7 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
       savedContentRef.current = note.content;
       savedHashRef.current = note.hash;
       dirtyRef.current = false;
+      lastSaveErrorRef.current = null;
       setActiveNote(note);
       setActiveTitle(resolvedTitle);
       setSelectedPath(note.path);
@@ -288,6 +295,7 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
       setNoteError(null);
       setSaveStatus("saved");
       setSaveErrorKey(null);
+      setBlockedSwitch(null);
       setEditorNonce((value) => value + 1);
     },
     [clearSaveTimer, t],
@@ -311,6 +319,7 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
           return true;
         }
 
+        lastSaveErrorRef.current = null;
         savedContentRef.current = content;
         savedHashRef.current = result.hash;
         setNotes((current) =>
@@ -332,10 +341,12 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
           }, AUTOSAVE_DELAY);
         }
 
+        setBlockedSwitch(null);
         void refreshTags();
         setBacklinksNonce((value) => value + 1);
         return true;
       } catch (cause) {
+        lastSaveErrorRef.current = cause;
         const key = noteErrorKey(cause);
         if (activeNoteRef.current?.path === note.path) {
           setSaveErrorKey(key);
@@ -354,30 +365,44 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
       if (!path) {
         return true;
       }
-      if (!dirtyRef.current && !force) {
+      if (deletingRef.current) {
         return true;
       }
 
       while (savePromiseRef.current) {
-        await savePromiseRef.current;
-      }
-
-      if (activeNoteRef.current?.path !== path) {
-        return true;
-      }
-      if (!dirtyRef.current && !force) {
-        return true;
-      }
-
-      const promise = runSave(force);
-      savePromiseRef.current = promise;
-      try {
-        return await promise;
-      } finally {
-        if (savePromiseRef.current === promise) {
-          savePromiseRef.current = null;
+        const pendingSaved = await savePromiseRef.current;
+        if (!pendingSaved) {
+          return false;
         }
       }
+
+      if (activeNoteRef.current?.path !== path || deletingRef.current) {
+        return true;
+      }
+
+      let shouldForce = force;
+      while (
+        activeNoteRef.current?.path === path &&
+        (dirtyRef.current || shouldForce)
+      ) {
+        clearSaveTimer();
+        const promise = runSave(shouldForce);
+        shouldForce = false;
+        savePromiseRef.current = promise;
+        let saved = false;
+        try {
+          saved = await promise;
+        } finally {
+          if (savePromiseRef.current === promise) {
+            savePromiseRef.current = null;
+          }
+        }
+        if (!saved) {
+          return false;
+        }
+      }
+
+      return true;
     },
     [clearSaveTimer, runSave],
   );
@@ -400,14 +425,59 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
   useEffect(() => {
     return () => {
       clearSaveTimer();
-      const note = activeNoteRef.current;
-      if (note && dirtyRef.current && !savePromiseRef.current) {
-        void notesApi
-          .saveNote(note.path, draftRef.current, savedHashRef.current)
-          .catch(() => undefined);
-      }
+      void enqueueSaveRef.current(false);
     };
   }, [clearSaveTimer]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current && !savePromiseRef.current) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+      void enqueueSaveRef.current(false);
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri) {
+      return;
+    }
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    void (async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        if (disposed) {
+          return;
+        }
+        const stop = await getCurrentWindow().onCloseRequested(async (event) => {
+          const saved = await enqueueSaveRef.current(false);
+          if (!saved) {
+            event.preventDefault();
+          }
+        });
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      } catch {
+        return;
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   const handleEditorChange = useCallback(
     (markdown: string) => {
@@ -433,12 +503,32 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
       if (activeNoteRef.current?.path === path) {
         return;
       }
+      if (saveStatus === "conflict" || saveStatus === "error") {
+        setBlockedSwitch({
+          title,
+          errorKey:
+            saveStatus === "conflict"
+              ? "contentConflict"
+              : saveErrorKey ??
+                (lastSaveErrorRef.current
+                  ? noteErrorKey(lastSaveErrorRef.current)
+                  : null),
+        });
+        return;
+      }
       if (dirtyRef.current || savePromiseRef.current) {
         const saved = await enqueueSave(false);
         if (!saved) {
+          setBlockedSwitch({
+            title,
+            errorKey: lastSaveErrorRef.current
+              ? noteErrorKey(lastSaveErrorRef.current)
+              : null,
+          });
           return;
         }
       }
+      setBlockedSwitch(null);
 
       const token = ++loadTokenRef.current;
       activeTitleRef.current = title;
@@ -464,7 +554,7 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
         }
       }
     },
-    [applyNote, enqueueSave],
+    [applyNote, enqueueSave, saveErrorKey, saveStatus],
   );
 
   const requestCreate = useCallback(async () => {
@@ -503,13 +593,31 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
     if (!note) {
       return;
     }
-    clearSaveTimer();
-    if (savePromiseRef.current) {
-      await savePromiseRef.current;
+    if (saveStatus === "conflict" || saveStatus === "error") {
+      throw (
+        lastSaveErrorRef.current ??
+        new Error(saveStatus === "conflict" ? "content_conflict" : "io_error")
+      );
     }
-    await notesApi.deleteNote(note.path);
+
+    const saved = await enqueueSave(false);
+    if (!saved) {
+      throw lastSaveErrorRef.current ?? new Error("io_error");
+    }
+    if (activeNoteRef.current?.path !== note.path) {
+      return;
+    }
+
+    deletingRef.current = true;
+    try {
+      await notesApi.deleteNote(note.path);
+    } finally {
+      deletingRef.current = false;
+    }
+
     loadTokenRef.current += 1;
     dirtyRef.current = false;
+    lastSaveErrorRef.current = null;
     activeNoteRef.current = null;
     savedHashRef.current = null;
     savedContentRef.current = "";
@@ -521,9 +629,10 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
     setSelectedPath(null);
     setSaveStatus("idle");
     setSaveErrorKey(null);
+    setBlockedSwitch(null);
     setBacklinksNonce((value) => value + 1);
     void refreshTags();
-  }, [clearSaveTimer, refreshTags]);
+  }, [enqueueSave, refreshTags, saveStatus]);
 
   const handleManualSave = useCallback(() => {
     void enqueueSave(false);
@@ -671,6 +780,19 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
         />
 
         <section className={styles.editorPane} aria-label={t("notes.editorLabel")}>
+          {blockedSwitch && activeNote ? (
+            <div className={styles.switchNotice} role="status">
+              <AlertTriangle aria-hidden="true" />
+              <span>
+                {t(
+                  blockedSwitch.errorKey === "contentConflict"
+                    ? "notes.switchBlockedConflict"
+                    : "notes.switchBlocked",
+                  { title: blockedSwitch.title },
+                )}
+              </span>
+            </div>
+          ) : null}
           {activeNote ? (
             <>
               <header className={styles.noteHeader}>
@@ -798,6 +920,12 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         noteTitle={activeTitle}
+        unsavedChanges={
+          saveStatus === "unsaved" ||
+          saveStatus === "saving" ||
+          saveStatus === "error"
+        }
+        conflict={saveStatus === "conflict"}
         onConfirm={handleDelete}
       />
     </main>

@@ -3,18 +3,22 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use souris_core::{
-    default_vault_path, index_path, normalize_note_text, parse_note, registry_path, Backlink,
-    IndexError, NoteError, NoteFile, NoteService, NoteSummary, RegistryError, SaveResult,
-    SearchHit, TagCount, Vault, VaultError, VaultIndex, VaultRecord, VaultRegistry,
-    REGISTRY_FILE_NAME,
+    default_vault_path, format_rfc3339_millis, index_path, normalize_note_text, parse_note,
+    registry_path, Backlink, IndexError, NoteError, NoteFile, NoteService, NoteSummary,
+    RegistryError, SaveResult, SearchHit, TagCount, Vault, VaultError, VaultIndex, VaultRecord,
+    VaultRegistry, REGISTRY_FILE_NAME,
 };
 use tauri::{Manager, State};
+use time::format_description::FormatItem;
+use time::macros::format_description;
+use time::OffsetDateTime;
 
 const ERROR_IO: &str = "io_error";
 const ERROR_VAULT_NOT_FOUND: &str = "vault_not_found";
+const CORRUPT_REGISTRY_TIMESTAMP_FORMAT: &[FormatItem<'static>] =
+    format_description!("[year][month][day]T[hour][minute][second].[subsecond digits:3]Z");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,9 +35,7 @@ impl From<&VaultRecord> for VaultSummary {
             id: record.id.clone(),
             name: record.name.clone(),
             path: path_string(&record.path),
-            last_opened_at: record
-                .last_opened_at
-                .to_rfc3339_opts(SecondsFormat::AutoSi, true),
+            last_opened_at: format_rfc3339_millis(&record.last_opened_at),
         }
     }
 }
@@ -306,7 +308,9 @@ fn load_registry_with_recovery(config_dir: &Path) -> (VaultRegistry, Option<Path
 
 fn preserve_corrupt_registry(config_dir: &Path) -> std::io::Result<PathBuf> {
     let source = registry_path(config_dir);
-    let stamp = Utc::now().format("%Y%m%dT%H%M%S%.3fZ").to_string();
+    let stamp = OffsetDateTime::now_utc()
+        .format(CORRUPT_REGISTRY_TIMESTAMP_FORMAT)
+        .expect("the built-in registry timestamp format is valid");
     let mut destination = config_dir.join(format!("{REGISTRY_FILE_NAME}.corrupt-{stamp}"));
     let mut counter = 1u32;
     while destination.exists() {
