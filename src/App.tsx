@@ -280,6 +280,7 @@ export function App() {
                 ref={drawingsRef}
                 vault={activeVault}
                 openRequest={drawingOpenRequest}
+                onOpenSettings={() => setSettingsOpen(true)}
               />
             ) : section === "canvases" ? (
               <CanvasWorkspace

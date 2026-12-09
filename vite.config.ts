@@ -18,6 +18,17 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      "@souris/collab/room": path.resolve(rootDir, "packages/collab/src/room.ts"),
+      "@souris/collab/presence": path.resolve(
+        rootDir,
+        "packages/collab/src/presence.ts",
+      ),
+      "@souris/collab/session": path.resolve(rootDir, "packages/collab/src/session.ts"),
+      "@souris/collab/excalidraw": path.resolve(
+        rootDir,
+        "packages/collab/src/excalidraw.ts",
+      ),
+      "@souris/collab": path.resolve(rootDir, "packages/collab/src/index.ts"),
       "@": path.resolve(rootDir, "src"),
     },
   },

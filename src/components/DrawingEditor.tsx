@@ -5,6 +5,7 @@ import type {
   BinaryFiles,
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
+  ExcalidrawProps,
 } from "@excalidraw/excalidraw/types";
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import "@excalidraw/excalidraw/index.css";
@@ -17,6 +18,9 @@ export interface DrawingEditorProps {
   extras: Record<string, unknown>;
   theme: "light" | "dark";
   langCode: string;
+  isCollaborating?: boolean;
+  onPointerUpdate?: ExcalidrawProps["onPointerUpdate"];
+  onUserFollow?: ExcalidrawProps["onUserFollow"];
   onChangeContent: (content: string) => void;
   onApiReady?: (api: ExcalidrawImperativeAPI) => void;
 }
@@ -47,6 +51,9 @@ export default function DrawingEditor({
   extras,
   theme,
   langCode,
+  isCollaborating = false,
+  onPointerUpdate,
+  onUserFollow,
   onChangeContent,
   onApiReady,
 }: DrawingEditorProps) {
@@ -103,6 +110,9 @@ export default function DrawingEditor({
         initialData={initialData}
         theme={theme}
         langCode={langCode}
+        isCollaborating={isCollaborating}
+        onPointerUpdate={onPointerUpdate}
+        onUserFollow={onUserFollow}
         onChange={handleChange}
         excalidrawAPI={handleApiReady}
       />

@@ -20,6 +20,7 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 import type {
   ExcalidrawImperativeAPI,
@@ -45,6 +46,8 @@ import {
 } from "@/components/DocumentSaveStatus";
 import { CreateDocumentDialog } from "@/components/CreateDocumentDialog";
 import { DeleteDocumentDialog } from "@/components/DeleteDocumentDialog";
+import { CollaborationDialog } from "@/components/CollaborationDialog";
+import { useDrawingCollab } from "@/lib/useDrawingCollab";
 import { cx } from "@/lib/cx";
 import styles from "./DrawingsWorkspace.module.css";
 
@@ -76,12 +79,13 @@ export interface DocumentWorkspaceHandle {
 export interface DrawingsWorkspaceProps {
   vault: VaultSummary;
   openRequest?: OpenDocumentRequest | null;
+  onOpenSettings?: () => void;
 }
 
 export const DrawingsWorkspace = forwardRef<
   DocumentWorkspaceHandle,
   DrawingsWorkspaceProps
->(function DrawingsWorkspace({ vault, openRequest }, ref) {
+>(function DrawingsWorkspace({ vault, openRequest, onOpenSettings }, ref) {
   const { t, i18n } = useTranslation();
   const { resolved: theme } = useTheme();
   const isMobile = useMediaQuery("(max-width: 900px)");
@@ -116,12 +120,22 @@ export const DrawingsWorkspace = forwardRef<
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [listPanelOpen, setListPanelOpen] = useState(false);
+  const [collabOpen, setCollabOpen] = useState(false);
   const [blockedSwitch, setBlockedSwitch] = useState<{
     title: string;
     errorKey: string | null;
   } | null>(null);
 
   const language = i18n.resolvedLanguage?.startsWith("es") ? "es-ES" : "en";
+
+  const collab = useDrawingCollab(
+    activeDocument ? `${activeDocument.path}:${editorNonce}` : null,
+    () => editorApiRef.current,
+  );
+
+  useEffect(() => {
+    setCollabOpen(false);
+  }, [activeDocument?.path, editorNonce]);
 
   const clearSaveTimer = useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -688,6 +702,13 @@ export const DrawingsWorkspace = forwardRef<
                     onOverwrite={handleOverwrite}
                   />
                   <IconButton
+                    label={t("collab.openAction")}
+                    icon={<Users aria-hidden="true" />}
+                    size="sm"
+                    aria-pressed={collab.phase !== "idle"}
+                    onClick={() => setCollabOpen(true)}
+                  />
+                  <IconButton
                     label={t("drawings.save")}
                     icon={<Save aria-hidden="true" />}
                     size="sm"
@@ -746,6 +767,9 @@ export const DrawingsWorkspace = forwardRef<
                         extras={editorExtras}
                         theme={theme}
                         langCode={language}
+                        isCollaborating={collab.phase !== "idle"}
+                        onPointerUpdate={collab.onPointerUpdate}
+                        onUserFollow={collab.onUserFollow}
                         onChangeContent={handleEditorChange}
                         onApiReady={(api) => {
                           editorApiRef.current = api;
@@ -811,6 +835,15 @@ export const DrawingsWorkspace = forwardRef<
         requiredMessage={t("drawings.titleRequired")}
         submitLabel={t("drawings.createAction")}
         onCreate={handleCreate}
+      />
+      <CollaborationDialog
+        open={collabOpen}
+        onOpenChange={setCollabOpen}
+        collab={collab}
+        onOpenSettings={() => {
+          setCollabOpen(false);
+          onOpenSettings?.();
+        }}
       />
       <DeleteDocumentDialog
         open={deleteOpen}

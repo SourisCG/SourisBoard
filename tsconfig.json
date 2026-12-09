@@ -18,7 +18,12 @@
     "noUncheckedIndexedAccess": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@souris/collab": ["packages/collab/src/index.ts"],
+      "@souris/collab/room": ["packages/collab/src/room.ts"],
+      "@souris/collab/presence": ["packages/collab/src/presence.ts"],
+      "@souris/collab/session": ["packages/collab/src/session.ts"],
+      "@souris/collab/excalidraw": ["packages/collab/src/excalidraw.ts"]
     },
     "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },

@@ -1,12 +1,17 @@
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Monitor, Moon, Sun } from "lucide-react";
 import type { ThemePreference } from "@/lib/theme";
 import {
-  setLanguage,
-  type SupportedLanguage,
-} from "@/i18n";
+  clearCollabBaseUrl,
+  getCollabBaseUrlInput,
+  saveCollabBaseUrl,
+} from "@/lib/collabSettings";
+import { setLanguage, type SupportedLanguage } from "@/i18n";
 import { Dialog } from "./Dialog";
 import { Button } from "./Button";
+import { Input } from "./Input";
 import styles from "./SettingsDialog.module.css";
 
 export interface SettingsDialogProps {
@@ -23,9 +28,39 @@ export function SettingsDialog({
   onThemeChange,
 }: SettingsDialogProps) {
   const { t, i18n } = useTranslation();
-  const language: SupportedLanguage = i18n.language.startsWith("es")
-    ? "es"
-    : "en";
+  const language: SupportedLanguage = i18n.language.startsWith("es") ? "es" : "en";
+
+  const [baseUrl, setBaseUrl] = useState("");
+  const [baseUrlError, setBaseUrlError] = useState(false);
+  const [baseUrlSaved, setBaseUrlSaved] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    setBaseUrl(getCollabBaseUrlInput());
+    setBaseUrlError(false);
+    setBaseUrlSaved(false);
+  }, [open]);
+
+  const handleBaseUrlSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = baseUrl.trim();
+    try {
+      if (trimmed) {
+        const normalized = saveCollabBaseUrl(trimmed);
+        setBaseUrl(normalized);
+      } else {
+        clearCollabBaseUrl();
+        setBaseUrl("");
+      }
+      setBaseUrlError(false);
+      setBaseUrlSaved(true);
+    } catch {
+      setBaseUrlError(true);
+      setBaseUrlSaved(false);
+    }
+  };
 
   const themeOptions: Array<{
     value: ThemePreference;
@@ -102,6 +137,42 @@ export function SettingsDialog({
               <span>{t("settings.languageEn")}</span>
             </button>
           </div>
+        </section>
+
+        <section className={styles.section}>
+          <h3>{t("settings.collab")}</h3>
+          <form className={styles.collabForm} onSubmit={handleBaseUrlSubmit}>
+            <Input
+              label={t("settings.collabBaseUrlLabel")}
+              hint={t("settings.collabBaseUrlHint")}
+              placeholder="https://collab.example.com"
+              value={baseUrl}
+              onChange={(event) => {
+                setBaseUrl(event.target.value);
+                setBaseUrlError(false);
+                setBaseUrlSaved(false);
+              }}
+              inputMode="url"
+              autoComplete="url"
+              spellCheck={false}
+              aria-invalid={baseUrlError || undefined}
+            />
+            {baseUrlError ? (
+              <p className={styles.collabError} role="alert">
+                {t("settings.collabBaseUrlInvalid")}
+              </p>
+            ) : null}
+            {baseUrlSaved ? (
+              <p className={styles.collabSaved} role="status">
+                {t("settings.collabBaseUrlSaved")}
+              </p>
+            ) : null}
+            <div>
+              <Button type="submit" size="sm" variant="secondary">
+                {t("settings.collabBaseUrlSave")}
+              </Button>
+            </div>
+          </form>
         </section>
 
         <section className={styles.section}>

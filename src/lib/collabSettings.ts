@@ -1,0 +1,143 @@
+import { normalizeBaseUrl } from "@souris/collab/room";
+
+export const COLLAB_BASE_URL_STORAGE_KEY = "sourisboard.collab.baseUrl";
+export const COLLAB_IDENTITY_STORAGE_KEY = "sourisboard.collab.identity";
+export const COLLAB_BASE_URL_CHANGED_EVENT = "sourisboard:collab-base-url";
+
+const ENV_BASE_URL = (
+  import.meta.env.VITE_COLLAB_BASE_URL as string | undefined
+)?.trim();
+
+const IDENTITY_COLORS = [
+  "#9327ff",
+  "#00b5ff",
+  "#f7931e",
+  "#48a982",
+  "#fb006d",
+  "#7e1fe0",
+  "#0092d6",
+  "#c96f0d",
+] as const;
+
+export interface LocalCollabIdentity {
+  id: string;
+  name: string;
+  color: string;
+}
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+function removeStorage(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+
+function randomBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  const webCrypto = globalThis.crypto;
+  if (webCrypto && typeof webCrypto.getRandomValues === "function") {
+    webCrypto.getRandomValues(bytes);
+  }
+  return bytes;
+}
+
+function randomId(): string {
+  const webCrypto = globalThis.crypto;
+  if (webCrypto && typeof webCrypto.randomUUID === "function") {
+    return webCrypto.randomUUID();
+  }
+  return Array.from(randomBytes(16), (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+function randomGuestNumber(): number {
+  const [byte = 0, second = 0] = randomBytes(2);
+  return ((byte << 8) | second) % 10000;
+}
+
+export function getLocalCollabIdentity(): LocalCollabIdentity {
+  const stored = readStorage(COLLAB_IDENTITY_STORAGE_KEY);
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored) as Partial<LocalCollabIdentity>;
+      if (
+        typeof parsed.id === "string" &&
+        parsed.id &&
+        typeof parsed.name === "string" &&
+        parsed.name.trim() &&
+        typeof parsed.color === "string" &&
+        parsed.color
+      ) {
+        return {
+          id: parsed.id,
+          name: parsed.name.trim().slice(0, 40),
+          color: parsed.color,
+        };
+      }
+    } catch {}
+  }
+
+  const [colorByte = 0] = randomBytes(1);
+  const identity: LocalCollabIdentity = {
+    id: randomId(),
+    name: `Guest ${String(randomGuestNumber()).padStart(4, "0")}`,
+    color: IDENTITY_COLORS[colorByte % IDENTITY_COLORS.length] ?? IDENTITY_COLORS[0],
+  };
+  writeStorage(COLLAB_IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+  return identity;
+}
+
+export function isValidCollabBaseUrl(value: string): boolean {
+  try {
+    normalizeBaseUrl(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getCollabBaseUrlInput(): string {
+  const stored = readStorage(COLLAB_BASE_URL_STORAGE_KEY);
+  if (stored !== null) {
+    return stored;
+  }
+  return ENV_BASE_URL ?? "";
+}
+
+export function getCollabBaseUrl(): string | null {
+  const value = getCollabBaseUrlInput().trim();
+  if (!value) {
+    return null;
+  }
+  try {
+    return normalizeBaseUrl(value);
+  } catch {
+    return null;
+  }
+}
+
+export function saveCollabBaseUrl(value: string): string {
+  const normalized = normalizeBaseUrl(value);
+  writeStorage(COLLAB_BASE_URL_STORAGE_KEY, normalized);
+  window.dispatchEvent(new Event(COLLAB_BASE_URL_CHANGED_EVENT));
+  return normalized;
+}
+
+export function clearCollabBaseUrl(): void {
+  removeStorage(COLLAB_BASE_URL_STORAGE_KEY);
+  window.dispatchEvent(new Event(COLLAB_BASE_URL_CHANGED_EVENT));
+}

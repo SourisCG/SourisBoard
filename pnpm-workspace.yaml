@@ -1,6 +1,8 @@
 packages:
   - "packages/*"
   - "share"
+  - "infra/cloudflare"
 
 allowBuilds:
   esbuild: true
+  workerd: true

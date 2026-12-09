@@ -1,0 +1,19 @@
+name = "sourisboard-signal"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+[[durable_objects.bindings]]
+name = "SIGNAL_ROOMS"
+class_name = "SignalRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalRoom"]
+
+# [[routes]]
+# pattern = "board.example.com/signal/*"
+# zone_name = "example.com"
+
+# [[routes]]
+# pattern = "board.example.com/healthz"
+# zone_name = "example.com"

@@ -1239,7 +1239,7 @@ mod tests {
             DocumentKind::Drawing,
             &drawing.path,
             "{\"changed\":true}",
-            Some(drawing.mtime.saturating_add(1)),
+            Some(saved.mtime.saturating_add(1)),
         )
         .unwrap_err();
         assert_eq!(conflict, "content_conflict");
