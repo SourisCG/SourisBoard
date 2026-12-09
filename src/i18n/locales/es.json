@@ -17,6 +17,7 @@
     "notes": "Notas",
     "drawings": "Dibujos",
     "canvases": "Lienzos",
+    "drive": "Drive",
     "favorites": "Favoritos",
     "tags": "Etiquetas",
     "recent": "Recientes",
@@ -221,6 +222,106 @@
     "deleteTitle": "¿Eliminar lienzo?",
     "deleteConfirm": "Eliminar lienzo"
   },
+  "drive": {
+    "title": "Google Drive",
+    "subtitle": "Respalda las partes de este vault que elijas y mantenlas sincronizadas.",
+    "refresh": "Actualizar estado de Drive",
+    "loading": "Cargando ajustes de Drive…",
+    "unavailableTitle": "Google Drive está disponible en la app de escritorio",
+    "unavailableBody": "Abre SourisBoard con Tauri para conectar una cuenta de Google y sincronizar tu vault.",
+    "offlineBanner": "Estás sin conexión. Las acciones de Drive se reanudarán cuando vuelva la conexión.",
+    "status": {
+      "connected": "Conectado",
+      "disconnected": "Sin conectar",
+      "syncing": "Sincronizando…"
+    },
+    "connection": {
+      "title": "Conexión",
+      "description": "Conecta una cuenta de Google para respaldar las carpetas que elijas.",
+      "email": "Sesión iniciada como {{email}}",
+      "notConnectedBody": "Todavía no hay ninguna cuenta de Google conectada.",
+      "connect": "Conectar Google Drive",
+      "connecting": "Esperando a Google…",
+      "disconnect": "Desconectar",
+      "privacy": "SourisBoard usa el permiso drive.file. Solo puede acceder a los archivos que crea o que abres explícitamente con la app, y los tokens OAuth permanecen en el backend de escritorio.",
+      "clientIdLabel": "ID de cliente OAuth",
+      "clientIdPlaceholder": "1234567890-abc.apps.googleusercontent.com",
+      "clientIdHint": "Crea un cliente OAuth de tipo app de escritorio en Google Cloud Console, activa la API de Google Drive y pega aquí su ID de cliente.",
+      "redirectHint": "Usa la redirección loopback (http://127.0.0.1) que se muestra al iniciar sesión. Nunca pegues un secreto de cliente en SourisBoard.",
+      "clientIdRequired": "Introduce un ID de cliente OAuth antes de conectar.",
+      "saveClientId": "Guardar ID de cliente",
+      "changeClientId": "Cambiar ID de cliente",
+      "clientIdConfigured": "Cliente OAuth configurado"
+    },
+    "storage": {
+      "title": "Almacenamiento",
+      "description": "Espacio usado por esta cuenta de Google Drive.",
+      "usedOf": "{{used}} de {{total}} usados",
+      "percent": "{{percent}}% usado",
+      "unknown": "Cuota no disponible",
+      "lastSync": "Última sincronización",
+      "never": "Nunca",
+      "disconnected": "Conecta Google Drive para ver los detalles de almacenamiento."
+    },
+    "selection": {
+      "title": "Carpetas para sincronizar",
+      "description": "Elige qué carpetas de nivel superior del vault se respaldan.",
+      "all": "Todas las carpetas",
+      "save": "Guardar selección",
+      "saving": "Guardando…",
+      "saved": "Selección guardada.",
+      "unchanged": "No hay cambios que guardar.",
+      "empty": "Selecciona al menos una carpeta para sincronizar.",
+      "nestedHint": "Ya hay rutas anidadas seleccionadas; al cambiar una carpeta se reemplazan.",
+      "folders": {
+        "notes": "Notas",
+        "drawings": "Dibujos",
+        "canvases": "Lienzos",
+        "assets": "Recursos"
+      }
+    },
+    "sync": {
+      "title": "Sincronización",
+      "description": "Sube y descarga cambios de las carpetas seleccionadas.",
+      "now": "Sincronizar ahora",
+      "syncing": "Sincronizando…",
+      "connectFirst": "Conecta Google Drive para empezar a sincronizar.",
+      "activity": "Actividad de la última sincronización",
+      "noActivity": "Todavía no se ha ejecutado ninguna sincronización.",
+      "uploaded": "Subidos",
+      "downloaded": "Descargados",
+      "conflicts": "Conflictos",
+      "errors": "Errores",
+      "progress": "{{done}} de {{total}}",
+      "percent": "{{percent}}%"
+    },
+    "phases": {
+      "scanning": "Analizando archivos…",
+      "comparing": "Comparando cambios…",
+      "uploading": "Subiendo…",
+      "downloading": "Descargando…",
+      "deleting": "Eliminando…",
+      "finalizing": "Finalizando…",
+      "working": "Trabajando…"
+    },
+    "conflicts": {
+      "title": "Conflictos",
+      "description": "Revisa los archivos que cambiaron en ambos lados.",
+      "empty": "No hay conflictos. Todo está sincronizado.",
+      "loading": "Comprobando conflictos…",
+      "refresh": "Actualizar conflictos",
+      "copy": "Copia del conflicto",
+      "keepLocal": "Conservar local",
+      "keepRemote": "Conservar remoto",
+      "keepBoth": "Conservar ambos",
+      "reasonUnknown": "Motivo desconocido"
+    },
+    "reasons": {
+      "bothCreatedDifferent": "Ambos lados crearon contenido distinto",
+      "bothModified": "Ambos lados modificaron el archivo",
+      "remoteDeletedLocalModified": "La copia remota se eliminó mientras el archivo local cambió"
+    }
+  },
   "favorites": {
     "title": "Favoritos",
     "emptyTitle": "Todavía no hay favoritos",
@@ -277,7 +378,16 @@
     "contentConflict": "El archivo cambió en el disco. Recárgalo o sobrescríbelo con tu versión.",
     "invalidName": "Ese nombre no es válido para una nota.",
     "ioError": "No se pudo leer o escribir la nota.",
-    "invalidContent": "El contenido del archivo no es válido."
+    "invalidContent": "El contenido del archivo no es válido.",
+    "driveNotConnected": "Conecta Google Drive para continuar.",
+    "driveMissingClientId": "Añade un ID de cliente OAuth de Google antes de conectar.",
+    "oauthCancelled": "Se canceló el inicio de sesión de Google.",
+    "oauthStateMismatch": "La respuesta de inicio de sesión no coincide con esta solicitud. Inténtalo de nuevo.",
+    "tokenExpired": "Tu sesión de Google caducó. Vuelve a conectar Google Drive.",
+    "rateLimited": "Google Drive está limitando las solicitudes. Espera un momento e inténtalo de nuevo.",
+    "forbidden": "Google Drive denegó el acceso a este archivo o carpeta.",
+    "driveError": "Google Drive no pudo completar la solicitud.",
+    "syncInProgress": "Ya hay una sincronización en curso. Espera a que termine."
   },
   "uiLab": {
     "title": "UI Lab",

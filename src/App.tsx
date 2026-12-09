@@ -11,6 +11,7 @@ import {
   type DocumentWorkspaceHandle,
 } from "@/pages/DrawingsWorkspace";
 import { CanvasWorkspace } from "@/pages/CanvasWorkspace";
+import { DriveWorkspace } from "@/pages/DriveWorkspace";
 import { UiLab } from "@/pages/UiLab";
 import type { OpenDocumentRequest } from "@/lib/documents";
 import { Star, Tag } from "lucide-react";
@@ -290,6 +291,8 @@ export function App() {
                 onOpenNote={handleOpenNoteFromCanvas}
                 onOpenDrawing={handleOpenDrawingFromCanvas}
               />
+            ) : section === "drive" ? (
+              <DriveWorkspace key={activeVault.id} />
             ) : section === "favorites" || section === "tags" ? (
               <CollectionPlaceholder section={section} />
             ) : (

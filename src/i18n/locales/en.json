@@ -17,6 +17,7 @@
     "notes": "Notes",
     "drawings": "Drawings",
     "canvases": "Canvases",
+    "drive": "Drive",
     "favorites": "Favorites",
     "tags": "Tags",
     "recent": "Recent",
@@ -221,6 +222,106 @@
     "deleteTitle": "Delete canvas?",
     "deleteConfirm": "Delete canvas"
   },
+  "drive": {
+    "title": "Google Drive",
+    "subtitle": "Back up the parts of this vault you choose and keep them in sync.",
+    "refresh": "Refresh Drive status",
+    "loading": "Loading Drive settings…",
+    "unavailableTitle": "Google Drive is available in the desktop app",
+    "unavailableBody": "Open SourisBoard with Tauri to connect a Google account and sync your vault.",
+    "offlineBanner": "You are offline. Drive actions will resume when the connection returns.",
+    "status": {
+      "connected": "Connected",
+      "disconnected": "Not connected",
+      "syncing": "Syncing…"
+    },
+    "connection": {
+      "title": "Connection",
+      "description": "Connect a Google account to back up the folders you select.",
+      "email": "Signed in as {{email}}",
+      "notConnectedBody": "No Google account is connected yet.",
+      "connect": "Connect Google Drive",
+      "connecting": "Waiting for Google…",
+      "disconnect": "Disconnect",
+      "privacy": "SourisBoard uses the drive.file scope. It can only access files it creates or that you explicitly open with it, and OAuth tokens stay in the desktop backend.",
+      "clientIdLabel": "OAuth client ID",
+      "clientIdPlaceholder": "1234567890-abc.apps.googleusercontent.com",
+      "clientIdHint": "Create a Desktop app OAuth client in Google Cloud Console, enable the Google Drive API, and paste its client ID here.",
+      "redirectHint": "Use the loopback redirect (http://127.0.0.1) shown during sign-in. Never paste a client secret into SourisBoard.",
+      "clientIdRequired": "Enter an OAuth client ID before connecting.",
+      "saveClientId": "Save client ID",
+      "changeClientId": "Change client ID",
+      "clientIdConfigured": "OAuth client configured"
+    },
+    "storage": {
+      "title": "Storage",
+      "description": "Space used by this Google Drive account.",
+      "usedOf": "{{used}} of {{total}} used",
+      "percent": "{{percent}}% used",
+      "unknown": "Quota unavailable",
+      "lastSync": "Last sync",
+      "never": "Never",
+      "disconnected": "Connect Google Drive to see storage details."
+    },
+    "selection": {
+      "title": "Folders to sync",
+      "description": "Choose which top-level vault folders are backed up.",
+      "all": "All folders",
+      "save": "Save selection",
+      "saving": "Saving…",
+      "saved": "Selection saved.",
+      "unchanged": "No changes to save.",
+      "empty": "Select at least one folder to sync.",
+      "nestedHint": "Some nested paths are already selected; toggling a folder replaces them.",
+      "folders": {
+        "notes": "Notes",
+        "drawings": "Drawings",
+        "canvases": "Canvases",
+        "assets": "Assets"
+      }
+    },
+    "sync": {
+      "title": "Sync",
+      "description": "Upload and download changes for the selected folders.",
+      "now": "Sync now",
+      "syncing": "Syncing…",
+      "connectFirst": "Connect Google Drive to start syncing.",
+      "activity": "Last sync activity",
+      "noActivity": "No sync has run yet.",
+      "uploaded": "Uploaded",
+      "downloaded": "Downloaded",
+      "conflicts": "Conflicts",
+      "errors": "Errors",
+      "progress": "{{done}} of {{total}}",
+      "percent": "{{percent}}%"
+    },
+    "phases": {
+      "scanning": "Scanning files…",
+      "comparing": "Comparing changes…",
+      "uploading": "Uploading…",
+      "downloading": "Downloading…",
+      "deleting": "Deleting…",
+      "finalizing": "Finalizing…",
+      "working": "Working…"
+    },
+    "conflicts": {
+      "title": "Conflicts",
+      "description": "Review files that changed on both sides.",
+      "empty": "No conflicts. Everything is in sync.",
+      "loading": "Checking conflicts…",
+      "refresh": "Refresh conflicts",
+      "copy": "Conflict copy",
+      "keepLocal": "Keep local",
+      "keepRemote": "Keep remote",
+      "keepBoth": "Keep both",
+      "reasonUnknown": "Unknown reason"
+    },
+    "reasons": {
+      "bothCreatedDifferent": "Both sides created different content",
+      "bothModified": "Both sides modified the file",
+      "remoteDeletedLocalModified": "Remote copy was deleted while the local file changed"
+    }
+  },
   "favorites": {
     "title": "Favorites",
     "emptyTitle": "No favorites yet",
@@ -277,7 +378,16 @@
     "contentConflict": "The file changed on disk. Reload it or overwrite with your version.",
     "invalidName": "That name is not valid for a note.",
     "ioError": "The note could not be read or written.",
-    "invalidContent": "The file content is not valid."
+    "invalidContent": "The file content is not valid.",
+    "driveNotConnected": "Connect Google Drive to continue.",
+    "driveMissingClientId": "Add a Google OAuth client ID before connecting.",
+    "oauthCancelled": "Google sign-in was cancelled.",
+    "oauthStateMismatch": "The sign-in response did not match this request. Try again.",
+    "tokenExpired": "Your Google session expired. Reconnect Google Drive.",
+    "rateLimited": "Google Drive is rate limiting requests. Wait a moment and try again.",
+    "forbidden": "Google Drive denied access to this file or folder.",
+    "driveError": "Google Drive could not complete the request.",
+    "syncInProgress": "A sync is already running. Wait for it to finish."
   },
   "uiLab": {
     "title": "UI Lab",

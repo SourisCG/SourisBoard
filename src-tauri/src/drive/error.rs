@@ -1,0 +1,85 @@
+use souris_drive::{DriveError, OAuthError};
+
+pub(crate) const NOT_CONNECTED: &str = "not_connected";
+pub(crate) const MISSING_CLIENT_ID: &str = "missing_client_id";
+pub(crate) const OAUTH_CANCELLED: &str = "oauth_cancelled";
+pub(crate) const OAUTH_STATE_MISMATCH: &str = "oauth_state_mismatch";
+pub(crate) const TOKEN_EXPIRED: &str = "token_expired";
+pub(crate) const RATE_LIMITED: &str = "rate_limited";
+pub(crate) const FORBIDDEN: &str = "forbidden";
+pub(crate) const DRIVE_ERROR: &str = "drive_error";
+pub(crate) const SYNC_IN_PROGRESS: &str = "sync_in_progress";
+pub(crate) const CONTENT_CONFLICT: &str = "content_conflict";
+pub(crate) const IO_ERROR: &str = "io_error";
+
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{code}: {message}")]
+pub(crate) struct DriveFailure {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl DriveFailure {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub(crate) fn io(message: impl Into<String>) -> Self {
+        Self::new(IO_ERROR, message)
+    }
+
+    pub(crate) fn from_drive(error: DriveError) -> Self {
+        let code = match error {
+            DriveError::Unauthorized { .. } => TOKEN_EXPIRED,
+            DriveError::Forbidden { .. } => FORBIDDEN,
+            DriveError::RateLimited { .. } => RATE_LIMITED,
+            _ => DRIVE_ERROR,
+        };
+        Self::new(code, error.to_string())
+    }
+
+    pub(crate) fn from_oauth_exchange(error: OAuthError) -> Self {
+        match &error {
+            OAuthError::TokenEndpoint { status: 429, .. } => {
+                Self::new(RATE_LIMITED, error.to_string())
+            }
+            OAuthError::TokenEndpoint { error, .. } if error == "invalid_grant" => {
+                Self::new(OAUTH_CANCELLED, error.to_string())
+            }
+            OAuthError::TokenEndpoint { status: 403, .. } => {
+                Self::new(FORBIDDEN, error.to_string())
+            }
+            _ => Self::new(DRIVE_ERROR, error.to_string()),
+        }
+    }
+
+    pub(crate) fn from_oauth_refresh(error: OAuthError) -> Self {
+        match &error {
+            OAuthError::TokenEndpoint { status: 429, .. } => {
+                Self::new(RATE_LIMITED, error.to_string())
+            }
+            OAuthError::TokenEndpoint { error, .. } if error == "invalid_grant" => {
+                Self::new(TOKEN_EXPIRED, error.to_string())
+            }
+            OAuthError::TokenEndpoint { status: 403, .. } => {
+                Self::new(FORBIDDEN, error.to_string())
+            }
+            _ => Self::new(DRIVE_ERROR, error.to_string()),
+        }
+    }
+}
+
+impl From<DriveError> for DriveFailure {
+    fn from(error: DriveError) -> Self {
+        Self::from_drive(error)
+    }
+}
+
+impl From<std::io::Error> for DriveFailure {
+    fn from(error: std::io::Error) -> Self {
+        Self::io(error.to_string())
+    }
+}

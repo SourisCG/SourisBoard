@@ -1,0 +1,482 @@
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  AlertTriangle,
+  Cloud,
+  CloudOff,
+  LoaderCircle,
+  RefreshCw,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/Button";
+import { IconButton } from "@/components/IconButton";
+import { DriveConnectionCard } from "@/components/drive/DriveConnectionCard";
+import { DriveStorageCard } from "@/components/drive/DriveStorageCard";
+import { DriveSelectionCard } from "@/components/drive/DriveSelectionCard";
+import { DriveSyncCard } from "@/components/drive/DriveSyncCard";
+import {
+  DriveConflictsCard,
+  type DriveConflictResolver,
+} from "@/components/drive/DriveConflictsCard";
+import {
+  driveApi,
+  driveErrorKey,
+  driveSettingsStorage,
+  normalizeDriveSelection,
+  subscribeToDriveEvents,
+  type DriveConflict,
+  type DriveConflictResolution,
+  type DriveDoneSummary,
+  type DriveProgress,
+  type DriveSettings,
+  type DriveStatus,
+} from "@/lib/drive";
+import { isTauri } from "@/lib/tauri";
+import styles from "./DriveWorkspace.module.css";
+
+function useOnlineStatus(): boolean {
+  const [online, setOnline] = useState(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  return online;
+}
+
+export function DriveWorkspace() {
+  const { t, i18n } = useTranslation();
+  const online = useOnlineStatus();
+  const locale = i18n.resolvedLanguage?.startsWith("es") ? "es-ES" : "en";
+
+  const [settings, setSettings] = useState<DriveSettings | null>(null);
+  const [status, setStatus] = useState<DriveStatus | null>(null);
+  const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
+  const [savedPaths, setSavedPaths] = useState<string[]>([]);
+  const [conflicts, setConflicts] = useState<DriveConflict[]>([]);
+  const [progress, setProgress] = useState<DriveProgress | null>(null);
+  const [activity, setActivity] = useState<DriveDoneSummary | null>(null);
+  const [loading, setLoading] = useState(isTauri);
+  const [conflictsLoading, setConflictsLoading] = useState(isTauri);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [conflictsError, setConflictsError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [savingClientId, setSavingClientId] = useState(false);
+  const [savingSelection, setSavingSelection] = useState(false);
+  const [selectionSaved, setSelectionSaved] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [resolving, setResolving] = useState<DriveConflictResolver | null>(null);
+
+  const refreshConflicts = useCallback(async () => {
+    if (!isTauri) {
+      return;
+    }
+    setConflictsLoading(true);
+    setConflictsError(null);
+    try {
+      const next = await driveApi.getConflicts();
+      setConflicts(next);
+    } catch (cause) {
+      setConflictsError(driveErrorKey(cause));
+    } finally {
+      setConflictsLoading(false);
+    }
+  }, []);
+
+  const refreshStatus = useCallback(async () => {
+    if (!isTauri) {
+      return;
+    }
+    try {
+      const next = await driveApi.getStatus();
+      setStatus(next);
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    }
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    if (!isTauri) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setErrorKey(null);
+    const [settingsResult, statusResult, selectionResult, conflictsResult] =
+      await Promise.allSettled([
+        driveApi.getSettings(),
+        driveApi.getStatus(),
+        driveApi.getSelection(),
+        driveApi.getConflicts(),
+      ]);
+
+    let firstError: unknown = null;
+
+    if (settingsResult.status === "fulfilled") {
+      setSettings(settingsResult.value);
+      const clientId = settingsResult.value.clientId?.trim() ?? "";
+      if (clientId.length > 0) {
+        driveSettingsStorage.setClientId(clientId);
+      }
+    } else {
+      firstError = settingsResult.reason;
+    }
+
+    if (statusResult.status === "fulfilled") {
+      setStatus(statusResult.value);
+    } else {
+      firstError ??= statusResult.reason;
+    }
+
+    if (selectionResult.status === "fulfilled") {
+      const paths = normalizeDriveSelection(selectionResult.value.paths);
+      setSelectedPaths(paths);
+      setSavedPaths(paths);
+      setSelectionSaved(false);
+    } else {
+      firstError ??= selectionResult.reason;
+    }
+
+    if (conflictsResult.status === "fulfilled") {
+      setConflicts(conflictsResult.value);
+      setConflictsError(null);
+    } else {
+      setConflictsError(driveErrorKey(conflictsResult.reason));
+    }
+
+    if (firstError !== null) {
+      setErrorKey(driveErrorKey(firstError));
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (!isTauri) {
+      return;
+    }
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+
+    void subscribeToDriveEvents({
+      onProgress: (next) => {
+        setProgress(next);
+        setStatus((current) => (current ? { ...current, syncing: true } : current));
+      },
+      onConflict: () => {
+        void refreshConflicts();
+      },
+      onDone: (summary) => {
+        setActivity({
+          uploaded: summary?.uploaded ?? 0,
+          downloaded: summary?.downloaded ?? 0,
+          conflicts: summary?.conflicts ?? 0,
+          errors: summary?.errors ?? 0,
+        });
+        setProgress(null);
+        setSyncing(false);
+        setStatus((current) => (current ? { ...current, syncing: false } : current));
+        void refreshStatus();
+        void refreshConflicts();
+      },
+      onError: (payload) => {
+        setErrorKey(driveErrorKey(payload));
+        setSyncing(false);
+        setStatus((current) => (current ? { ...current, syncing: false } : current));
+      },
+    }).then((stop) => {
+      if (disposed) {
+        stop();
+      } else {
+        unsubscribe = stop;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [refreshConflicts, refreshStatus]);
+
+  const handleConnect = async () => {
+    setConnecting(true);
+    setErrorKey(null);
+    try {
+      const next = await driveApi.connect();
+      setStatus(next);
+      if (next.error) {
+        setErrorKey(driveErrorKey(next.error));
+      }
+      void refreshConflicts();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setDisconnecting(true);
+    setErrorKey(null);
+    try {
+      await driveApi.disconnect();
+      setProgress(null);
+      setStatus({
+        connected: false,
+        email: null,
+        quotaUsed: null,
+        quotaTotal: null,
+        lastSyncAt: null,
+        syncing: false,
+        error: null,
+      });
+      await refreshStatus();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
+  const handleSaveClientId = async (clientId: string) => {
+    const trimmed = clientId.trim();
+    if (trimmed.length === 0) {
+      setErrorKey("driveMissingClientId");
+      return;
+    }
+    setSavingClientId(true);
+    setErrorKey(null);
+    try {
+      await driveApi.setClientId(trimmed);
+      driveSettingsStorage.setClientId(trimmed);
+      setSettings({ clientId: trimmed });
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setSavingClientId(false);
+    }
+  };
+
+  const handleSelectionChange = (paths: string[]) => {
+    setSelectedPaths(normalizeDriveSelection(paths));
+    setSelectionSaved(false);
+  };
+
+  const handleSaveSelection = async () => {
+    setSavingSelection(true);
+    setSelectionSaved(false);
+    setErrorKey(null);
+    try {
+      const paths = normalizeDriveSelection(selectedPaths);
+      await driveApi.setSelection(paths);
+      setSelectedPaths(paths);
+      setSavedPaths(paths);
+      setSelectionSaved(true);
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setSavingSelection(false);
+    }
+  };
+
+  const handleSync = async () => {
+    setSyncing(true);
+    setErrorKey(null);
+    setProgress(null);
+    try {
+      await driveApi.syncNow();
+      await refreshStatus();
+      await refreshConflicts();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleResolveConflict = async (
+    path: string,
+    resolution: DriveConflictResolution,
+  ) => {
+    setResolving({ path, resolution });
+    setConflictsError(null);
+    try {
+      await driveApi.resolveConflict(path, resolution);
+      setConflicts((current) => current.filter((conflict) => conflict.path !== path));
+      await refreshConflicts();
+    } catch (cause) {
+      setConflictsError(driveErrorKey(cause));
+    } finally {
+      setResolving(null);
+    }
+  };
+
+  const header = (
+    <header className={styles.topbar}>
+      <span className={styles.topbarIcon} aria-hidden="true">
+        <Cloud />
+      </span>
+      <div className={styles.topbarHeading}>
+        <h1>{t("drive.title")}</h1>
+        <p>{t("drive.subtitle")}</p>
+      </div>
+      <div className={styles.topbarActions}>
+        <IconButton
+          label={t("drive.refresh")}
+          icon={
+            <RefreshCw
+              className={loading ? styles.spinning : undefined}
+              aria-hidden="true"
+            />
+          }
+          onClick={() => {
+            void loadAll();
+          }}
+          disabled={loading}
+        />
+      </div>
+    </header>
+  );
+
+  if (!isTauri) {
+    return (
+      <main className={styles.workspace}>
+        {header}
+        <div className={styles.scroll}>
+          <div className={styles.content}>
+            <section className={styles.stateCard}>
+              <span className={styles.stateIcon} aria-hidden="true">
+                <CloudOff />
+              </span>
+              <h2>{t("drive.unavailableTitle")}</h2>
+              <p>{t("drive.unavailableBody")}</p>
+            </section>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className={styles.workspace}>
+      {header}
+      <div className={styles.scroll} aria-busy={loading || undefined}>
+        <div className={styles.content}>
+          {online ? null : (
+            <div className={styles.offlineBanner} role="status">
+              <WifiOff aria-hidden="true" />
+              <span>{t("drive.offlineBanner")}</span>
+            </div>
+          )}
+
+          {errorKey ? (
+            <div className={styles.banner} role="alert">
+              <AlertTriangle aria-hidden="true" />
+              <span>{t(`errors.${errorKey}`)}</span>
+              <div className={styles.bannerActions}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    void loadAll();
+                  }}
+                >
+                  {t("common.retry")}
+                </Button>
+                <IconButton
+                  label={t("common.close")}
+                  icon={<X aria-hidden="true" />}
+                  size="sm"
+                  onClick={() => setErrorKey(null)}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          {loading && !status && !settings ? (
+            <section className={styles.stateCard} role="status">
+              <LoaderCircle className={styles.spinning} aria-hidden="true" />
+              <span>{t("drive.loading")}</span>
+            </section>
+          ) : (
+            <div className={styles.grid}>
+              <DriveConnectionCard
+                className={styles.wide}
+                status={status}
+                clientId={settings?.clientId ?? null}
+                connecting={connecting}
+                disconnecting={disconnecting}
+                savingClientId={savingClientId}
+                offline={!online}
+                onConnect={() => {
+                  void handleConnect();
+                }}
+                onDisconnect={() => {
+                  void handleDisconnect();
+                }}
+                onSaveClientId={(clientId) => {
+                  void handleSaveClientId(clientId);
+                }}
+              />
+
+              <DriveStorageCard status={status} locale={locale} />
+
+              <DriveSelectionCard
+                selectedPaths={selectedPaths}
+                savedPaths={savedPaths}
+                saving={savingSelection}
+                saved={selectionSaved}
+                onChange={handleSelectionChange}
+                onSave={() => {
+                  void handleSaveSelection();
+                }}
+              />
+
+              <DriveSyncCard
+                className={styles.wide}
+                status={status}
+                progress={progress}
+                activity={activity}
+                syncing={syncing}
+                offline={!online}
+                locale={locale}
+                onSync={() => {
+                  void handleSync();
+                }}
+              />
+
+              <DriveConflictsCard
+                className={styles.wide}
+                conflicts={conflicts}
+                loading={conflictsLoading}
+                refreshing={conflictsLoading}
+                resolving={resolving}
+                errorKey={conflictsError}
+                offline={!online}
+                onRefresh={() => {
+                  void refreshConflicts();
+                }}
+                onResolve={(path, resolution) => {
+                  void handleResolveConflict(path, resolution);
+                }}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

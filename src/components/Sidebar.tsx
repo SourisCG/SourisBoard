@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   ChevronLeft,
   ChevronRight,
+  Cloud,
   FolderKanban,
   LayoutDashboard,
   NotebookPen,
@@ -19,7 +20,8 @@ import { Tooltip } from "./Tooltip";
 import { cx } from "@/lib/cx";
 import styles from "./Sidebar.module.css";
 
-export type SidebarSection = "notes" | "drawings" | "canvases" | "favorites" | "tags";
+export type SidebarSection =
+  "notes" | "drawings" | "canvases" | "drive" | "favorites" | "tags";
 
 export interface SidebarProps {
   vault: VaultSummary;
@@ -56,6 +58,7 @@ export function Sidebar({
     { key: "notes", label: t("sidebar.notes"), icon: <NotebookPen /> },
     { key: "drawings", label: t("sidebar.drawings"), icon: <PenTool /> },
     { key: "canvases", label: t("sidebar.canvases"), icon: <LayoutDashboard /> },
+    { key: "drive", label: t("sidebar.drive"), icon: <Cloud /> },
     { key: "favorites", label: t("sidebar.favorites"), icon: <Star /> },
     { key: "tags", label: t("sidebar.tags"), icon: <Tag /> },
   ];

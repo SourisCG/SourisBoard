@@ -16,6 +16,8 @@ use time::format_description::FormatItem;
 use time::macros::format_description;
 use time::OffsetDateTime;
 
+mod drive;
+
 const ERROR_IO: &str = "io_error";
 const ERROR_VAULT_NOT_FOUND: &str = "vault_not_found";
 const CORRUPT_REGISTRY_TIMESTAMP_FORMAT: &[FormatItem<'static>] =
@@ -229,14 +231,17 @@ struct AppState {
     config_dir: Arc<PathBuf>,
     registry: Arc<Mutex<VaultRegistry>>,
     active: Arc<Mutex<Option<ActiveVault>>>,
+    drive: Arc<drive::DriveManager>,
 }
 
 impl AppState {
-    fn new(config_dir: PathBuf, registry: VaultRegistry) -> Self {
+    fn new(config_dir: PathBuf, data_dir: PathBuf, registry: VaultRegistry) -> Self {
+        let drive = drive::DriveManager::with_keyring(&config_dir, &data_dir);
         Self {
             config_dir: Arc::new(config_dir),
             registry: Arc::new(Mutex::new(registry)),
             active: Arc::new(Mutex::new(None)),
+            drive: Arc::new(drive),
         }
     }
 
@@ -992,8 +997,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
+            fs::create_dir_all(&data_dir)?;
             let (registry, _) = load_registry_with_recovery(&config_dir);
-            let state = AppState::new(config_dir, registry);
+            let state = AppState::new(config_dir, data_dir, registry);
+            state.drive.hydrate();
             if let Some(summary) = state.restore_active() {
                 eprintln!("restored active vault: {}", summary.path);
             }
@@ -1025,7 +1033,17 @@ pub fn run() {
             delete_canvas,
             search_notes,
             get_backlinks,
-            get_tags
+            get_tags,
+            drive::drive_get_settings,
+            drive::drive_set_client_id,
+            drive::drive_connect,
+            drive::drive_disconnect,
+            drive::drive_status,
+            drive::drive_get_selection,
+            drive::drive_set_selection,
+            drive::drive_sync_now,
+            drive::drive_get_conflicts,
+            drive::drive_resolve_conflict
         ])
         .run(tauri::generate_context!())
         .expect("failed to run SourisBoard");
@@ -1344,7 +1362,11 @@ mod tests {
             canonical_path(vault.path()),
         ));
         registry.save(&config).unwrap();
-        let state = AppState::new(config.clone(), VaultRegistry::load(&config).unwrap());
+        let state = AppState::new(
+            config.clone(),
+            config.clone(),
+            VaultRegistry::load(&config).unwrap(),
+        );
 
         let summary = state.restore_active().expect("vault should be restored");
 
