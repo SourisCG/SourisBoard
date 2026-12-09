@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Serialize;
 use souris_core::{
     default_vault_path, format_rfc3339_millis, index_path, normalize_note_text, parse_note,
-    registry_path, Backlink, IndexError, NoteError, NoteFile, NoteService, NoteSummary,
-    RegistryError, SaveResult, SearchHit, TagCount, Vault, VaultError, VaultIndex, VaultRecord,
-    VaultRegistry, REGISTRY_FILE_NAME,
+    registry_path, Backlink, DocumentError, DocumentKind, FileDocument, FileDocumentService,
+    FileSummary, IndexError, NoteError, NoteFile, NoteService, NoteSummary, RegistryError,
+    SaveDocumentResult, SaveResult, SearchHit, TagCount, Vault, VaultError, VaultIndex,
+    VaultRecord, VaultRegistry, REGISTRY_FILE_NAME,
 };
 use tauri::{Manager, State};
 use time::format_description::FormatItem;
@@ -86,6 +87,58 @@ impl From<SaveResult> for SaveResultDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct FileSummaryDto {
+    path: String,
+    title: String,
+    mtime: i64,
+}
+
+impl From<FileSummary> for FileSummaryDto {
+    fn from(summary: FileSummary) -> Self {
+        Self {
+            path: summary.path,
+            title: summary.title,
+            mtime: summary.mtime,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileDocumentDto {
+    path: String,
+    title: String,
+    content: String,
+    mtime: i64,
+}
+
+impl From<FileDocument> for FileDocumentDto {
+    fn from(document: FileDocument) -> Self {
+        Self {
+            path: document.path,
+            title: document.title,
+            content: document.content,
+            mtime: document.mtime,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveDocumentResultDto {
+    mtime: i64,
+}
+
+impl From<SaveDocumentResult> for SaveDocumentResultDto {
+    fn from(result: SaveDocumentResult) -> Self {
+        Self {
+            mtime: result.mtime,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SearchHitDto {
     path: String,
     title: String,
@@ -129,6 +182,8 @@ impl From<TagCount> for TagCountDto {
 struct ActiveVault {
     vault: Vault,
     notes: NoteService,
+    drawings: FileDocumentService,
+    canvases: FileDocumentService,
     index: VaultIndex,
     summary: VaultSummary,
 }
@@ -139,11 +194,15 @@ impl ActiveVault {
         summary.name = vault.name().to_owned();
         summary.path = path_string(vault.path());
         let notes = NoteService::new(vault.path()).map_err(note_error)?;
+        let drawings = FileDocumentService::for_drawings(vault.path()).map_err(document_error)?;
+        let canvases = FileDocumentService::for_canvases(vault.path()).map_err(document_error)?;
         let index_file = index_path(config_dir, vault.id());
         let index = open_or_rebuild_index(vault.path(), &index_file)?;
         Ok(Self {
             vault,
             notes,
+            drawings,
+            canvases,
             index,
             summary,
         })
@@ -155,6 +214,13 @@ impl ActiveVault {
         summary.name = self.vault.name().to_owned();
         summary.path = path_string(self.vault.path());
         summary
+    }
+
+    fn documents(&self, kind: DocumentKind) -> &FileDocumentService {
+        match kind {
+            DocumentKind::Drawing => &self.drawings,
+            DocumentKind::Canvas => &self.canvases,
+        }
     }
 }
 
@@ -277,6 +343,10 @@ fn vault_error(error: VaultError) -> String {
 }
 
 fn note_error(error: NoteError) -> String {
+    error.code().to_owned()
+}
+
+fn document_error(error: DocumentError) -> String {
     error.code().to_owned()
 }
 
@@ -426,6 +496,67 @@ fn delete_note_in(active: &mut ActiveVault, path: &str) -> Result<(), String> {
         .index
         .remove_note(&deleted.path)
         .map_err(index_error)?;
+    Ok(())
+}
+
+fn list_documents_in(
+    active: &mut ActiveVault,
+    kind: DocumentKind,
+) -> Result<Vec<FileSummaryDto>, String> {
+    let documents = active
+        .documents(kind)
+        .list_documents()
+        .map_err(document_error)?;
+    Ok(documents.into_iter().map(FileSummaryDto::from).collect())
+}
+
+fn create_document_in(
+    active: &mut ActiveVault,
+    kind: DocumentKind,
+    title: &str,
+) -> Result<FileDocumentDto, String> {
+    let document = active
+        .documents(kind)
+        .create_document(title)
+        .map_err(document_error)?;
+    Ok(FileDocumentDto::from(document))
+}
+
+fn read_document_in(
+    active: &mut ActiveVault,
+    kind: DocumentKind,
+    path: &str,
+) -> Result<FileDocumentDto, String> {
+    let document = active
+        .documents(kind)
+        .read_document(path)
+        .map_err(document_error)?;
+    Ok(FileDocumentDto::from(document))
+}
+
+fn save_document_in(
+    active: &mut ActiveVault,
+    kind: DocumentKind,
+    path: &str,
+    content: &str,
+    expected_mtime: Option<i64>,
+) -> Result<SaveDocumentResultDto, String> {
+    let result = active
+        .documents(kind)
+        .save_document(path, content, expected_mtime)
+        .map_err(document_error)?;
+    Ok(SaveDocumentResultDto::from(result))
+}
+
+fn delete_document_in(
+    active: &mut ActiveVault,
+    kind: DocumentKind,
+    path: &str,
+) -> Result<(), String> {
+    active
+        .documents(kind)
+        .delete_document(path)
+        .map_err(document_error)?;
     Ok(())
 }
 
@@ -699,6 +830,128 @@ async fn delete_note(path: String, state: State<'_, AppState>) -> Result<(), Str
 }
 
 #[tauri::command]
+async fn list_drawings(state: State<'_, AppState>) -> Result<Vec<FileSummaryDto>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| list_documents_in(active, DocumentKind::Drawing))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn create_drawing(
+    title: String,
+    state: State<'_, AppState>,
+) -> Result<FileDocumentDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| create_document_in(active, DocumentKind::Drawing, &title))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_drawing(path: String, state: State<'_, AppState>) -> Result<FileDocumentDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| read_document_in(active, DocumentKind::Drawing, &path))
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn save_drawing(
+    path: String,
+    content: String,
+    expected_mtime: Option<i64>,
+    state: State<'_, AppState>,
+) -> Result<SaveDocumentResultDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            save_document_in(
+                active,
+                DocumentKind::Drawing,
+                &path,
+                &content,
+                expected_mtime,
+            )
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_drawing(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| delete_document_in(active, DocumentKind::Drawing, &path))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_canvases(state: State<'_, AppState>) -> Result<Vec<FileSummaryDto>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| list_documents_in(active, DocumentKind::Canvas))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn create_canvas(
+    title: String,
+    state: State<'_, AppState>,
+) -> Result<FileDocumentDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| create_document_in(active, DocumentKind::Canvas, &title))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_canvas(path: String, state: State<'_, AppState>) -> Result<FileDocumentDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| read_document_in(active, DocumentKind::Canvas, &path))
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn save_canvas(
+    path: String,
+    content: String,
+    expected_mtime: Option<i64>,
+    state: State<'_, AppState>,
+) -> Result<SaveDocumentResultDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            save_document_in(
+                active,
+                DocumentKind::Canvas,
+                &path,
+                &content,
+                expected_mtime,
+            )
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_canvas(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| delete_document_in(active, DocumentKind::Canvas, &path))
+    })
+    .await
+}
+
+#[tauri::command]
 async fn search_notes(
     query: String,
     limit: usize,
@@ -760,6 +1013,16 @@ pub fn run() {
             read_note,
             save_note,
             delete_note,
+            list_drawings,
+            create_drawing,
+            read_drawing,
+            save_drawing,
+            delete_drawing,
+            list_canvases,
+            create_canvas,
+            read_canvas,
+            save_canvas,
+            delete_canvas,
             search_notes,
             get_backlinks,
             get_tags
@@ -856,6 +1119,158 @@ mod tests {
                 count: 2,
             }
         );
+    }
+
+    #[test]
+    fn document_dto_conversions_match_the_frontend_contract() {
+        let summary = FileSummary {
+            path: "drawings/a.excalidraw".to_owned(),
+            title: "a".to_owned(),
+            hash: "hash-a".to_owned(),
+            mtime: 21,
+        };
+        let summary_dto = FileSummaryDto::from(summary);
+        assert_eq!(
+            summary_dto,
+            FileSummaryDto {
+                path: "drawings/a.excalidraw".to_owned(),
+                title: "a".to_owned(),
+                mtime: 21,
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&summary_dto).unwrap(),
+            serde_json::json!({
+                "path": "drawings/a.excalidraw",
+                "title": "a",
+                "mtime": 21,
+            })
+        );
+
+        let document = FileDocument {
+            path: "canvases/b.canvas.json".to_owned(),
+            title: "b".to_owned(),
+            content: "{\"nodes\":[],\"edges\":[]}".to_owned(),
+            hash: "hash-b".to_owned(),
+            mtime: 22,
+        };
+        let document_dto = FileDocumentDto::from(document);
+        assert_eq!(
+            document_dto,
+            FileDocumentDto {
+                path: "canvases/b.canvas.json".to_owned(),
+                title: "b".to_owned(),
+                content: "{\"nodes\":[],\"edges\":[]}".to_owned(),
+                mtime: 22,
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&document_dto).unwrap(),
+            serde_json::json!({
+                "path": "canvases/b.canvas.json",
+                "title": "b",
+                "content": "{\"nodes\":[],\"edges\":[]}",
+                "mtime": 22,
+            })
+        );
+
+        let save = SaveDocumentResult {
+            path: "canvases/b.canvas.json".to_owned(),
+            hash: "hash-c".to_owned(),
+            mtime: 23,
+            created: false,
+        };
+        let save_dto = SaveDocumentResultDto::from(save);
+        assert_eq!(save_dto, SaveDocumentResultDto { mtime: 23 });
+        assert_eq!(
+            serde_json::to_value(&save_dto).unwrap(),
+            serde_json::json!({ "mtime": 23 })
+        );
+    }
+
+    #[test]
+    fn active_vault_constructs_document_services_for_both_kinds() {
+        let dir = tempdir().unwrap();
+        let config = config_dir(&dir);
+        let active = active_vault(&config, create_vault(&dir, "Document Services"));
+
+        assert_eq!(active.drawings.root(), active.vault.path());
+        assert_eq!(active.canvases.root(), active.vault.path());
+        assert_eq!(active.drawings.directory(), "drawings");
+        assert_eq!(active.canvases.directory(), "canvases");
+        assert!(active.drawings.list_documents().unwrap().is_empty());
+        assert!(active.canvases.list_documents().unwrap().is_empty());
+    }
+
+    #[test]
+    fn document_helpers_cover_create_read_save_conflict_and_delete() {
+        let dir = tempdir().unwrap();
+        let config = config_dir(&dir);
+        let mut active = active_vault(&config, create_vault(&dir, "Documents Test"));
+
+        let drawing = create_document_in(&mut active, DocumentKind::Drawing, "Board").unwrap();
+        assert_eq!(drawing.path, "drawings/board.excalidraw");
+        assert_eq!(drawing.title, "board");
+        assert_eq!(
+            list_documents_in(&mut active, DocumentKind::Drawing)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            read_document_in(&mut active, DocumentKind::Drawing, &drawing.path)
+                .unwrap()
+                .content,
+            drawing.content
+        );
+
+        let saved = save_document_in(
+            &mut active,
+            DocumentKind::Drawing,
+            &drawing.path,
+            "{\"type\":\"excalidraw\",\"version\":2}",
+            Some(drawing.mtime),
+        )
+        .unwrap();
+        assert!(saved.mtime >= drawing.mtime);
+
+        let conflict = save_document_in(
+            &mut active,
+            DocumentKind::Drawing,
+            &drawing.path,
+            "{\"changed\":true}",
+            Some(drawing.mtime.saturating_add(1)),
+        )
+        .unwrap_err();
+        assert_eq!(conflict, "content_conflict");
+
+        let invalid = save_document_in(
+            &mut active,
+            DocumentKind::Drawing,
+            &drawing.path,
+            "not json",
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(invalid, "invalid_content");
+
+        let canvas = create_document_in(&mut active, DocumentKind::Canvas, "Flow").unwrap();
+        assert_eq!(canvas.path, "canvases/flow.canvas.json");
+        assert_eq!(
+            list_documents_in(&mut active, DocumentKind::Canvas)
+                .unwrap()
+                .len(),
+            1
+        );
+
+        delete_document_in(&mut active, DocumentKind::Drawing, &drawing.path).unwrap();
+        assert!(list_documents_in(&mut active, DocumentKind::Drawing)
+            .unwrap()
+            .is_empty());
+        delete_document_in(&mut active, DocumentKind::Canvas, &canvas.path).unwrap();
+        assert!(list_documents_in(&mut active, DocumentKind::Canvas)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

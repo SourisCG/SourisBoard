@@ -1,0 +1,42 @@
+---
+source: crates/souris-drive/tests/serialization.rs
+expression: decisions
+---
+[
+  {
+    "decision": "noop"
+  },
+  {
+    "decision": "identical"
+  },
+  {
+    "decision": "upload"
+  },
+  {
+    "decision": "download"
+  },
+  {
+    "decision": "delete_local"
+  },
+  {
+    "decision": "delete_remote"
+  },
+  {
+    "decision": "drop_base"
+  },
+  {
+    "decision": "restore_local"
+  },
+  {
+    "decision": "conflict_keep_both",
+    "kind": "both_created_different"
+  },
+  {
+    "decision": "conflict_keep_both",
+    "kind": "both_modified"
+  },
+  {
+    "decision": "conflict_keep_both",
+    "kind": "remote_deleted_local_modified"
+  }
+]

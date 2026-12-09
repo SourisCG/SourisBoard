@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod documents;
 pub mod fsutil;
 pub mod index;
 pub mod markdown;
@@ -14,6 +15,12 @@ pub mod notes;
 pub mod registry;
 pub mod vault;
 
+pub use documents::{
+    DeleteDocumentResult, DocumentError, DocumentKind, FileDocument, FileDocumentKind,
+    FileDocumentService, FileSummary, SaveDocumentResult, CANVASES_DIR, CANVAS_DEFAULT_CONTENT,
+    CANVAS_EXTENSION, CANVAS_FILE_EXTENSION, DOCUMENT_TRASH_DIR, DRAWINGS_DIR,
+    DRAWING_DEFAULT_CONTENT, DRAWING_EXTENSION, DRAWING_FILE_EXTENSION, MAX_DOCUMENT_BYTES,
+};
 pub use fsutil::{atomic_write, ensure_dir, read_to_string, resolve_within};
 pub use index::{
     index_path, Backlink, Graph, GraphEdge, GraphNode, IndexError, LinkRecord, OutgoingLink,

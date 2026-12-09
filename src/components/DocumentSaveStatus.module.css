@@ -1,0 +1,85 @@
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 380px;
+  min-height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.status svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.problem {
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  white-space: normal;
+  text-align: left;
+}
+
+.label {
+  font-weight: 600;
+  flex: none;
+}
+
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--danger) 78%, var(--text-primary));
+}
+
+.conflictActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.linkButton {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  color: var(--danger);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.linkButton:hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1100px) {
+  .detail {
+    display: none;
+  }
+}

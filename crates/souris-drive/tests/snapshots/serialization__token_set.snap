@@ -1,0 +1,11 @@
+---
+source: crates/souris-drive/tests/serialization.rs
+expression: tokens
+---
+{
+  "access_token": "access-token",
+  "refresh_token": "refresh-token",
+  "expires_at": "2026-12-09T12:34:56Z",
+  "scope": "https://www.googleapis.com/auth/drive.file",
+  "token_type": "Bearer"
+}

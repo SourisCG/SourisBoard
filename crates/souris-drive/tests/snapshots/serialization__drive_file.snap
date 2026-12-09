@@ -1,0 +1,19 @@
+---
+source: crates/souris-drive/tests/serialization.rs
+expression: file
+---
+{
+  "id": "file-1",
+  "name": "note.md",
+  "mimeType": "text/markdown",
+  "md5Checksum": "d41d8cd98f00b204e9800998ecf8427e",
+  "modifiedTime": "2026-01-02T03:04:05.678Z",
+  "parents": [
+    "root"
+  ],
+  "trashed": false,
+  "size": "42",
+  "createdTime": null,
+  "webViewLink": null,
+  "explicitlyTrashed": false
+}

@@ -1,0 +1,32 @@
+[package]
+name = "souris-drive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Google Drive OAuth, API, and sync foundations for SourisBoard."
+
+[dependencies]
+base64 = "0.23"
+globset = "0.4"
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = [
+    "form",
+    "json",
+    "query",
+    "rustls",
+    "stream",
+] }
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.11"
+thiserror = { workspace = true }
+time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+url = "2.5"
+
+[dev-dependencies]
+insta = { workspace = true, features = ["json"] }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+wiremock = "0.6"

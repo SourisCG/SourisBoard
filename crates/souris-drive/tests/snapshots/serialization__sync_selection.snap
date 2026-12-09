@@ -1,0 +1,18 @@
+---
+source: crates/souris-drive/tests/serialization.rs
+expression: selection
+---
+{
+  "roots": [
+    "Notes",
+    "Archive"
+  ],
+  "include": [
+    "**/*.md",
+    "**/*.txt"
+  ],
+  "exclude": [
+    "**/.git/**",
+    "**/*.tmp"
+  ]
+}

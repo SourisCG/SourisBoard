@@ -127,7 +127,11 @@ pub fn resolve_within(root: impl AsRef<Path>, relative: impl AsRef<Path>) -> io:
     let suffix = candidate
         .strip_prefix(ancestor)
         .map_err(|_| invalid_input("failed to resolve path below the containment root"))?;
-    let resolved = canonical_ancestor.join(suffix);
+    let resolved = if suffix.as_os_str().is_empty() {
+        canonical_ancestor
+    } else {
+        canonical_ancestor.join(suffix)
+    };
     if !resolved.starts_with(&canonical_root) {
         return Err(escape_error());
     }
@@ -264,6 +268,19 @@ mod tests {
 
         assert!(resolved.starts_with(fs::canonicalize(&root).unwrap()));
         assert!(resolved.ends_with("new.md"));
+    }
+
+    #[test]
+    fn resolve_within_existing_files_have_no_trailing_separator() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("file.txt"), b"content").unwrap();
+
+        let resolved = resolve_within(&root, "file.txt").unwrap();
+
+        assert_eq!(resolved, fs::canonicalize(root.join("file.txt")).unwrap());
+        assert!(resolved.is_file());
     }
 
     #[test]

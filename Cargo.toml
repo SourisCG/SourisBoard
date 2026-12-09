@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/souris-core", "src-tauri"]
+members = ["crates/souris-core", "crates/souris-drive", "src-tauri"]
 resolver = "2"
 
 [workspace.package]

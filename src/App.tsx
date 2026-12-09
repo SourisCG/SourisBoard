@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TitleBar } from "@/components/TitleBar";
 import { Sidebar } from "@/components/Sidebar";
+import type { SidebarSection } from "@/components/Sidebar";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { Onboarding } from "@/pages/Onboarding";
 import { Workspace } from "@/pages/Workspace";
+import {
+  DrawingsWorkspace,
+  type DocumentWorkspaceHandle,
+} from "@/pages/DrawingsWorkspace";
+import { CanvasWorkspace } from "@/pages/CanvasWorkspace";
 import { UiLab } from "@/pages/UiLab";
+import type { OpenDocumentRequest } from "@/lib/documents";
+import { Star, Tag } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import {
   errorCode,
@@ -49,8 +57,19 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [section, setSection] = useState<SidebarSection>("notes");
   const [newNoteRequest, setNewNoteRequest] = useState(0);
   const [searchRequest, setSearchRequest] = useState(0);
+  const [noteOpenRequest, setNoteOpenRequest] = useState<OpenDocumentRequest | null>(
+    null,
+  );
+  const [drawingOpenRequest, setDrawingOpenRequest] =
+    useState<OpenDocumentRequest | null>(null);
+  const drawingsRef = useRef<DocumentWorkspaceHandle>(null);
+  const canvasesRef = useRef<DocumentWorkspaceHandle>(null);
+  const openRequestNonceRef = useRef(0);
+  const pendingNewNoteRef = useRef(false);
+  const pendingSearchRef = useRef(false);
 
   const isLab = new URLSearchParams(window.location.search).get("lab") === "1";
 
@@ -142,6 +161,103 @@ export function App() {
     [runVaultAction],
   );
 
+  const flushSection = useCallback(async (target: SidebarSection) => {
+    if (target === "drawings") {
+      return (await drawingsRef.current?.flush()) ?? true;
+    }
+    if (target === "canvases") {
+      return (await canvasesRef.current?.flush()) ?? true;
+    }
+    return true;
+  }, []);
+
+  const handleNavigate = useCallback(
+    (next: SidebarSection) => {
+      void (async () => {
+        if (next === section) {
+          return;
+        }
+        if (!(await flushSection(section))) {
+          return;
+        }
+        if (next !== "notes") {
+          setNoteOpenRequest(null);
+        }
+        if (next !== "drawings") {
+          setDrawingOpenRequest(null);
+        }
+        setSection(next);
+      })();
+    },
+    [flushSection, section],
+  );
+
+  const handleNewNote = useCallback(() => {
+    void (async () => {
+      if (section === "notes") {
+        setNewNoteRequest((value) => value + 1);
+        return;
+      }
+      if (!(await flushSection(section))) {
+        return;
+      }
+      pendingNewNoteRef.current = true;
+      setSection("notes");
+    })();
+  }, [flushSection, section]);
+
+  const handleSearch = useCallback(() => {
+    void (async () => {
+      if (section === "notes") {
+        setSearchRequest((value) => value + 1);
+        return;
+      }
+      if (!(await flushSection(section))) {
+        return;
+      }
+      pendingSearchRef.current = true;
+      setSection("notes");
+    })();
+  }, [flushSection, section]);
+
+  useEffect(() => {
+    if (section !== "notes") {
+      return;
+    }
+    if (pendingNewNoteRef.current) {
+      pendingNewNoteRef.current = false;
+      setNewNoteRequest((value) => value + 1);
+    }
+    if (pendingSearchRef.current) {
+      pendingSearchRef.current = false;
+      setSearchRequest((value) => value + 1);
+    }
+  }, [section]);
+
+  const nextOpenRequest = useCallback(
+    (path: string, title: string): OpenDocumentRequest => {
+      openRequestNonceRef.current += 1;
+      return { path, title, nonce: openRequestNonceRef.current };
+    },
+    [],
+  );
+
+  const handleOpenNoteFromCanvas = useCallback(
+    (path: string, title: string) => {
+      setNoteOpenRequest(nextOpenRequest(path, title));
+      setSection("notes");
+    },
+    [nextOpenRequest],
+  );
+
+  const handleOpenDrawingFromCanvas = useCallback(
+    (path: string, title: string) => {
+      setDrawingOpenRequest(nextOpenRequest(path, title));
+      setSection("drawings");
+    },
+    [nextOpenRequest],
+  );
+
   return (
     <div className={styles.app}>
       <TitleBar vaultName={activeVault?.name} />
@@ -152,15 +268,37 @@ export function App() {
           <>
             <Sidebar
               vault={activeVault}
+              activeSection={section}
+              onNavigate={handleNavigate}
               onOpenSettings={() => setSettingsOpen(true)}
-              onNewNote={() => setNewNoteRequest((value) => value + 1)}
-              onSearch={() => setSearchRequest((value) => value + 1)}
+              onNewNote={handleNewNote}
+              onSearch={handleSearch}
             />
-            <Workspace
-              vault={activeVault}
-              newNoteRequest={newNoteRequest}
-              searchRequest={searchRequest}
-            />
+            {section === "drawings" ? (
+              <DrawingsWorkspace
+                key={activeVault.id}
+                ref={drawingsRef}
+                vault={activeVault}
+                openRequest={drawingOpenRequest}
+              />
+            ) : section === "canvases" ? (
+              <CanvasWorkspace
+                key={activeVault.id}
+                ref={canvasesRef}
+                vault={activeVault}
+                onOpenNote={handleOpenNoteFromCanvas}
+                onOpenDrawing={handleOpenDrawingFromCanvas}
+              />
+            ) : section === "favorites" || section === "tags" ? (
+              <CollectionPlaceholder section={section} />
+            ) : (
+              <Workspace
+                vault={activeVault}
+                newNoteRequest={newNoteRequest}
+                searchRequest={searchRequest}
+                openNoteRequest={noteOpenRequest}
+              />
+            )}
           </>
         ) : (
           <Onboarding
@@ -182,5 +320,21 @@ export function App() {
         onThemeChange={setPreference}
       />
     </div>
+  );
+}
+
+function CollectionPlaceholder({ section }: { section: "favorites" | "tags" }) {
+  const { t } = useTranslation();
+  const Icon = section === "favorites" ? Star : Tag;
+
+  return (
+    <main className={styles.collection} aria-labelledby="collection-title">
+      <span className={styles.collectionIcon} aria-hidden="true">
+        <Icon />
+      </span>
+      <h1 id="collection-title">{t(`${section}.title`)}</h1>
+      <h2>{t(`${section}.emptyTitle`)}</h2>
+      <p>{t(`${section}.emptyBody`)}</p>
+    </main>
   );
 }

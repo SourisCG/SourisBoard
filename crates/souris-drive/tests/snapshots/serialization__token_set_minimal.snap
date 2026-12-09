@@ -1,0 +1,8 @@
+---
+source: crates/souris-drive/tests/serialization.rs
+expression: minimal
+---
+{
+  "access_token": "access-only",
+  "token_type": "Bearer"
+}

@@ -19,22 +19,37 @@ import { Tooltip } from "./Tooltip";
 import { cx } from "@/lib/cx";
 import styles from "./Sidebar.module.css";
 
-type NavKey = "notes" | "drawings" | "canvases" | "favorites" | "tags";
+export type SidebarSection = "notes" | "drawings" | "canvases" | "favorites" | "tags";
 
 export interface SidebarProps {
   vault: VaultSummary;
+  activeSection?: SidebarSection;
+  onNavigate?: (section: SidebarSection) => void;
   onOpenSettings: () => void;
   onNewNote?: () => void;
   onSearch?: () => void;
 }
 
-export function Sidebar({ vault, onOpenSettings, onNewNote, onSearch }: SidebarProps) {
+export function Sidebar({
+  vault,
+  activeSection,
+  onNavigate,
+  onOpenSettings,
+  onNewNote,
+  onSearch,
+}: SidebarProps) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
-  const [active, setActive] = useState<NavKey>("notes");
+  const [internalActive, setInternalActive] = useState<SidebarSection>("notes");
+  const active = activeSection ?? internalActive;
+
+  const handleNavigate = (section: SidebarSection) => {
+    setInternalActive(section);
+    onNavigate?.(section);
+  };
 
   const navItems: Array<{
-    key: NavKey;
+    key: SidebarSection;
     label: string;
     icon: JSX.Element;
   }> = [
@@ -99,7 +114,7 @@ export function Sidebar({ vault, onOpenSettings, onNewNote, onSearch }: SidebarP
             type="button"
             className={cx(styles.navItem, active === item.key && styles.active)}
             aria-current={active === item.key ? "page" : undefined}
-            onClick={() => setActive(item.key)}
+            onClick={() => handleNavigate(item.key)}
             title={collapsed ? item.label : undefined}
           >
             {item.icon}

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { VaultSummary } from "@/lib/tauri";
 import { isTauri } from "@/lib/tauri";
+import type { OpenDocumentRequest } from "@/lib/documents";
 import {
   noteErrorKey,
   notesApi,
@@ -46,6 +47,7 @@ export interface WorkspaceProps {
   onNewDrawing?: () => void;
   newNoteRequest?: number;
   searchRequest?: number;
+  openNoteRequest?: OpenDocumentRequest | null;
 }
 
 export function Workspace(props: WorkspaceProps) {
@@ -107,7 +109,12 @@ function BrowserWorkspace({ vault, onNewNote, onNewDrawing }: WorkspaceProps) {
   );
 }
 
-function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps) {
+function NotesWorkspace({
+  vault,
+  newNoteRequest,
+  searchRequest,
+  openNoteRequest,
+}: WorkspaceProps) {
   const { t } = useTranslation();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const activeNoteRef = useRef<NoteFile | null>(null);
@@ -509,10 +516,10 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
           errorKey:
             saveStatus === "conflict"
               ? "contentConflict"
-              : saveErrorKey ??
+              : (saveErrorKey ??
                 (lastSaveErrorRef.current
                   ? noteErrorKey(lastSaveErrorRef.current)
-                  : null),
+                  : null)),
         });
         return;
       }
@@ -566,6 +573,15 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
     }
     setCreateOpen(true);
   }, [enqueueSave]);
+
+  const handledOpenRequestRef = useRef(0);
+  useEffect(() => {
+    if (!openNoteRequest || openNoteRequest.nonce === handledOpenRequestRef.current) {
+      return;
+    }
+    handledOpenRequestRef.current = openNoteRequest.nonce;
+    void selectNote(openNoteRequest.path, openNoteRequest.title);
+  }, [openNoteRequest, selectNote]);
 
   const handleCreate = useCallback(
     async (title: string, folder: string | null) => {
@@ -921,9 +937,7 @@ function NotesWorkspace({ vault, newNoteRequest, searchRequest }: WorkspaceProps
         onOpenChange={setDeleteOpen}
         noteTitle={activeTitle}
         unsavedChanges={
-          saveStatus === "unsaved" ||
-          saveStatus === "saving" ||
-          saveStatus === "error"
+          saveStatus === "unsaved" || saveStatus === "saving" || saveStatus === "error"
         }
         conflict={saveStatus === "conflict"}
         onConfirm={handleDelete}

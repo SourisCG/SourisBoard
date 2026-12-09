@@ -1,0 +1,11 @@
+---
+source: crates/souris-drive/tests/serialization.rs
+expression: tombstones
+---
+{
+  "Notes/deleted.md": {
+    "path": "Notes/deleted.md",
+    "remoteId": "remote-1",
+    "deletedAtMs": 1700000000000
+  }
+}

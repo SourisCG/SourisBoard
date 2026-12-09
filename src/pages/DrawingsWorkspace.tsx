@@ -1,0 +1,831 @@
+import {
+  Component,
+  forwardRef,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  AlertTriangle,
+  FolderGit2,
+  LoaderCircle,
+  PanelLeft,
+  PenTool,
+  Save,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import type {
+  ExcalidrawImperativeAPI,
+  ExcalidrawInitialDataState,
+} from "@excalidraw/excalidraw/types";
+import type { VaultSummary } from "@/lib/tauri";
+import {
+  documentErrorKey,
+  drawingsApi,
+  type FileDocument,
+  type FileSummary,
+  type OpenDocumentRequest,
+} from "@/lib/documents";
+import { parseDrawingScene } from "@/lib/drawingScene";
+import { useTheme } from "@/lib/theme";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { Button } from "@/components/Button";
+import { IconButton } from "@/components/IconButton";
+import { DocumentListPanel } from "@/components/DocumentListPanel";
+import {
+  DocumentSaveIndicator,
+  type DocumentSaveStatus,
+} from "@/components/DocumentSaveStatus";
+import { CreateDocumentDialog } from "@/components/CreateDocumentDialog";
+import { DeleteDocumentDialog } from "@/components/DeleteDocumentDialog";
+import { cx } from "@/lib/cx";
+import styles from "./DrawingsWorkspace.module.css";
+
+const DrawingEditor = lazy(() => import("@/components/DrawingEditor"));
+
+const AUTOSAVE_DELAY = 1000;
+
+interface EditorBoundaryProps {
+  fallback: ReactNode;
+  children?: ReactNode;
+}
+
+class EditorBoundary extends Component<EditorBoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+export interface DocumentWorkspaceHandle {
+  flush: () => Promise<boolean>;
+}
+
+export interface DrawingsWorkspaceProps {
+  vault: VaultSummary;
+  openRequest?: OpenDocumentRequest | null;
+}
+
+export const DrawingsWorkspace = forwardRef<
+  DocumentWorkspaceHandle,
+  DrawingsWorkspaceProps
+>(function DrawingsWorkspace({ vault, openRequest }, ref) {
+  const { t, i18n } = useTranslation();
+  const { resolved: theme } = useTheme();
+  const isMobile = useMediaQuery("(max-width: 900px)");
+
+  const activeDocumentRef = useRef<FileDocument | null>(null);
+  const editorApiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const activeTitleRef = useRef("");
+  const draftRef = useRef("");
+  const savedContentRef = useRef("");
+  const savedMtimeRef = useRef<number | null>(null);
+  const dirtyRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  const savePromiseRef = useRef<Promise<boolean> | null>(null);
+  const enqueueSaveRef = useRef<(force: boolean) => Promise<boolean>>(async () => true);
+  const lastSaveErrorRef = useRef<unknown>(null);
+  const deletingRef = useRef(false);
+  const loadTokenRef = useRef(0);
+
+  const [drawings, setDrawings] = useState<FileSummary[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [activeDocument, setActiveDocument] = useState<FileDocument | null>(null);
+  const [activeTitle, setActiveTitle] = useState("");
+  const [editorLoading, setEditorLoading] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [editorData, setEditorData] = useState<ExcalidrawInitialDataState | null>(null);
+  const [editorExtras, setEditorExtras] = useState<Record<string, unknown>>({});
+  const [editorNonce, setEditorNonce] = useState(0);
+  const [saveStatus, setSaveStatus] = useState<DocumentSaveStatus>("idle");
+  const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [listPanelOpen, setListPanelOpen] = useState(false);
+  const [blockedSwitch, setBlockedSwitch] = useState<{
+    title: string;
+    errorKey: string | null;
+  } | null>(null);
+
+  const language = i18n.resolvedLanguage?.startsWith("es") ? "es-ES" : "en";
+
+  const clearSaveTimer = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  const loadDrawings = useCallback(async () => {
+    setListLoading(true);
+    setListError(null);
+    try {
+      const list = await drawingsApi.listDrawings();
+      setDrawings(list);
+    } catch (cause) {
+      const key = documentErrorKey(cause);
+      setListError(key === "notTauri" ? null : key);
+    } finally {
+      setListLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDrawings();
+  }, [loadDrawings]);
+
+  const applyDocument = useCallback(
+    (document: FileDocument, title?: string): boolean => {
+      clearSaveTimer();
+      loadTokenRef.current += 1;
+      const resolvedTitle =
+        document.title?.trim() ||
+        title?.trim() ||
+        activeTitleRef.current ||
+        t("documents.untitled");
+      activeDocumentRef.current = document;
+      editorApiRef.current = null;
+      activeTitleRef.current = resolvedTitle;
+      draftRef.current = document.content;
+      savedContentRef.current = document.content;
+      savedMtimeRef.current = document.mtime;
+      dirtyRef.current = false;
+      lastSaveErrorRef.current = null;
+      setActiveDocument(document);
+      setActiveTitle(resolvedTitle);
+      setSelectedPath(document.path);
+      setEditorLoading(false);
+      setSaveErrorKey(null);
+      setBlockedSwitch(null);
+      setEditorNonce((value) => value + 1);
+
+      const parsed = parseDrawingScene(document.content);
+      if (!parsed) {
+        setEditorData(null);
+        setEditorExtras({});
+        setEditorError("invalidContent");
+        setSaveStatus("idle");
+        return false;
+      }
+
+      setEditorData(parsed.initialData);
+      setEditorExtras(parsed.extras);
+      setEditorError(null);
+      setSaveStatus("saved");
+      return true;
+    },
+    [clearSaveTimer, t],
+  );
+
+  const runSave = useCallback(
+    async (force: boolean): Promise<boolean> => {
+      const document = activeDocumentRef.current;
+      if (!document) {
+        return true;
+      }
+      const content = draftRef.current;
+      const expectedMtime = force ? null : savedMtimeRef.current;
+
+      setSaveStatus("saving");
+      setSaveErrorKey(null);
+
+      try {
+        const result = await drawingsApi.saveDrawing(
+          document.path,
+          content,
+          expectedMtime,
+        );
+        if (activeDocumentRef.current?.path !== document.path) {
+          return true;
+        }
+
+        lastSaveErrorRef.current = null;
+        savedContentRef.current = content;
+        savedMtimeRef.current = result.mtime;
+        setDrawings((current) =>
+          current.map((item) =>
+            item.path === document.path ? { ...item, mtime: result.mtime } : item,
+          ),
+        );
+
+        if (draftRef.current === content) {
+          dirtyRef.current = false;
+          setSaveStatus("saved");
+        } else {
+          dirtyRef.current = true;
+          setSaveStatus("unsaved");
+          clearSaveTimer();
+          saveTimerRef.current = window.setTimeout(() => {
+            saveTimerRef.current = null;
+            void enqueueSaveRef.current(false);
+          }, AUTOSAVE_DELAY);
+        }
+
+        setBlockedSwitch(null);
+        return true;
+      } catch (cause) {
+        lastSaveErrorRef.current = cause;
+        const key = documentErrorKey(cause);
+        if (activeDocumentRef.current?.path === document.path) {
+          setSaveErrorKey(key);
+          setSaveStatus(key === "contentConflict" ? "conflict" : "error");
+        }
+        return false;
+      }
+    },
+    [clearSaveTimer],
+  );
+
+  const enqueueSave = useCallback(
+    async (force: boolean): Promise<boolean> => {
+      clearSaveTimer();
+      const path = activeDocumentRef.current?.path;
+      if (!path) {
+        return true;
+      }
+      if (deletingRef.current) {
+        return true;
+      }
+
+      while (savePromiseRef.current) {
+        const pendingSaved = await savePromiseRef.current;
+        if (!pendingSaved) {
+          return false;
+        }
+      }
+
+      if (activeDocumentRef.current?.path !== path || deletingRef.current) {
+        return true;
+      }
+
+      let shouldForce = force;
+      while (
+        activeDocumentRef.current?.path === path &&
+        (dirtyRef.current || shouldForce)
+      ) {
+        clearSaveTimer();
+        const promise = runSave(shouldForce);
+        shouldForce = false;
+        savePromiseRef.current = promise;
+        let saved = false;
+        try {
+          saved = await promise;
+        } finally {
+          if (savePromiseRef.current === promise) {
+            savePromiseRef.current = null;
+          }
+        }
+        if (!saved) {
+          return false;
+        }
+      }
+
+      return true;
+    },
+    [clearSaveTimer, runSave],
+  );
+
+  useEffect(() => {
+    enqueueSaveRef.current = enqueueSave;
+  }, [enqueueSave]);
+
+  const scheduleAutosaveIfDirty = useCallback(() => {
+    if (!dirtyRef.current) {
+      return;
+    }
+    clearSaveTimer();
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      void enqueueSaveRef.current(false);
+    }, AUTOSAVE_DELAY);
+  }, [clearSaveTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearSaveTimer();
+      void enqueueSaveRef.current(false);
+    };
+  }, [clearSaveTimer]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current && !savePromiseRef.current) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+      void enqueueSaveRef.current(false);
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    void (async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        if (disposed) {
+          return;
+        }
+        const stop = await getCurrentWindow().onCloseRequested(async (event) => {
+          const saved = await enqueueSaveRef.current(false);
+          if (!saved) {
+            event.preventDefault();
+          }
+        });
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      } catch {
+        return;
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      flush: () => enqueueSave(false),
+    }),
+    [enqueueSave],
+  );
+
+  const handleEditorChange = useCallback(
+    (content: string) => {
+      draftRef.current = content;
+      const dirty = content !== savedContentRef.current;
+      dirtyRef.current = dirty;
+      if (dirty) {
+        setSaveStatus("unsaved");
+        setSaveErrorKey(null);
+        scheduleAutosaveIfDirty();
+      } else {
+        clearSaveTimer();
+        setSaveStatus("saved");
+        setSaveErrorKey(null);
+      }
+    },
+    [clearSaveTimer, scheduleAutosaveIfDirty],
+  );
+
+  const selectDocument = useCallback(
+    async (path: string, title: string) => {
+      setListPanelOpen(false);
+      if (activeDocumentRef.current?.path === path) {
+        return;
+      }
+      if (saveStatus === "conflict" || saveStatus === "error") {
+        setBlockedSwitch({
+          title,
+          errorKey:
+            saveStatus === "conflict"
+              ? "contentConflict"
+              : (saveErrorKey ??
+                (lastSaveErrorRef.current
+                  ? documentErrorKey(lastSaveErrorRef.current)
+                  : null)),
+        });
+        return;
+      }
+      if (dirtyRef.current || savePromiseRef.current) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          setBlockedSwitch({
+            title,
+            errorKey: lastSaveErrorRef.current
+              ? documentErrorKey(lastSaveErrorRef.current)
+              : null,
+          });
+          return;
+        }
+      }
+      setBlockedSwitch(null);
+
+      const token = ++loadTokenRef.current;
+      activeTitleRef.current = title;
+      setActiveTitle(title);
+      setSelectedPath(path);
+      setActiveDocument(null);
+      activeDocumentRef.current = null;
+      setEditorData(null);
+      setEditorExtras({});
+      setEditorLoading(true);
+      setEditorError(null);
+      setSaveStatus("idle");
+      setSaveErrorKey(null);
+
+      try {
+        const document = await drawingsApi.readDrawing(path);
+        if (token !== loadTokenRef.current) {
+          return;
+        }
+        applyDocument(document, title);
+      } catch (cause) {
+        if (token === loadTokenRef.current) {
+          setEditorError(documentErrorKey(cause));
+          setEditorLoading(false);
+        }
+      }
+    },
+    [applyDocument, enqueueSave, saveErrorKey, saveStatus],
+  );
+
+  const handledOpenRequestRef = useRef(0);
+  useEffect(() => {
+    if (!openRequest || openRequest.nonce === handledOpenRequestRef.current) {
+      return;
+    }
+    handledOpenRequestRef.current = openRequest.nonce;
+    void selectDocument(openRequest.path, openRequest.title);
+  }, [openRequest, selectDocument]);
+
+  const requestCreate = useCallback(async () => {
+    if (dirtyRef.current || savePromiseRef.current) {
+      const saved = await enqueueSave(false);
+      if (!saved) {
+        return;
+      }
+    }
+    setCreateOpen(true);
+  }, [enqueueSave]);
+
+  const handleCreate = useCallback(
+    async (title: string) => {
+      const created = await drawingsApi.createDrawing(title);
+      const resolvedTitle = created.title?.trim() || title;
+      const summary: FileSummary = {
+        path: created.path,
+        title: resolvedTitle,
+        mtime: created.mtime,
+      };
+      setDrawings((current) =>
+        [...current.filter((item) => item.path !== summary.path), summary].sort(
+          (left, right) => left.path.localeCompare(right.path),
+        ),
+      );
+      applyDocument(created, resolvedTitle);
+      setListPanelOpen(false);
+    },
+    [applyDocument],
+  );
+
+  const handleDelete = useCallback(async () => {
+    const document = activeDocumentRef.current;
+    if (!document) {
+      return;
+    }
+    if (saveStatus === "conflict" || saveStatus === "error") {
+      throw (
+        lastSaveErrorRef.current ??
+        new Error(saveStatus === "conflict" ? "content_conflict" : "io_error")
+      );
+    }
+
+    const saved = await enqueueSave(false);
+    if (!saved) {
+      throw lastSaveErrorRef.current ?? new Error("io_error");
+    }
+    if (activeDocumentRef.current?.path !== document.path) {
+      return;
+    }
+
+    deletingRef.current = true;
+    try {
+      await drawingsApi.deleteDrawing(document.path);
+    } finally {
+      deletingRef.current = false;
+    }
+
+    loadTokenRef.current += 1;
+    dirtyRef.current = false;
+    lastSaveErrorRef.current = null;
+    activeDocumentRef.current = null;
+    savedMtimeRef.current = null;
+    savedContentRef.current = "";
+    draftRef.current = "";
+    activeTitleRef.current = "";
+    setDrawings((current) => current.filter((item) => item.path !== document.path));
+    setActiveDocument(null);
+    setActiveTitle("");
+    setSelectedPath(null);
+    setEditorData(null);
+    setEditorExtras({});
+    setEditorError(null);
+    setSaveStatus("idle");
+    setSaveErrorKey(null);
+    setBlockedSwitch(null);
+  }, [enqueueSave, saveStatus]);
+
+  const handleManualSave = useCallback(() => {
+    void enqueueSave(false);
+  }, [enqueueSave]);
+
+  const handleOverwrite = useCallback(() => {
+    void enqueueSave(true);
+  }, [enqueueSave]);
+
+  const reloadActive = useCallback(async () => {
+    const document = activeDocumentRef.current;
+    if (!document) {
+      return;
+    }
+    clearSaveTimer();
+    const token = ++loadTokenRef.current;
+    setEditorLoading(true);
+    try {
+      const fresh = await drawingsApi.readDrawing(document.path);
+      if (token !== loadTokenRef.current) {
+        return;
+      }
+      applyDocument(fresh);
+    } catch (cause) {
+      if (token === loadTokenRef.current) {
+        setEditorError(documentErrorKey(cause));
+      }
+    } finally {
+      if (token === loadTokenRef.current) {
+        setEditorLoading(false);
+      }
+    }
+  }, [applyDocument, clearSaveTimer]);
+
+  const handleReload = useCallback(() => {
+    void reloadActive();
+  }, [reloadActive]);
+
+  const retryEditor = useCallback(() => {
+    if (selectedPath) {
+      const title = activeTitleRef.current;
+      void (async () => {
+        const token = ++loadTokenRef.current;
+        setEditorLoading(true);
+        setEditorError(null);
+        try {
+          const document = await drawingsApi.readDrawing(selectedPath);
+          if (token !== loadTokenRef.current) {
+            return;
+          }
+          applyDocument(document, title);
+        } catch (cause) {
+          if (token === loadTokenRef.current) {
+            setEditorError(documentErrorKey(cause));
+            setEditorLoading(false);
+          }
+        }
+      })();
+    }
+  }, [applyDocument, selectedPath]);
+
+  return (
+    <main className={styles.workspace}>
+      <header className={styles.topbar}>
+        <div className={styles.listToggle}>
+          <IconButton
+            label={t("drawings.showList")}
+            icon={<PanelLeft aria-hidden="true" />}
+            size="sm"
+            aria-pressed={listPanelOpen}
+            onClick={() => setListPanelOpen((value) => !value)}
+          />
+        </div>
+        <div className={styles.topbarHeading}>
+          <h1>{vault.name}</h1>
+          <p>{vault.path}</p>
+        </div>
+        <span className={styles.localBadge}>
+          <FolderGit2 aria-hidden="true" />
+          {t("vault.gitFriendly")}
+        </span>
+      </header>
+
+      <div className={styles.body}>
+        <button
+          type="button"
+          className={cx(styles.backdrop, listPanelOpen && styles.backdropVisible)}
+          aria-label={t("drawings.closeList")}
+          tabIndex={listPanelOpen ? 0 : -1}
+          onClick={() => setListPanelOpen(false)}
+        />
+        <DocumentListPanel
+          title={t("drawings.title")}
+          countLabel={t("drawings.count", { count: drawings.length })}
+          newLabel={t("drawings.new")}
+          listLabel={t("drawings.listLabel")}
+          loadingLabel={t("drawings.loadingList")}
+          emptyTitle={t("drawings.emptyListTitle")}
+          emptyBody={t("drawings.emptyListBody")}
+          icon={<PenTool aria-hidden="true" />}
+          items={drawings}
+          loading={listLoading}
+          errorKey={listError}
+          selectedPath={selectedPath}
+          onSelect={(path, title) => {
+            void selectDocument(path, title);
+          }}
+          onNew={() => {
+            void requestCreate();
+          }}
+          onRetry={() => {
+            void loadDrawings();
+          }}
+          open={isMobile ? listPanelOpen : true}
+        />
+
+        <section className={styles.editorPane} aria-label={t("drawings.editorLabel")}>
+          {blockedSwitch && activeDocument ? (
+            <div className={styles.switchNotice} role="status">
+              <AlertTriangle aria-hidden="true" />
+              <span>
+                {t(
+                  blockedSwitch.errorKey === "contentConflict"
+                    ? "documents.switchBlockedConflict"
+                    : "documents.switchBlocked",
+                  { title: blockedSwitch.title },
+                )}
+              </span>
+            </div>
+          ) : null}
+
+          {activeDocument ? (
+            <>
+              <header className={styles.documentHeader}>
+                <div className={styles.documentHeading}>
+                  <h2>{activeTitle || t("documents.untitled")}</h2>
+                  <span className={styles.documentPath} title={activeDocument.path}>
+                    {activeDocument.path}
+                  </span>
+                </div>
+                <div className={styles.documentActions}>
+                  <DocumentSaveIndicator
+                    status={saveStatus}
+                    errorKey={saveErrorKey}
+                    onReload={handleReload}
+                    onOverwrite={handleOverwrite}
+                  />
+                  <IconButton
+                    label={t("drawings.save")}
+                    icon={<Save aria-hidden="true" />}
+                    size="sm"
+                    onClick={handleManualSave}
+                    disabled={saveStatus === "saving"}
+                  />
+                  <IconButton
+                    label={t("drawings.delete")}
+                    icon={<Trash2 aria-hidden="true" />}
+                    size="sm"
+                    tone="danger"
+                    onClick={() => setDeleteOpen(true)}
+                  />
+                </div>
+              </header>
+
+              <div className={styles.editorBody}>
+                {editorLoading ? (
+                  <div className={styles.editorState} role="status">
+                    <LoaderCircle className={styles.spinner} aria-hidden="true" />
+                    <span>{t("drawings.loading")}</span>
+                  </div>
+                ) : editorError ? (
+                  <div className={styles.editorState} role="alert">
+                    <AlertTriangle aria-hidden="true" />
+                    <strong>{t("drawings.loadError")}</strong>
+                    <span>{t(`errors.${editorError}`)}</span>
+                    <Button variant="secondary" size="sm" onClick={retryEditor}>
+                      {t("common.retry")}
+                    </Button>
+                  </div>
+                ) : editorData ? (
+                  <EditorBoundary
+                    key={`${activeDocument.path}:${editorNonce}`}
+                    fallback={
+                      <div className={styles.editorState} role="alert">
+                        <AlertTriangle aria-hidden="true" />
+                        <strong>{t("drawings.editorError")}</strong>
+                      </div>
+                    }
+                  >
+                    <Suspense
+                      fallback={
+                        <div className={styles.editorState} role="status">
+                          <LoaderCircle className={styles.spinner} aria-hidden="true" />
+                          <span>{t("drawings.editorLoading")}</span>
+                        </div>
+                      }
+                    >
+                      <DrawingEditor
+                        key={`${activeDocument.path}:${editorNonce}`}
+                        title={
+                          activeTitle || activeDocument.title || t("documents.untitled")
+                        }
+                        initialData={editorData}
+                        extras={editorExtras}
+                        theme={theme}
+                        langCode={language}
+                        onChangeContent={handleEditorChange}
+                        onApiReady={(api) => {
+                          editorApiRef.current = api;
+                        }}
+                      />
+                    </Suspense>
+                  </EditorBoundary>
+                ) : null}
+              </div>
+            </>
+          ) : editorLoading ? (
+            <div className={styles.editorState} role="status">
+              <LoaderCircle className={styles.spinner} aria-hidden="true" />
+              <span>{t("drawings.loading")}</span>
+            </div>
+          ) : editorError ? (
+            <div className={styles.editorState} role="alert">
+              <AlertTriangle aria-hidden="true" />
+              <strong>{t("drawings.loadError")}</strong>
+              <span>{t(`errors.${editorError}`)}</span>
+              <Button variant="secondary" size="sm" onClick={retryEditor}>
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : (
+            <section className={styles.hero} aria-labelledby="drawings-empty-title">
+              <div className={styles.heroGlow} aria-hidden="true" />
+              <span className={styles.heroIcon}>
+                <Sparkles aria-hidden="true" />
+              </span>
+              <h2 id="drawings-empty-title">
+                {drawings.length === 0
+                  ? t("drawings.emptyListTitle")
+                  : t("drawings.selectTitle")}
+              </h2>
+              <p>
+                {drawings.length === 0
+                  ? t("drawings.emptyListBody")
+                  : t("drawings.selectBody")}
+              </p>
+              <div className={styles.actions}>
+                <Button
+                  icon={<PenTool aria-hidden="true" />}
+                  onClick={() => {
+                    void requestCreate();
+                  }}
+                >
+                  {t("drawings.new")}
+                </Button>
+              </div>
+            </section>
+          )}
+        </section>
+      </div>
+
+      <CreateDocumentDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title={t("drawings.createTitle")}
+        description={t("drawings.createDescription")}
+        fieldLabel={t("drawings.titleLabel")}
+        placeholder={t("drawings.titlePlaceholder")}
+        requiredMessage={t("drawings.titleRequired")}
+        submitLabel={t("drawings.createAction")}
+        onCreate={handleCreate}
+      />
+      <DeleteDocumentDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={t("drawings.deleteTitle")}
+        description={t("documents.deleteDescription", {
+          title: activeTitle || t("documents.untitled"),
+        })}
+        confirmLabel={t("drawings.deleteConfirm")}
+        unsavedChanges={
+          saveStatus === "unsaved" || saveStatus === "saving" || saveStatus === "error"
+        }
+        conflict={saveStatus === "conflict"}
+        onConfirm={handleDelete}
+      />
+    </main>
+  );
+});

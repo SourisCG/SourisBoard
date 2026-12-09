@@ -1,0 +1,1239 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import {
+  AlertTriangle,
+  FolderGit2,
+  LayoutDashboard,
+  LoaderCircle,
+  PanelLeft,
+  Save,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  ReactFlow,
+  addEdge,
+  useEdgesState,
+  useNodesState,
+} from "@xyflow/react";
+import type {
+  Connection,
+  Edge,
+  EdgeChangeset,
+  NodeChangeset,
+  OnSelectionChangeParams,
+} from "@xyflow/react";
+import type { VaultSummary } from "@/lib/tauri";
+import {
+  documentErrorKey,
+  drawingsApi,
+  canvasesApi,
+  type FileDocument,
+  type FileSummary,
+  type OpenDocumentRequest,
+} from "@/lib/documents";
+import { noteErrorKey, notesApi } from "@/lib/notes";
+import {
+  createCanvasId,
+  parseCanvasScene,
+  serializeCanvasScene,
+  type CanvasEdgeRecord,
+  type CanvasNodeRecord,
+} from "@/lib/canvasScene";
+import { useTheme } from "@/lib/theme";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { Button } from "@/components/Button";
+import { IconButton } from "@/components/IconButton";
+import { DocumentListPanel } from "@/components/DocumentListPanel";
+import {
+  DocumentSaveIndicator,
+  type DocumentSaveStatus,
+} from "@/components/DocumentSaveStatus";
+import { CreateDocumentDialog } from "@/components/CreateDocumentDialog";
+import { DeleteDocumentDialog } from "@/components/DeleteDocumentDialog";
+import { CanvasNodeActionsContext } from "@/components/canvas/CanvasNodeContext";
+import {
+  DrawingCanvasNode,
+  NoteCanvasNode,
+  type CanvasFlowNode,
+} from "@/components/canvas/CanvasNodes";
+import { cx } from "@/lib/cx";
+import type { DocumentWorkspaceHandle } from "./DrawingsWorkspace";
+import styles from "./CanvasWorkspace.module.css";
+
+const AUTOSAVE_DELAY = 1000;
+const NODE_WIDTH = 220;
+const NODE_HEIGHT = 96;
+
+const nodeTypes = {
+  note: NoteCanvasNode,
+  drawing: DrawingCanvasNode,
+};
+
+function toFlowNode(record: CanvasNodeRecord): CanvasFlowNode {
+  return {
+    id: record.id,
+    type: record.type,
+    position: record.position,
+    data: record.data,
+    initialWidth: NODE_WIDTH,
+    initialHeight: NODE_HEIGHT,
+  };
+}
+
+function toFlowEdge(record: CanvasEdgeRecord): Edge {
+  return {
+    id: record.id,
+    source: record.source,
+    target: record.target,
+  };
+}
+
+function toNodeRecord(node: CanvasFlowNode): CanvasNodeRecord {
+  return {
+    id: node.id,
+    type: node.type === "drawing" ? "drawing" : "note",
+    position: { x: node.position.x, y: node.position.y },
+    data: node.data,
+  };
+}
+
+function toEdgeRecord(edge: Edge): CanvasEdgeRecord {
+  return {
+    id: edge.id,
+    source: edge.source,
+    target: edge.target,
+  };
+}
+
+function nodePosition(index: number): { x: number; y: number } {
+  return {
+    x: 80 + (index % 4) * 260,
+    y: 80 + Math.floor(index / 4) * 180,
+  };
+}
+
+function changedNodes(changes: NodeChangeset<CanvasFlowNode>): boolean {
+  return changes
+    .toArray()
+    .some(
+      (change) =>
+        change.type === "add" ||
+        change.type === "remove" ||
+        change.type === "replace" ||
+        change.type === "position",
+    );
+}
+
+function changedEdges(changes: EdgeChangeset<Edge>): boolean {
+  return changes
+    .toArray()
+    .some(
+      (change) =>
+        change.type === "add" || change.type === "remove" || change.type === "replace",
+    );
+}
+
+export interface CanvasWorkspaceProps {
+  vault: VaultSummary;
+  openRequest?: OpenDocumentRequest | null;
+  onOpenNote?: (path: string, title: string) => void;
+  onOpenDrawing?: (path: string, title: string) => void;
+}
+
+export const CanvasWorkspace = forwardRef<
+  DocumentWorkspaceHandle,
+  CanvasWorkspaceProps
+>(function CanvasWorkspace({ vault, openRequest, onOpenNote, onOpenDrawing }, ref) {
+  const { t } = useTranslation();
+  const { resolved: theme } = useTheme();
+  const isMobile = useMediaQuery("(max-width: 900px)");
+
+  const activeCanvasRef = useRef<FileDocument | null>(null);
+  const activeTitleRef = useRef("");
+  const savedContentRef = useRef("");
+  const savedMtimeRef = useRef<number | null>(null);
+  const dirtyRef = useRef(false);
+  const sceneInvalidRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  const savePromiseRef = useRef<Promise<boolean> | null>(null);
+  const enqueueSaveRef = useRef<(force: boolean) => Promise<boolean>>(async () => true);
+  const lastSaveErrorRef = useRef<unknown>(null);
+  const deletingRef = useRef(false);
+  const loadTokenRef = useRef(0);
+  const nodesRef = useRef<CanvasFlowNode[]>([]);
+  const edgesRef = useRef<Edge[]>([]);
+  const selectionRef = useRef<{
+    nodes: Set<string>;
+    edges: Set<string>;
+  }>({ nodes: new Set(), edges: new Set() });
+
+  const [canvases, setCanvases] = useState<FileSummary[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [activeCanvas, setActiveCanvas] = useState<FileDocument | null>(null);
+  const [activeTitle, setActiveTitle] = useState("");
+  const [sceneLoading, setSceneLoading] = useState(false);
+  const [sceneError, setSceneError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<DocumentSaveStatus>("idle");
+  const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [listPanelOpen, setListPanelOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [blockedSwitch, setBlockedSwitch] = useState<{
+    title: string;
+    errorKey: string | null;
+  } | null>(null);
+  const [paletteNotes, setPaletteNotes] = useState<FileSummary[]>([]);
+  const [paletteDrawings, setPaletteDrawings] = useState<FileSummary[]>([]);
+  const [paletteLoading, setPaletteLoading] = useState(true);
+  const [paletteError, setPaletteError] = useState<string | null>(null);
+  const [paletteNonce, setPaletteNonce] = useState(0);
+  const [hasSelection, setHasSelection] = useState(false);
+
+  const [nodes, setNodes, baseOnNodesChange] = useNodesState<CanvasFlowNode>([]);
+  const [edges, setEdges, baseOnEdgesChange] = useEdgesState<Edge>([]);
+
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
+
+  useEffect(() => {
+    edgesRef.current = edges;
+  }, [edges]);
+
+  const clearSaveTimer = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  const loadCanvases = useCallback(async () => {
+    setListLoading(true);
+    setListError(null);
+    try {
+      const list = await canvasesApi.listCanvases();
+      setCanvases(list);
+    } catch (cause) {
+      const key = documentErrorKey(cause);
+      setListError(key === "notTauri" ? null : key);
+    } finally {
+      setListLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCanvases();
+  }, [loadCanvases]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPaletteLoading(true);
+    setPaletteError(null);
+    void Promise.all([notesApi.listNotes(), drawingsApi.listDrawings()])
+      .then(([notes, drawings]) => {
+        if (cancelled) {
+          return;
+        }
+        setPaletteNotes(notes);
+        setPaletteDrawings(drawings);
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        const noteKey = noteErrorKey(cause);
+        const key = noteKey === "notTauri" ? documentErrorKey(cause) : noteKey;
+        setPaletteError(key === "notTauri" ? null : key);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPaletteLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [paletteNonce]);
+
+  const applyCanvas = useCallback(
+    (document: FileDocument, title?: string): boolean => {
+      clearSaveTimer();
+      loadTokenRef.current += 1;
+      const resolvedTitle =
+        document.title?.trim() ||
+        title?.trim() ||
+        activeTitleRef.current ||
+        t("documents.untitled");
+      activeCanvasRef.current = document;
+      activeTitleRef.current = resolvedTitle;
+      savedContentRef.current = document.content;
+      savedMtimeRef.current = document.mtime;
+      dirtyRef.current = false;
+      sceneInvalidRef.current = false;
+      lastSaveErrorRef.current = null;
+      setActiveCanvas(document);
+      setActiveTitle(resolvedTitle);
+      setSelectedPath(document.path);
+      setSceneLoading(false);
+      setSaveErrorKey(null);
+      setBlockedSwitch(null);
+      setHasSelection(false);
+      selectionRef.current = { nodes: new Set(), edges: new Set() };
+
+      const parsed = parseCanvasScene(document.content);
+      if (!parsed) {
+        sceneInvalidRef.current = true;
+        nodesRef.current = [];
+        edgesRef.current = [];
+        setNodes([]);
+        setEdges([]);
+        setSceneError("invalidContent");
+        setSaveStatus("idle");
+        return false;
+      }
+
+      const nextNodes = parsed.nodes.map(toFlowNode);
+      const nextEdges = parsed.edges.map(toFlowEdge);
+      nodesRef.current = nextNodes;
+      edgesRef.current = nextEdges;
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+      setSceneError(null);
+      setSaveStatus("saved");
+      return true;
+    },
+    [clearSaveTimer, setEdges, setNodes, t],
+  );
+
+  const runSave = useCallback(
+    async (force: boolean): Promise<boolean> => {
+      const document = activeCanvasRef.current;
+      if (!document || sceneInvalidRef.current) {
+        return true;
+      }
+      const content = serializeCanvasScene(
+        nodesRef.current.map(toNodeRecord),
+        edgesRef.current.map(toEdgeRecord),
+      );
+      const expectedMtime = force ? null : savedMtimeRef.current;
+
+      setSaveStatus("saving");
+      setSaveErrorKey(null);
+
+      try {
+        const result = await canvasesApi.saveCanvas(
+          document.path,
+          content,
+          expectedMtime,
+        );
+        if (activeCanvasRef.current?.path !== document.path) {
+          return true;
+        }
+
+        lastSaveErrorRef.current = null;
+        savedContentRef.current = content;
+        savedMtimeRef.current = result.mtime;
+        setCanvases((current) =>
+          current.map((item) =>
+            item.path === document.path ? { ...item, mtime: result.mtime } : item,
+          ),
+        );
+
+        const latest = serializeCanvasScene(
+          nodesRef.current.map(toNodeRecord),
+          edgesRef.current.map(toEdgeRecord),
+        );
+        if (latest === content) {
+          dirtyRef.current = false;
+          setSaveStatus("saved");
+        } else {
+          dirtyRef.current = true;
+          setSaveStatus("unsaved");
+          clearSaveTimer();
+          saveTimerRef.current = window.setTimeout(() => {
+            saveTimerRef.current = null;
+            void enqueueSaveRef.current(false);
+          }, AUTOSAVE_DELAY);
+        }
+
+        setBlockedSwitch(null);
+        return true;
+      } catch (cause) {
+        lastSaveErrorRef.current = cause;
+        const key = documentErrorKey(cause);
+        if (activeCanvasRef.current?.path === document.path) {
+          setSaveErrorKey(key);
+          setSaveStatus(key === "contentConflict" ? "conflict" : "error");
+        }
+        return false;
+      }
+    },
+    [clearSaveTimer],
+  );
+
+  const enqueueSave = useCallback(
+    async (force: boolean): Promise<boolean> => {
+      clearSaveTimer();
+      const path = activeCanvasRef.current?.path;
+      if (!path) {
+        return true;
+      }
+      if (deletingRef.current) {
+        return true;
+      }
+
+      while (savePromiseRef.current) {
+        const pendingSaved = await savePromiseRef.current;
+        if (!pendingSaved) {
+          return false;
+        }
+      }
+
+      if (activeCanvasRef.current?.path !== path || deletingRef.current) {
+        return true;
+      }
+
+      let shouldForce = force;
+      while (
+        activeCanvasRef.current?.path === path &&
+        (dirtyRef.current || shouldForce)
+      ) {
+        clearSaveTimer();
+        const promise = runSave(shouldForce);
+        shouldForce = false;
+        savePromiseRef.current = promise;
+        let saved = false;
+        try {
+          saved = await promise;
+        } finally {
+          if (savePromiseRef.current === promise) {
+            savePromiseRef.current = null;
+          }
+        }
+        if (!saved) {
+          return false;
+        }
+      }
+
+      return true;
+    },
+    [clearSaveTimer, runSave],
+  );
+
+  useEffect(() => {
+    enqueueSaveRef.current = enqueueSave;
+  }, [enqueueSave]);
+
+  const markDirty = useCallback(() => {
+    dirtyRef.current = true;
+    setSaveStatus("unsaved");
+    setSaveErrorKey(null);
+    clearSaveTimer();
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      void enqueueSaveRef.current(false);
+    }, AUTOSAVE_DELAY);
+  }, [clearSaveTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearSaveTimer();
+      void enqueueSaveRef.current(false);
+    };
+  }, [clearSaveTimer]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current && !savePromiseRef.current) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+      void enqueueSaveRef.current(false);
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    void (async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        if (disposed) {
+          return;
+        }
+        const stop = await getCurrentWindow().onCloseRequested(async (event) => {
+          const saved = await enqueueSaveRef.current(false);
+          if (!saved) {
+            event.preventDefault();
+          }
+        });
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      } catch {
+        return;
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      flush: () => enqueueSave(false),
+    }),
+    [enqueueSave],
+  );
+
+  const handleNodesChange = useCallback(
+    (changes: NodeChangeset<CanvasFlowNode>) => {
+      baseOnNodesChange(changes);
+      if (changedNodes(changes)) {
+        markDirty();
+      }
+    },
+    [baseOnNodesChange, markDirty],
+  );
+
+  const handleEdgesChange = useCallback(
+    (changes: EdgeChangeset<Edge>) => {
+      baseOnEdgesChange(changes);
+      if (changedEdges(changes)) {
+        markDirty();
+      }
+    },
+    [baseOnEdgesChange, markDirty],
+  );
+
+  const handleConnect = useCallback(
+    (connection: Connection) => {
+      setEdges((current) =>
+        addEdge({ ...connection, id: createCanvasId("edge") }, current),
+      );
+      markDirty();
+    },
+    [markDirty, setEdges],
+  );
+
+  const handleSelectionChange = useCallback((params: OnSelectionChangeParams) => {
+    selectionRef.current = {
+      nodes: new Set(params.nodes.map((node) => node.id)),
+      edges: new Set(params.edges.map((edge) => edge.id)),
+    };
+    setHasSelection(params.nodes.length > 0 || params.edges.length > 0);
+  }, []);
+
+  const deleteSelection = useCallback(() => {
+    const selected = selectionRef.current;
+    if (selected.nodes.size === 0 && selected.edges.size === 0) {
+      return;
+    }
+    setNodes((current) => current.filter((node) => !selected.nodes.has(node.id)));
+    setEdges((current) =>
+      current.filter(
+        (edge) =>
+          !selected.edges.has(edge.id) &&
+          !selected.nodes.has(edge.source) &&
+          !selected.nodes.has(edge.target),
+      ),
+    );
+    selectionRef.current = { nodes: new Set(), edges: new Set() };
+    setHasSelection(false);
+    markDirty();
+  }, [markDirty, setEdges, setNodes]);
+
+  const addNote = useCallback(
+    (note: FileSummary) => {
+      setNodes((current) => {
+        const next: CanvasFlowNode = {
+          id: createCanvasId("note"),
+          type: "note",
+          position: nodePosition(current.length),
+          initialWidth: NODE_WIDTH,
+          initialHeight: NODE_HEIGHT,
+          data: {
+            label: note.title,
+            title: note.title,
+            path: note.path,
+          },
+        };
+        return [...current, next];
+      });
+      markDirty();
+    },
+    [markDirty, setNodes],
+  );
+
+  const addDrawing = useCallback(
+    (drawing: FileSummary) => {
+      setNodes((current) => {
+        const next: CanvasFlowNode = {
+          id: createCanvasId("drawing"),
+          type: "drawing",
+          position: nodePosition(current.length),
+          initialWidth: NODE_WIDTH,
+          initialHeight: NODE_HEIGHT,
+          data: {
+            label: drawing.title,
+            title: drawing.title,
+            path: drawing.path,
+          },
+        };
+        return [...current, next];
+      });
+      markDirty();
+    },
+    [markDirty, setNodes],
+  );
+
+  const openNode = useCallback(
+    (nodeId: string) => {
+      const node = nodesRef.current.find((candidate) => candidate.id === nodeId);
+      if (!node) {
+        return;
+      }
+      const path = node.data.path;
+      if (typeof path !== "string" || path.length === 0) {
+        return;
+      }
+      const title =
+        (typeof node.data.title === "string" && node.data.title) ||
+        (typeof node.data.label === "string" && node.data.label) ||
+        t("documents.untitled");
+      void (async () => {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          return;
+        }
+        if (node.type === "drawing") {
+          onOpenDrawing?.(path, title);
+        } else {
+          onOpenNote?.(path, title);
+        }
+      })();
+    },
+    [enqueueSave, onOpenDrawing, onOpenNote, t],
+  );
+
+  const nodeActions = useMemo(
+    () => ({
+      openNode,
+      noteLabel: t("canvases.noteNode"),
+      drawingLabel: t("canvases.drawingNode"),
+      openNoteLabel: t("canvases.openNote"),
+      openDrawingLabel: t("canvases.openDrawing"),
+      untitledLabel: t("documents.untitled"),
+    }),
+    [openNode, t],
+  );
+
+  const ariaLabels = useMemo(
+    () => ({
+      "controls.ariaLabel": t("canvases.zoomControls"),
+      "controls.zoomIn.ariaLabel": t("canvases.zoomIn"),
+      "controls.zoomOut.ariaLabel": t("canvases.zoomOut"),
+      "controls.fitView.ariaLabel": t("canvases.fitView"),
+      "controls.interactive.ariaLabel": t("canvases.interactive"),
+      "minimap.ariaLabel": t("canvases.title"),
+      "handle.ariaLabel": t("canvases.connectionHandle"),
+      "node.a11yDescription.default": t("canvases.nodeDescription"),
+    }),
+    [t],
+  );
+
+  const selectCanvas = useCallback(
+    async (path: string, title: string) => {
+      setListPanelOpen(false);
+      if (activeCanvasRef.current?.path === path) {
+        return;
+      }
+      if (saveStatus === "conflict" || saveStatus === "error") {
+        setBlockedSwitch({
+          title,
+          errorKey:
+            saveStatus === "conflict"
+              ? "contentConflict"
+              : (saveErrorKey ??
+                (lastSaveErrorRef.current
+                  ? documentErrorKey(lastSaveErrorRef.current)
+                  : null)),
+        });
+        return;
+      }
+      if (dirtyRef.current || savePromiseRef.current) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          setBlockedSwitch({
+            title,
+            errorKey: lastSaveErrorRef.current
+              ? documentErrorKey(lastSaveErrorRef.current)
+              : null,
+          });
+          return;
+        }
+      }
+      setBlockedSwitch(null);
+
+      const token = ++loadTokenRef.current;
+      activeTitleRef.current = title;
+      setActiveTitle(title);
+      setSelectedPath(path);
+      setActiveCanvas(null);
+      activeCanvasRef.current = null;
+      nodesRef.current = [];
+      edgesRef.current = [];
+      setNodes([]);
+      setEdges([]);
+      setSceneLoading(true);
+      setSceneError(null);
+      setSaveStatus("idle");
+      setSaveErrorKey(null);
+
+      try {
+        const document = await canvasesApi.readCanvas(path);
+        if (token !== loadTokenRef.current) {
+          return;
+        }
+        applyCanvas(document, title);
+      } catch (cause) {
+        if (token === loadTokenRef.current) {
+          setSceneError(documentErrorKey(cause));
+          setSceneLoading(false);
+        }
+      }
+    },
+    [applyCanvas, enqueueSave, saveErrorKey, saveStatus, setEdges, setNodes],
+  );
+
+  const handledOpenRequestRef = useRef(0);
+  useEffect(() => {
+    if (!openRequest || openRequest.nonce === handledOpenRequestRef.current) {
+      return;
+    }
+    handledOpenRequestRef.current = openRequest.nonce;
+    void selectCanvas(openRequest.path, openRequest.title);
+  }, [openRequest, selectCanvas]);
+
+  const requestCreate = useCallback(async () => {
+    if (dirtyRef.current || savePromiseRef.current) {
+      const saved = await enqueueSave(false);
+      if (!saved) {
+        return;
+      }
+    }
+    setCreateOpen(true);
+  }, [enqueueSave]);
+
+  const handleCreate = useCallback(
+    async (title: string) => {
+      const created = await canvasesApi.createCanvas(title);
+      const resolvedTitle = created.title?.trim() || title;
+      const summary: FileSummary = {
+        path: created.path,
+        title: resolvedTitle,
+        mtime: created.mtime,
+      };
+      setCanvases((current) =>
+        [...current.filter((item) => item.path !== summary.path), summary].sort(
+          (left, right) => left.path.localeCompare(right.path),
+        ),
+      );
+      applyCanvas(created, resolvedTitle);
+      setListPanelOpen(false);
+    },
+    [applyCanvas],
+  );
+
+  const handleDelete = useCallback(async () => {
+    const canvas = activeCanvasRef.current;
+    if (!canvas) {
+      return;
+    }
+    if (saveStatus === "conflict" || saveStatus === "error") {
+      throw (
+        lastSaveErrorRef.current ??
+        new Error(saveStatus === "conflict" ? "content_conflict" : "io_error")
+      );
+    }
+
+    const saved = await enqueueSave(false);
+    if (!saved) {
+      throw lastSaveErrorRef.current ?? new Error("io_error");
+    }
+    if (activeCanvasRef.current?.path !== canvas.path) {
+      return;
+    }
+
+    deletingRef.current = true;
+    try {
+      await canvasesApi.deleteCanvas(canvas.path);
+    } finally {
+      deletingRef.current = false;
+    }
+
+    loadTokenRef.current += 1;
+    dirtyRef.current = false;
+    sceneInvalidRef.current = false;
+    lastSaveErrorRef.current = null;
+    activeCanvasRef.current = null;
+    savedMtimeRef.current = null;
+    savedContentRef.current = "";
+    activeTitleRef.current = "";
+    nodesRef.current = [];
+    edgesRef.current = [];
+    setCanvases((current) => current.filter((item) => item.path !== canvas.path));
+    setActiveCanvas(null);
+    setActiveTitle("");
+    setSelectedPath(null);
+    setNodes([]);
+    setEdges([]);
+    setSceneError(null);
+    setSaveStatus("idle");
+    setSaveErrorKey(null);
+    setBlockedSwitch(null);
+  }, [enqueueSave, saveStatus, setEdges, setNodes]);
+
+  const handleManualSave = useCallback(() => {
+    void enqueueSave(false);
+  }, [enqueueSave]);
+
+  const handleOverwrite = useCallback(() => {
+    void enqueueSave(true);
+  }, [enqueueSave]);
+
+  const reloadActive = useCallback(async () => {
+    const canvas = activeCanvasRef.current;
+    if (!canvas) {
+      return;
+    }
+    clearSaveTimer();
+    const token = ++loadTokenRef.current;
+    setSceneLoading(true);
+    try {
+      const fresh = await canvasesApi.readCanvas(canvas.path);
+      if (token !== loadTokenRef.current) {
+        return;
+      }
+      applyCanvas(fresh);
+    } catch (cause) {
+      if (token === loadTokenRef.current) {
+        setSceneError(documentErrorKey(cause));
+      }
+    } finally {
+      if (token === loadTokenRef.current) {
+        setSceneLoading(false);
+      }
+    }
+  }, [applyCanvas, clearSaveTimer]);
+
+  const retryScene = useCallback(() => {
+    if (!selectedPath) {
+      return;
+    }
+    const title = activeTitleRef.current;
+    void (async () => {
+      const token = ++loadTokenRef.current;
+      setSceneLoading(true);
+      setSceneError(null);
+      try {
+        const document = await canvasesApi.readCanvas(selectedPath);
+        if (token !== loadTokenRef.current) {
+          return;
+        }
+        applyCanvas(document, title);
+      } catch (cause) {
+        if (token === loadTokenRef.current) {
+          setSceneError(documentErrorKey(cause));
+          setSceneLoading(false);
+        }
+      }
+    })();
+  }, [applyCanvas, selectedPath]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const modifier = event.metaKey || event.ctrlKey;
+      if (!modifier || event.altKey) {
+        return;
+      }
+      if (event.key.toLowerCase() === "s" && activeCanvasRef.current) {
+        event.preventDefault();
+        void enqueueSave(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [enqueueSave]);
+
+  const retryPalette = useCallback(() => {
+    setPaletteNonce((value) => value + 1);
+  }, []);
+
+  return (
+    <main className={styles.workspace}>
+      <header className={styles.topbar}>
+        <div className={styles.listToggle}>
+          <IconButton
+            label={t("canvases.showList")}
+            icon={<PanelLeft aria-hidden="true" />}
+            size="sm"
+            aria-pressed={listPanelOpen}
+            onClick={() => setListPanelOpen((value) => !value)}
+          />
+        </div>
+        <div className={styles.topbarHeading}>
+          <h1>{vault.name}</h1>
+          <p>{vault.path}</p>
+        </div>
+        <span className={styles.localBadge}>
+          <FolderGit2 aria-hidden="true" />
+          {t("vault.gitFriendly")}
+        </span>
+      </header>
+
+      <div className={styles.body}>
+        <button
+          type="button"
+          className={cx(styles.backdrop, listPanelOpen && styles.backdropVisible)}
+          aria-label={t("canvases.closeList")}
+          tabIndex={listPanelOpen ? 0 : -1}
+          onClick={() => setListPanelOpen(false)}
+        />
+        <DocumentListPanel
+          title={t("canvases.title")}
+          countLabel={t("canvases.count", { count: canvases.length })}
+          newLabel={t("canvases.new")}
+          listLabel={t("canvases.listLabel")}
+          loadingLabel={t("canvases.loadingList")}
+          emptyTitle={t("canvases.emptyListTitle")}
+          emptyBody={t("canvases.emptyListBody")}
+          icon={<LayoutDashboard aria-hidden="true" />}
+          items={canvases}
+          loading={listLoading}
+          errorKey={listError}
+          selectedPath={selectedPath}
+          onSelect={(path, title) => {
+            void selectCanvas(path, title);
+          }}
+          onNew={() => {
+            void requestCreate();
+          }}
+          onRetry={() => {
+            void loadCanvases();
+          }}
+          open={isMobile ? listPanelOpen : true}
+        />
+
+        <section className={styles.editorPane} aria-label={t("canvases.editorLabel")}>
+          {blockedSwitch && activeCanvas ? (
+            <div className={styles.switchNotice} role="status">
+              <AlertTriangle aria-hidden="true" />
+              <span>
+                {t(
+                  blockedSwitch.errorKey === "contentConflict"
+                    ? "documents.switchBlockedConflict"
+                    : "documents.switchBlocked",
+                  { title: blockedSwitch.title },
+                )}
+              </span>
+            </div>
+          ) : null}
+
+          {activeCanvas ? (
+            <>
+              <header className={styles.documentHeader}>
+                <div className={styles.documentHeading}>
+                  <h2>{activeTitle || t("documents.untitled")}</h2>
+                  <span className={styles.documentPath} title={activeCanvas.path}>
+                    {activeCanvas.path}
+                  </span>
+                </div>
+                <div className={styles.documentActions}>
+                  <DocumentSaveIndicator
+                    status={saveStatus}
+                    errorKey={saveErrorKey}
+                    onReload={() => {
+                      void reloadActive();
+                    }}
+                    onOverwrite={handleOverwrite}
+                  />
+                  <IconButton
+                    label={t("canvases.save")}
+                    icon={<Save aria-hidden="true" />}
+                    size="sm"
+                    onClick={handleManualSave}
+                    disabled={saveStatus === "saving"}
+                  />
+                  <IconButton
+                    label={t("canvases.palette")}
+                    icon={<LayoutDashboard aria-hidden="true" />}
+                    size="sm"
+                    aria-pressed={paletteOpen}
+                    onClick={() => setPaletteOpen((value) => !value)}
+                  />
+                  <IconButton
+                    label={t("canvases.deleteSelection")}
+                    icon={<Trash2 aria-hidden="true" />}
+                    size="sm"
+                    onClick={deleteSelection}
+                    disabled={!hasSelection}
+                  />
+                  <IconButton
+                    label={t("canvases.delete")}
+                    icon={<Trash2 aria-hidden="true" />}
+                    size="sm"
+                    tone="danger"
+                    onClick={() => setDeleteOpen(true)}
+                  />
+                </div>
+              </header>
+
+              <div className={styles.editorBody}>
+                {sceneLoading ? (
+                  <div className={styles.editorState} role="status">
+                    <LoaderCircle className={styles.spinner} aria-hidden="true" />
+                    <span>{t("canvases.loading")}</span>
+                  </div>
+                ) : sceneError ? (
+                  <div className={styles.editorState} role="alert">
+                    <AlertTriangle aria-hidden="true" />
+                    <strong>{t("canvases.loadError")}</strong>
+                    <span>{t(`errors.${sceneError}`)}</span>
+                    <Button variant="secondary" size="sm" onClick={retryScene}>
+                      {t("common.retry")}
+                    </Button>
+                  </div>
+                ) : (
+                  <CanvasNodeActionsContext.Provider value={nodeActions}>
+                    <div className={styles.flowArea}>
+                      <ReactFlow
+                        key={activeCanvas.path}
+                        nodes={nodes}
+                        edges={edges}
+                        nodeTypes={nodeTypes}
+                        onNodesChange={handleNodesChange}
+                        onEdgesChange={handleEdgesChange}
+                        onConnect={handleConnect}
+                        onNodeDoubleClick={(_event, node) => openNode(node.id)}
+                        onSelectionChange={handleSelectionChange}
+                        fitView
+                        minZoom={0.2}
+                        maxZoom={2}
+                        forceColorMode={theme}
+                        ariaLabelConfig={ariaLabels}
+                      >
+                        <Background
+                          variant={BackgroundVariant.Dots}
+                          gap={20}
+                          size={1.4}
+                          color="var(--border-strong)"
+                        />
+                        <Controls position="bottom-right" showInteractive={false} />
+                      </ReactFlow>
+                    </div>
+                    {paletteOpen ? (
+                      <aside
+                        className={styles.palette}
+                        aria-label={t("canvases.palette")}
+                      >
+                        <div className={styles.paletteHeader}>
+                          <h3>{t("canvases.palette")}</h3>
+                          <IconButton
+                            label={t("common.close")}
+                            icon={<X aria-hidden="true" />}
+                            size="sm"
+                            onClick={() => setPaletteOpen(false)}
+                          />
+                        </div>
+                        <div className={styles.paletteBody}>
+                          {paletteLoading ? (
+                            <div className={styles.paletteFeedback} role="status">
+                              <LoaderCircle
+                                className={styles.spinner}
+                                aria-hidden="true"
+                              />
+                              <span>{t("common.loading")}</span>
+                            </div>
+                          ) : paletteError ? (
+                            <div
+                              className={cx(styles.paletteFeedback, styles.error)}
+                              role="alert"
+                            >
+                              <AlertTriangle aria-hidden="true" />
+                              <span>{t(`errors.${paletteError}`)}</span>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={retryPalette}
+                              >
+                                {t("common.retry")}
+                              </Button>
+                            </div>
+                          ) : (
+                            <>
+                              <PaletteSection
+                                title={t("notes.title")}
+                                emptyLabel={t("notes.emptyListTitle")}
+                                items={paletteNotes}
+                                addLabel={t("canvases.addNote")}
+                                onAdd={addNote}
+                              />
+                              <PaletteSection
+                                title={t("drawings.title")}
+                                emptyLabel={t("drawings.emptyListTitle")}
+                                items={paletteDrawings}
+                                addLabel={t("canvases.addDrawing")}
+                                onAdd={addDrawing}
+                              />
+                            </>
+                          )}
+                        </div>
+                      </aside>
+                    ) : null}
+                  </CanvasNodeActionsContext.Provider>
+                )}
+              </div>
+            </>
+          ) : sceneLoading ? (
+            <div className={styles.editorState} role="status">
+              <LoaderCircle className={styles.spinner} aria-hidden="true" />
+              <span>{t("canvases.loading")}</span>
+            </div>
+          ) : sceneError ? (
+            <div className={styles.editorState} role="alert">
+              <AlertTriangle aria-hidden="true" />
+              <strong>{t("canvases.loadError")}</strong>
+              <span>{t(`errors.${sceneError}`)}</span>
+              <Button variant="secondary" size="sm" onClick={retryScene}>
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : (
+            <section className={styles.hero} aria-labelledby="canvases-empty-title">
+              <div className={styles.heroGlow} aria-hidden="true" />
+              <span className={styles.heroIcon}>
+                <Sparkles aria-hidden="true" />
+              </span>
+              <h2 id="canvases-empty-title">
+                {canvases.length === 0
+                  ? t("canvases.emptyListTitle")
+                  : t("canvases.selectTitle")}
+              </h2>
+              <p>
+                {canvases.length === 0
+                  ? t("canvases.emptyListBody")
+                  : t("canvases.selectBody")}
+              </p>
+              <div className={styles.actions}>
+                <Button
+                  icon={<LayoutDashboard aria-hidden="true" />}
+                  onClick={() => {
+                    void requestCreate();
+                  }}
+                >
+                  {t("canvases.new")}
+                </Button>
+              </div>
+            </section>
+          )}
+        </section>
+      </div>
+
+      <CreateDocumentDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title={t("canvases.createTitle")}
+        description={t("canvases.createDescription")}
+        fieldLabel={t("canvases.titleLabel")}
+        placeholder={t("canvases.titlePlaceholder")}
+        requiredMessage={t("canvases.titleRequired")}
+        submitLabel={t("canvases.createAction")}
+        onCreate={handleCreate}
+      />
+      <DeleteDocumentDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={t("canvases.deleteTitle")}
+        description={t("documents.deleteDescription", {
+          title: activeTitle || t("documents.untitled"),
+        })}
+        confirmLabel={t("canvases.deleteConfirm")}
+        unsavedChanges={
+          saveStatus === "unsaved" || saveStatus === "saving" || saveStatus === "error"
+        }
+        conflict={saveStatus === "conflict"}
+        onConfirm={handleDelete}
+      />
+    </main>
+  );
+});
+
+interface PaletteSectionProps {
+  title: string;
+  emptyLabel: string;
+  items: FileSummary[];
+  addLabel: string;
+  onAdd: (item: FileSummary) => void;
+}
+
+function PaletteSection({
+  title,
+  emptyLabel,
+  items,
+  addLabel,
+  onAdd,
+}: PaletteSectionProps) {
+  return (
+    <section className={styles.paletteSection} aria-label={title}>
+      <h4>{title}</h4>
+      {items.length === 0 ? (
+        <p className={styles.paletteEmpty}>{emptyLabel}</p>
+      ) : (
+        <ul className={styles.paletteList}>
+          {items.map((item) => (
+            <li key={item.path}>
+              <button
+                type="button"
+                className={styles.paletteItem}
+                aria-label={`${addLabel}: ${item.title}`}
+                title={item.path}
+                onClick={() => onAdd(item)}
+              >
+                <span className={styles.paletteItemTitle}>{item.title}</span>
+                <span className={styles.paletteItemPath}>{item.path}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
