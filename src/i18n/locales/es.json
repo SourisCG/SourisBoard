@@ -18,6 +18,7 @@
     "drawings": "Dibujos",
     "canvases": "Lienzos",
     "drive": "Drive",
+    "graph": "Grafo",
     "favorites": "Favoritos",
     "tags": "Etiquetas",
     "recent": "Recientes",
@@ -142,7 +143,21 @@
     "tagCount_one": "{{count}} nota usa esta etiqueta",
     "tagCount_other": "{{count}} notas usan esta etiqueta",
     "tagCountLabel_one": "{{tag}}, {{count}} nota",
-    "tagCountLabel_other": "{{tag}}, {{count}} notas"
+    "tagCountLabel_other": "{{tag}}, {{count}} notas",
+    "insertDrawing": "Insertar dibujo",
+    "drawingsInNote": "Dibujos en esta nota",
+    "drawingsInNoteHint": "Dibujos de Excalidraw referenciados desde esta nota.",
+    "editDrawing": "Editar dibujo",
+    "editDrawingNamed": "Editar el dibujo «{{title}}»",
+    "missingDrawing": "Dibujo no encontrado",
+    "missingDrawingHint": "El archivo del dibujo referenciado se movió o eliminó.",
+    "drawingPickerTitle": "Insertar dibujo",
+    "drawingPickerDescription": "Elige un dibujo existente o crea uno nuevo.",
+    "drawingPickerLoading": "Cargando dibujos…",
+    "drawingPickerEmpty": "Todavía no hay dibujos. Crea uno para empezar.",
+    "drawingPickerCreate": "Crear dibujo nuevo",
+    "drawingPickerCreateTitle": "Nuevo dibujo",
+    "drawingEditorDescription": "Edita el dibujo sin modificar la nota."
   },
   "documents": {
     "untitled": "Sin título",
@@ -233,6 +248,27 @@
     "createAction": "Crear lienzo",
     "deleteTitle": "¿Eliminar lienzo?",
     "deleteConfirm": "Eliminar lienzo"
+  },
+  "graph": {
+    "title": "Grafo",
+    "subtitle": "Explora cómo se conectan las notas de este vault.",
+    "refresh": "Actualizar grafo",
+    "loading": "Creando el grafo…",
+    "errorTitle": "No se pudo cargar el grafo",
+    "emptyTitle": "Todavía no hay notas que mapear",
+    "emptyBody": "Crea una nota con enlaces para ver sus conexiones aquí.",
+    "noMatchesTitle": "No hay notas coincidentes",
+    "noMatchesBody": "Ningún título o ruta coincide con «{{query}}».",
+    "searchLabel": "Filtrar notas",
+    "searchPlaceholder": "Filtrar por título o ruta…",
+    "clearSearch": "Limpiar filtro",
+    "stats": "{{nodes}} notas · {{edges}} enlaces",
+    "canvasLabel": "Grafo de enlaces de notas",
+    "openNoteNamed": "Abrir la nota «{{title}}»",
+    "zoomControls": "Controles de zoom del grafo",
+    "zoomIn": "Acercar",
+    "zoomOut": "Alejar",
+    "fitView": "Ajustar grafo a la vista"
   },
   "drive": {
     "title": "Google Drive",
@@ -406,7 +442,9 @@
     "syncIncomplete": "La sincronización se abortó para evitar pérdida de datos porque el escaneo local del vault quedó incompleto. Comprueba los permisos de las carpetas y los archivos ilegibles, y vuelve a intentarlo.",
     "massDeletionBlocked": "La sincronización se abortó para evitar pérdida de datos porque borraría muchos archivos de Drive a la vez. Revisa la selección de carpetas y que el vault esté disponible por completo, y vuelve a intentarlo.",
     "downloadTooLarge": "La sincronización se abortó para evitar pérdida de datos porque un archivo de Drive supera el límite de 64 MiB. Reduce el archivo o exclúyelo y vuelve a intentarlo.",
-    "contentTooLarge": "La operación se detuvo para evitar pérdida de datos porque un archivo supera el límite de 64 MiB. Reduce el archivo o exclúyelo y vuelve a intentarlo."
+    "contentTooLarge": "La operación se detuvo para evitar pérdida de datos porque un archivo supera el límite de 64 MiB. Reduce el archivo o exclúyelo y vuelve a intentarlo.",
+    "databaseError": "No se pudo leer el índice de notas.",
+    "unsupportedSchema": "El índice de notas usa un formato más reciente. Actualiza SourisBoard y vuelve a intentarlo."
   },
   "uiLab": {
     "title": "UI Lab",

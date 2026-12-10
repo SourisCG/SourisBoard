@@ -22,7 +22,16 @@ import {
 } from "lucide-react";
 import type { VaultSummary } from "@/lib/tauri";
 import { isTauri } from "@/lib/tauri";
-import type { OpenDocumentRequest } from "@/lib/documents";
+import {
+  documentErrorKey,
+  drawingsApi,
+  type FileSummary,
+  type OpenDocumentRequest,
+} from "@/lib/documents";
+import {
+  appendDrawingReference,
+  parseDrawingReferences,
+} from "@/lib/drawingReferences";
 import {
   noteErrorKey,
   notesApi,
@@ -37,6 +46,9 @@ import { IconButton } from "@/components/IconButton";
 import { NoteListPanel } from "@/components/NoteListPanel";
 import { NoteEditor } from "@/components/NoteEditor";
 import { NoteSidePanel } from "@/components/NoteSidePanel";
+import { NoteDrawingReferences } from "@/components/NoteDrawingReferences";
+import { DrawingPickerDialog } from "@/components/DrawingPickerDialog";
+import { DrawingEditorDialog } from "@/components/DrawingEditorDialog";
 import { CreateNoteDialog } from "@/components/CreateNoteDialog";
 import { DeleteNoteDialog } from "@/components/DeleteNoteDialog";
 import { cx } from "@/lib/cx";
@@ -177,6 +189,13 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       title: string;
       errorKey: string | null;
     } | null>(null);
+    const [drawingReferences, setDrawingReferences] = useState<string[]>([]);
+    const [drawings, setDrawings] = useState<FileSummary[]>([]);
+    const [drawingsLoading, setDrawingsLoading] = useState(false);
+    const [drawingsError, setDrawingsError] = useState<string | null>(null);
+    const [drawingsLoaded, setDrawingsLoaded] = useState(false);
+    const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
+    const [activeDrawingPath, setActiveDrawingPath] = useState<string | null>(null);
 
     useEffect(() => {
       if (window.matchMedia("(max-width: 900px)").matches) {
@@ -219,10 +238,32 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       }
     }, []);
 
+    const loadDrawings = useCallback(async () => {
+      setDrawingsLoading(true);
+      setDrawingsError(null);
+      try {
+        const list = await drawingsApi.listDrawings();
+        setDrawings(list);
+      } catch (cause) {
+        const key = documentErrorKey(cause);
+        setDrawingsError(key === "notTauri" ? null : key);
+      } finally {
+        setDrawingsLoading(false);
+        setDrawingsLoaded(true);
+      }
+    }, []);
+
     useEffect(() => {
       void loadNotes();
       void refreshTags();
     }, [loadNotes, refreshTags]);
+
+    useEffect(() => {
+      if (drawingReferences.length === 0 || drawingsLoaded || drawingsLoading) {
+        return;
+      }
+      void loadDrawings();
+    }, [drawingReferences.length, drawingsLoaded, drawingsLoading, loadDrawings]);
 
     useEffect(() => {
       if (!selectedPath) {
@@ -320,6 +361,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         setSaveStatus("saved");
         setSaveErrorKey(null);
         setBlockedSwitch(null);
+        setDrawingReferences(parseDrawingReferences(note.content));
+        setDrawingPickerOpen(false);
+        setActiveDrawingPath(null);
         setEditorNonce((value) => value + 1);
       },
       [clearSaveTimer, t],
@@ -516,6 +560,16 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         draftRef.current = markdown;
         const dirty = markdown !== savedContentRef.current;
         dirtyRef.current = dirty;
+        setDrawingReferences((current) => {
+          const next = parseDrawingReferences(markdown);
+          if (
+            next.length === current.length &&
+            next.every((path, index) => path === current[index])
+          ) {
+            return current;
+          }
+          return next;
+        });
         if (dirty) {
           setSaveStatus("unsaved");
           setSaveErrorKey(null);
@@ -528,6 +582,53 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       },
       [clearSaveTimer, scheduleAutosaveIfDirty],
     );
+
+    const insertDrawingReference = useCallback(
+      async (drawingPath: string): Promise<void> => {
+        const next = appendDrawingReference(draftRef.current, drawingPath);
+        draftRef.current = next;
+        setActiveNote((current) =>
+          current ? { ...current, content: next } : current,
+        );
+        setDrawingReferences(parseDrawingReferences(next));
+        setEditorNonce((value) => value + 1);
+        setDrawingPickerOpen(false);
+
+        const dirty = next !== savedContentRef.current;
+        dirtyRef.current = dirty;
+        setSaveStatus(dirty ? "unsaved" : "saved");
+        setSaveErrorKey(null);
+
+        if (dirty) {
+          await enqueueSave(false);
+        }
+      },
+      [enqueueSave],
+    );
+
+    const openDrawingPicker = useCallback(() => {
+      setDrawingPickerOpen(true);
+      void loadDrawings();
+    }, [loadDrawings]);
+
+    const handleCreateDrawingFromPicker = useCallback(async () => {
+      const created = await drawingsApi.createDrawing(
+        t("notes.drawingPickerCreateTitle"),
+      );
+      const summary: FileSummary = {
+        path: created.path,
+        title: created.title,
+        mtime: created.mtime,
+      };
+      setDrawings((current) => [
+        summary,
+        ...current.filter((item) => item.path !== summary.path),
+      ]);
+      setDrawingsLoaded(true);
+      setDrawingsError(null);
+      await insertDrawingReference(created.path);
+      setActiveDrawingPath(created.path);
+    }, [insertDrawingReference, t]);
 
     const selectNote = useCallback(
       async (path: string, title: string) => {
@@ -671,6 +772,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       setSaveStatus("idle");
       setSaveErrorKey(null);
       setBlockedSwitch(null);
+      setDrawingReferences([]);
+      setDrawingPickerOpen(false);
+      setActiveDrawingPath(null);
       setBacklinksNonce((value) => value + 1);
       void refreshTags();
     }, [enqueueSave, refreshTags, saveStatus]);
@@ -860,6 +964,12 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                       disabled={saveStatus === "saving"}
                     />
                     <IconButton
+                      label={t("notes.insertDrawing")}
+                      icon={<PenTool aria-hidden="true" />}
+                      size="sm"
+                      onClick={openDrawingPicker}
+                    />
+                    <IconButton
                       label={t("notes.backlinksToggle")}
                       icon={<PanelRight aria-hidden="true" />}
                       size="sm"
@@ -885,6 +995,18 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                         label={t("notes.editorLabel")}
                         onChange={handleEditorChange}
                       />
+                      {drawingReferences.length > 0 ? (
+                        <NoteDrawingReferences
+                          references={drawingReferences}
+                          drawings={drawings}
+                          loading={drawingsLoading}
+                          errorKey={drawingsError}
+                          onEdit={setActiveDrawingPath}
+                          onRetry={() => {
+                            void loadDrawings();
+                          }}
+                        />
+                      ) : null}
                     </div>
                   </div>
                   {backlinksOpen ? (
@@ -954,6 +1076,32 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           </section>
         </div>
 
+        <DrawingPickerDialog
+          open={drawingPickerOpen}
+          onOpenChange={setDrawingPickerOpen}
+          drawings={drawings}
+          loading={drawingsLoading}
+          errorKey={drawingsError}
+          onRetry={() => {
+            void loadDrawings();
+          }}
+          onInsert={insertDrawingReference}
+          onCreate={handleCreateDrawingFromPicker}
+        />
+        <DrawingEditorDialog
+          open={Boolean(activeDrawingPath)}
+          path={activeDrawingPath}
+          fallbackTitle={
+            activeDrawingPath
+              ? drawings.find((drawing) => drawing.path === activeDrawingPath)?.title
+              : undefined
+          }
+          onOpenChange={(open) => {
+            if (!open) {
+              setActiveDrawingPath(null);
+            }
+          }}
+        />
         <CreateNoteDialog
           open={createOpen}
           onOpenChange={setCreateOpen}

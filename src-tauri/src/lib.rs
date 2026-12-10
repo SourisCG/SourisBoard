@@ -7,9 +7,9 @@ use serde::Serialize;
 use souris_core::{
     default_vault_path, format_rfc3339_millis, index_path, normalize_note_text, parse_note,
     registry_path, Backlink, DocumentError, DocumentKind, FileDocument, FileDocumentService,
-    FileSummary, IndexError, NoteError, NoteFile, NoteService, NoteSummary, RegistryError,
-    SaveDocumentResult, SaveResult, SearchHit, TagCount, Vault, VaultError, VaultIndex,
-    VaultRecord, VaultRegistry, REGISTRY_FILE_NAME,
+    FileSummary, Graph, GraphNode, IndexError, NoteError, NoteFile, NoteService, NoteSummary,
+    RegistryError, SaveDocumentResult, SaveResult, SearchHit, TagCount, Vault, VaultError,
+    VaultIndex, VaultRecord, VaultRegistry, REGISTRY_FILE_NAME,
 };
 use tauri::{Manager, State};
 use time::format_description::FormatItem;
@@ -177,6 +177,56 @@ impl From<TagCount> for TagCountDto {
         Self {
             tag: tag.tag,
             count: tag.count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphNodeDto {
+    id: String,
+    path: String,
+    title: String,
+}
+
+impl From<GraphNode> for GraphNodeDto {
+    fn from(node: GraphNode) -> Self {
+        Self {
+            id: node.path.clone(),
+            path: node.path,
+            title: node.title,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphEdgeDto {
+    source: String,
+    target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphDto {
+    nodes: Vec<GraphNodeDto>,
+    edges: Vec<GraphEdgeDto>,
+}
+
+impl From<Graph> for GraphDto {
+    fn from(graph: Graph) -> Self {
+        Self {
+            nodes: graph.nodes.into_iter().map(GraphNodeDto::from).collect(),
+            edges: graph
+                .edges
+                .into_iter()
+                .filter_map(|edge| {
+                    edge.target.map(|target| GraphEdgeDto {
+                        source: edge.source,
+                        target,
+                    })
+                })
+                .collect(),
         }
     }
 }
@@ -594,6 +644,11 @@ fn get_tags_in(active: &mut ActiveVault) -> Result<Vec<TagCountDto>, String> {
     Ok(tags.into_iter().map(TagCountDto::from).collect())
 }
 
+fn get_graph_in(active: &mut ActiveVault) -> Result<GraphDto, String> {
+    let graph = active.index.graph().map_err(index_error)?;
+    Ok(GraphDto::from(graph))
+}
+
 fn backlink_snippet(notes: &NoteService, link: &Backlink) -> Option<String> {
     let note = notes.read_note(&link.path).ok()?;
     Some(snippet_from_content(&note.content, &link.target_raw))
@@ -981,6 +1036,12 @@ async fn get_tags(state: State<'_, AppState>) -> Result<Vec<TagCountDto>, String
     run_blocking(move || state.with_active(get_tags_in)).await
 }
 
+#[tauri::command]
+async fn get_graph(state: State<'_, AppState>) -> Result<GraphDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || state.with_active(get_graph_in)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -1034,6 +1095,7 @@ pub fn run() {
             search_notes,
             get_backlinks,
             get_tags,
+            get_graph,
             drive::drive_get_settings,
             drive::drive_set_client_id,
             drive::drive_connect,

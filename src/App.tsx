@@ -15,6 +15,7 @@ import {
 } from "@/pages/DrawingsWorkspace";
 import { CanvasWorkspace } from "@/pages/CanvasWorkspace";
 import { DriveWorkspace } from "@/pages/DriveWorkspace";
+import { GraphWorkspace } from "@/pages/GraphWorkspace";
 import { UiLab } from "@/pages/UiLab";
 import type { OpenDocumentRequest } from "@/lib/documents";
 import { LoaderCircle, Star, Tag, X } from "lucide-react";
@@ -509,6 +510,12 @@ export function App() {
               />
             ) : section === "drive" ? (
               <DriveWorkspace key={`${activeVault.id}:${activeVault.path}`} />
+            ) : section === "graph" ? (
+              <GraphWorkspace
+                key={`${activeVault.id}:${activeVault.path}`}
+                vault={activeVault}
+                onOpenNote={handleOpenNoteFromCanvas}
+              />
             ) : section === "favorites" || section === "tags" ? (
               <CollectionPlaceholder section={section} />
             ) : (

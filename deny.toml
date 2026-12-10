@@ -13,8 +13,8 @@
 # temporarily, add it here with an explicit reason and a tracking issue, e.g.
 # { id = "RUSTSEC-0000-0000", reason = "..." }.
 ignore = []
-# Surface yanked crates without failing the build.
-yanked = "warn"
+# Fail if any crate in Cargo.lock has been yanked from crates.io.
+yanked = "deny"
 
 [bans]
 # A single version per crate is preferred, but transitive duplicates are common

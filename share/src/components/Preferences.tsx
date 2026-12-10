@@ -19,17 +19,19 @@ export function Preferences({
   onToggleTheme,
   compact = false,
 }: PreferencesProps) {
+  const nextLanguageCode = language === "es" ? "EN" : "ES";
+
   return (
     <div className={`preferences${compact ? " preferences-compact" : ""}`}>
       <button
         type="button"
         className="icon-button language-button"
         onClick={() => onChangeLanguage(language === "es" ? "en" : "es")}
-        aria-label={t("languageLabel")}
+        aria-label={`${t("languageLabel")}: ${nextLanguageCode}`}
         title={t("languageLabel")}
       >
         <Icon name="globe" size={17} />
-        <span>{language === "es" ? "EN" : "ES"}</span>
+        <span>{nextLanguageCode}</span>
       </button>
       <button
         type="button"

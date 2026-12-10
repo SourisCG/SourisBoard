@@ -1,0 +1,359 @@
+.workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-app) 86%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.topbarIcon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: var(--radius-lg);
+  background: var(--action-soft);
+  color: var(--action-text);
+}
+
+.topbarIcon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.topbarHeading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.topbarHeading h1 {
+  font-size: var(--text-lg);
+}
+
+.topbarHeading p {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.topbarActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.spinning {
+  animation: spin 900ms linear infinite;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.searchBox {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+
+.searchIcon {
+  position: absolute;
+  left: var(--space-2);
+  width: 14px;
+  height: 14px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-8) 0 var(--space-7);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+}
+
+.searchInput::placeholder {
+  color: var(--text-tertiary);
+}
+
+.searchInput:hover {
+  border-color: var(--border-strong);
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--action);
+  box-shadow: 0 0 0 3px var(--action-soft);
+}
+
+.searchInput::-webkit-search-cancel-button {
+  display: none;
+}
+
+.clearButton {
+  position: absolute;
+  right: var(--space-1);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+}
+
+.clearButton:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.clearButton svg {
+  width: 13px;
+  height: 13px;
+}
+
+.count {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.zoomControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  margin-left: auto;
+}
+
+.body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  background-color: var(--bg-app);
+  background-image: radial-gradient(
+    circle,
+    var(--border-subtle) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+}
+
+.panSurface {
+  fill: transparent;
+  cursor: grab;
+}
+
+.dragging .panSurface {
+  cursor: grabbing;
+}
+
+.edge {
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
+  opacity: 0.65;
+  transition:
+    stroke var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out);
+}
+
+.edgeActive {
+  stroke: var(--action);
+  stroke-width: 2.4;
+  opacity: 1;
+}
+
+.edgeDimmed {
+  opacity: 0.16;
+}
+
+.node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+.nodeCircle {
+  fill: var(--bg-surface);
+  stroke: var(--action-text);
+  stroke-width: 2;
+  transition:
+    fill var(--motion-fast) var(--ease-out),
+    stroke var(--motion-fast) var(--ease-out);
+}
+
+.nodeLabel {
+  fill: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--bg-app);
+  stroke-width: 3px;
+}
+
+.node:hover .nodeCircle,
+.nodeHovered .nodeCircle {
+  fill: var(--action-soft);
+  stroke: var(--action);
+}
+
+.nodeNeighbor .nodeCircle {
+  stroke: var(--accent-secondary);
+}
+
+.nodeDimmed {
+  opacity: 0.3;
+}
+
+.node:focus-visible .nodeCircle {
+  stroke: var(--focus-ring);
+  stroke-width: 3;
+}
+
+.state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-8);
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.state strong {
+  font-size: var(--text-lg);
+  color: var(--text-primary);
+}
+
+.state span {
+  max-width: 460px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.state > svg {
+  width: 24px;
+  height: 24px;
+  color: var(--action-text);
+}
+
+.stateIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius-xl);
+  background: var(--action-soft);
+  color: var(--action-text);
+}
+
+.stateIcon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.error {
+  color: var(--danger);
+}
+
+.error > svg {
+  color: var(--danger);
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  color: var(--action-text);
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .topbarHeading p {
+    display: none;
+  }
+
+  .toolbar {
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .searchBox {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .count {
+    flex: 1 1 auto;
+  }
+
+  .zoomControls {
+    flex: none;
+  }
+
+  .state {
+    padding: var(--space-6) var(--space-3);
+  }
+}

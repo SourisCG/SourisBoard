@@ -27,6 +27,6 @@
     },
     "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src", "vite.config.ts", "scripts"],
+  "include": ["src", "tests", "playwright.config.ts", "vite.config.ts", "scripts"],
   "exclude": ["node_modules", "dist", "src-tauri"]
 }

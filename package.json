@@ -16,6 +16,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test --project=chromium --grep-invert @a11y",
+    "test:a11y": "playwright test --project=chromium --grep @a11y",
+    "test:visual": "playwright test --project=visual",
+    "test:visual:update": "playwright test --project=visual --update-snapshots",
     "fmt": "prettier --write .",
     "fmt:check": "prettier --check .",
     "i18n:check": "node scripts/check-i18n.mjs",
@@ -47,6 +51,8 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@axe-core/playwright": "~4.13.0",
+    "@playwright/test": "^1.65.2",
     "@tauri-apps/cli": "^2.2.5",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",

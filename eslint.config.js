@@ -17,7 +17,13 @@ export default tseslint.config(
     ],
   },
   {
-    files: ["src/**/*.{ts,tsx}", "share/**/*.{ts,tsx}", "scripts/**/*.mjs"],
+    files: [
+      "src/**/*.{ts,tsx}",
+      "share/**/*.{ts,tsx}",
+      "tests/**/*.{ts,tsx}",
+      "playwright.config.ts",
+      "scripts/**/*.mjs",
+    ],
     extends: [...tseslint.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
@@ -32,10 +38,7 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      "react-refresh/only-export-components": [
-        "warn",
-        { allowConstantExport: true },
-      ],
+      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/consistent-type-imports": "error",
       "no-console": ["warn", { allow: ["warn", "error"] }],

@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 import { readFileSync } from "node:fs";
@@ -59,6 +59,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     css: true,
+    // Playwright owns tests/e2e and tests/visual. Vitest's default glob would
+    // otherwise collect the Playwright specs and fail on their test API.
+    exclude: [...configDefaults.exclude, "tests/e2e/**", "tests/visual/**"],
     // Prevent memory spikes on developer machines and CI: two workers are
     // enough for this suite and avoid freezing low-memory systems.
     maxWorkers: 2,

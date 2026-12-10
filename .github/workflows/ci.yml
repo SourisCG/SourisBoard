@@ -57,6 +57,129 @@ jobs:
       - name: Build
         run: pnpm build
 
+  e2e:
+    name: E2E (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Smoke tests only. Accessibility runs in its own blocking job below.
+      - name: Run E2E smoke tests
+        run: pnpm test:e2e
+
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  a11y:
+    name: Accessibility (axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The axe tests fail the job on serious/critical violations.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run accessibility tests
+        run: pnpm test:a11y
+
+      - name: Upload accessibility artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-a11y
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  visual:
+    name: Visual regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Baselines are rendered by Chromium on Linux and may be sensitive to
+    # font/GPU differences between environments. Keep this non-blocking; use
+    # pnpm test:visual:update locally to accept intentional UI changes.
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run visual regression tests
+        run: pnpm test:visual
+
+      - name: Upload visual diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-visual
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The root install resolves every pnpm workspace project (packages/*, share,
   # infra/cloudflare). Workspace-specific typecheck/test/build runs live in the
   # dedicated jobs below to avoid duplicating work across the web matrix.
@@ -206,10 +329,80 @@ jobs:
           arguments: --all-features --locked
           log-level: warn
 
-      # Gitleaks is intentionally omitted: gitleaks/gitleaks-action@v2 requires
-      # a GITLEAKS_LICENSE secret for organization-owned repositories. Enable it
-      # only after the repository owner confirms a personal account or supplies
-      # that secret.
+  # gitleaks runs from a checksum-pinned release binary instead of
+  # gitleaks/gitleaks-action so no GITLEAKS_LICENSE secret is required.
+  secrets:
+    name: Secret history scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          # gitleaks must see every commit to catch secrets removed later.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          # SHA-256 of gitleaks_8.30.1_linux_x64.tar.gz from the release
+          # checksums file. Update both values together when bumping.
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --proto '=https' --tlsv1.2 -sSfL \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" \
+            -o "${tmp}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${tmp}/${archive}" | sha256sum --check --strict -
+          tar -xzf "${tmp}/${archive}" -C "$tmp" gitleaks
+          install -m 0755 "${tmp}/gitleaks" /usr/local/bin/gitleaks
+
+      - name: Scan repository history
+        run: >-
+          gitleaks git . --log-opts="--all" --redact --exit-code 1
+          --no-banner --verbose
+
+  osv:
+    name: OSV dependency scan
+    runs-on: ubuntu-latest
+    # Advisory until the current Cargo.lock stops resolving RustSec
+    # "unmaintained" advisories (chrono, unsafe-libyaml, zbus_names, zvariant,
+    # zvariant_derive) that have no fixed releases yet. cargo-deny is still
+    # blocking for actual RustSec vulnerability advisories. Remove
+    # continue-on-error after those transitive dependencies are replaced.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install OSV-Scanner
+        env:
+          OSV_SCANNER_VERSION: "2.7.1"
+          # SHA-256 of osv-scanner_linux_amd64 from the release
+          # osv-scanner_SHA256SUMS. Update both values together when bumping.
+          OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --proto '=https' --tlsv1.2 -sSfL \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64" \
+            -o "${tmp}/osv-scanner"
+          echo "${OSV_SCANNER_SHA256}  ${tmp}/osv-scanner" | sha256sum --check --strict -
+          install -m 0755 "${tmp}/osv-scanner" /usr/local/bin/osv-scanner
+          osv-scanner --version
+
+      - name: Scan pnpm and Cargo lockfiles
+        run: osv-scanner scan source -L pnpm-lock.yaml -L Cargo.lock
 
   # Desktop packaging is configured in src-tauri/tauri.conf.json
   # (bundle.active=true, targets appimage/deb/nsis) and lives in the separate

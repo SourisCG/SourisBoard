@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   LogOut,
   MoveRight,
+  Network,
   NotebookPen,
   PenTool,
   Plus,
@@ -29,7 +30,7 @@ import { cx } from "@/lib/cx";
 import styles from "./Sidebar.module.css";
 
 export type SidebarSection =
-  "notes" | "drawings" | "canvases" | "drive" | "favorites" | "tags";
+  "notes" | "drawings" | "canvases" | "drive" | "graph" | "favorites" | "tags";
 
 export interface SidebarProps {
   vault: VaultSummary;
@@ -105,6 +106,7 @@ export function Sidebar({
     { key: "drawings", label: t("sidebar.drawings"), icon: <PenTool /> },
     { key: "canvases", label: t("sidebar.canvases"), icon: <LayoutDashboard /> },
     { key: "drive", label: t("sidebar.drive"), icon: <Cloud /> },
+    { key: "graph", label: t("sidebar.graph"), icon: <Network /> },
     { key: "favorites", label: t("sidebar.favorites"), icon: <Star /> },
     { key: "tags", label: t("sidebar.tags"), icon: <Tag /> },
   ];

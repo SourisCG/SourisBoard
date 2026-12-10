@@ -18,6 +18,7 @@
     "drawings": "Drawings",
     "canvases": "Canvases",
     "drive": "Drive",
+    "graph": "Graph",
     "favorites": "Favorites",
     "tags": "Tags",
     "recent": "Recent",
@@ -142,7 +143,21 @@
     "tagCount_one": "{{count}} note uses this tag",
     "tagCount_other": "{{count}} notes use this tag",
     "tagCountLabel_one": "{{tag}}, {{count}} note",
-    "tagCountLabel_other": "{{tag}}, {{count}} notes"
+    "tagCountLabel_other": "{{tag}}, {{count}} notes",
+    "insertDrawing": "Insert drawing",
+    "drawingsInNote": "Drawings in this note",
+    "drawingsInNoteHint": "Excalidraw drawings referenced from this note.",
+    "editDrawing": "Edit drawing",
+    "editDrawingNamed": "Edit drawing “{{title}}”",
+    "missingDrawing": "Missing drawing",
+    "missingDrawingHint": "The referenced drawing file was moved or deleted.",
+    "drawingPickerTitle": "Insert drawing",
+    "drawingPickerDescription": "Choose an existing drawing or create a new one.",
+    "drawingPickerLoading": "Loading drawings…",
+    "drawingPickerEmpty": "No drawings yet. Create one to get started.",
+    "drawingPickerCreate": "Create new drawing",
+    "drawingPickerCreateTitle": "New drawing",
+    "drawingEditorDescription": "Edit the drawing without changing the note."
   },
   "documents": {
     "untitled": "Untitled",
@@ -233,6 +248,27 @@
     "createAction": "Create canvas",
     "deleteTitle": "Delete canvas?",
     "deleteConfirm": "Delete canvas"
+  },
+  "graph": {
+    "title": "Graph",
+    "subtitle": "Explore how the notes in this vault connect.",
+    "refresh": "Refresh graph",
+    "loading": "Building the graph…",
+    "errorTitle": "Could not load the graph",
+    "emptyTitle": "No notes to map yet",
+    "emptyBody": "Create a note with links to see its connections here.",
+    "noMatchesTitle": "No matching notes",
+    "noMatchesBody": "No note titles or paths match “{{query}}”.",
+    "searchLabel": "Filter notes",
+    "searchPlaceholder": "Filter by title or path…",
+    "clearSearch": "Clear filter",
+    "stats": "{{nodes}} notes · {{edges}} links",
+    "canvasLabel": "Notes link graph",
+    "openNoteNamed": "Open note “{{title}}”",
+    "zoomControls": "Graph zoom controls",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fitView": "Fit graph to view"
   },
   "drive": {
     "title": "Google Drive",
@@ -406,7 +442,9 @@
     "syncIncomplete": "Sync aborted to avoid data loss because the local vault scan was incomplete. Check folder permissions and unreadable files, then retry.",
     "massDeletionBlocked": "Sync aborted to avoid data loss because it would delete many Drive files at once. Check your folder selection and that the vault is fully available, then retry.",
     "downloadTooLarge": "Sync aborted to avoid data loss because a Drive file exceeds the 64 MiB limit. Reduce or exclude the file, then retry.",
-    "contentTooLarge": "The operation stopped to avoid data loss because a file exceeds the 64 MiB limit. Reduce or exclude the file, then retry."
+    "contentTooLarge": "The operation stopped to avoid data loss because a file exceeds the 64 MiB limit. Reduce or exclude the file, then retry.",
+    "databaseError": "The note index could not be read.",
+    "unsupportedSchema": "The note index uses a newer format. Update SourisBoard and try again."
   },
   "uiLab": {
     "title": "UI Lab",

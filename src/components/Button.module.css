@@ -62,7 +62,7 @@
 }
 
 .danger {
-  background: var(--danger);
+  background: var(--danger-solid, var(--danger));
   color: #fff;
 }
 
