@@ -1,6 +1,12 @@
-name = "sourisboard-signal"
+name = "sourisboard-share"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
+
+[assets]
+directory = "../../share/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/signal/*", "/healthz"]
 
 [[durable_objects.bindings]]
 name = "SIGNAL_ROOMS"
@@ -19,9 +25,5 @@ tag = "v2"
 new_sqlite_classes = ["SignalRegistry"]
 
 [[routes]]
-pattern = "sourisboard.souriscg.dev/signal/*"
-zone_name = "souriscg.dev"
-
-[[routes]]
-pattern = "sourisboard.souriscg.dev/healthz"
-zone_name = "souriscg.dev"
+pattern = "sourisboard.souriscg.dev"
+custom_domain = true

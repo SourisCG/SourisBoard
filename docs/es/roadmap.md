@@ -87,7 +87,7 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 ## En verificación
 
 - Google Drive con una cuenta real: consentimiento, refresco de tokens, sincronización selectiva, cada caso de conflicto, propagación de borrados y comportamiento del llavero en Windows y Linux.
-- Cloudflare Pages, Worker, Durable Object, dominio propio y señalización `wss://` del mismo origen en un despliegue real.
+- Cloudflare Worker, Durable Object, dominio propio y señalización `wss://` del mismo origen en un despliegue real.
 - Comportamiento de TURN en redes restrictivas. La API acepta servidores ICE, pero la interfaz de escritorio no tiene ajustes de TURN.
 - Pruebas manuales de escritorio en Windows y Linux.
 - El flujo de publicación manual en runners Linux y Windows alojados en GitHub y los artefactos sin firmar resultantes.

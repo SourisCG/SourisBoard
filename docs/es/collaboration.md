@@ -16,7 +16,7 @@ Página share ──────┘          │
                                    Cloudflare Worker + Durable Object
 ```
 
-- La clave de sala se usa como contraseña de la sala `y-webrtc`. Viaja en el fragmento de la URL (`#...`), así que los navegadores no la envían a Cloudflare Pages ni al Worker.
+- La clave de sala se usa como contraseña de la sala `y-webrtc`. Viaja en el fragmento de la URL (`#...`), así que los navegadores no la envían a Cloudflare Workers ni al Worker.
 - El Worker ve el ID de sala y cargas cifradas de señalización. No necesita la clave de sala.
 - Los elementos y archivos incrustados del dibujo viajan directamente entre pares por WebRTC, no a través del Worker.
 - La configuración ICE predeterminada usa `stun:stun.cloudflare.com:3478`.
@@ -82,40 +82,36 @@ http://localhost:5173/r/0123456789abcdef0123#local-test-key
 
 Usa el enlace exacto que genera la app en lugar de copiar este ejemplo. El ID de sala debe tener entre 16 y 128 caracteres URL-safe.
 
-## Desplegar el Worker de señalización
+## Desplegar el Worker y la página para compartir
 
-1. Autentica Wrangler:
+SourisBoard usa un único Cloudflare Worker con assets estáticos:
+
+- Workers Assets sirve `share/dist` para `/` y `/r/*` (fallback SPA).
+- `/signal/*` implementa la señalización y-webrtc.
+- `/healthz` devuelve un chequeo de salud JSON.
+
+1. Compila la página para compartir:
+
+   ```bash
+   pnpm --dir share build
+   ```
+
+2. Autentica Wrangler:
 
    ```bash
    pnpm --dir infra/cloudflare exec wrangler login
    ```
 
-2. Revisa `infra/cloudflare/wrangler.toml`. Define el enlace `SIGNAL_ROOMS` y la clase `SignalRoom` respaldada por SQLite con la etiqueta de migración `v1`.
-
-3. Añade rutas para el hostname de producción. Las rutas están comentadas en el archivo:
-
-   ```toml
-   [[routes]]
-   pattern = "board.example.com/signal/*"
-   zone_name = "example.com"
-
-   [[routes]]
-   pattern = "board.example.com/healthz"
-   zone_name = "example.com"
-   ```
-
-   Sustituye `board.example.com` y `example.com` por valores reales. `/signal/*` es obligatorio. `/healthz` es opcional pero útil.
-
-4. Despliega:
+3. Despliega:
 
    ```bash
-   pnpm --dir infra/cloudflare deploy
+   pnpm --dir infra/cloudflare exec wrangler deploy
    ```
 
-5. Comprueba el endpoint de salud:
+4. Comprueba el endpoint de salud:
 
    ```bash
-   curl https://board.example.com/healthz
+   curl https://sourisboard.souriscg.dev/healthz
    ```
 
    Resultado esperado:
@@ -124,37 +120,24 @@ Usa el enlace exacto que genera la app en lugar de copiar este ejemplo. El ID de
    { "ok": true, "service": "sourisboard-signal" }
    ```
 
-El Worker hashea el ID de sala con SHA-256 y usa el digest con `idFromName`, así que cada sala se asigna a un Durable Object. Las peticiones no WebSocket a `/signal/<roomId>` devuelven `426`; otras rutas devuelven `404`.
+El dominio propio `sourisboard.souriscg.dev` está configurado en
+`infra/cloudflare/wrangler.toml`. No hace falta un proyecto de Pages separado ni
+una subida directa a Pages. `not_found_handling = "single-page-application"`
+sirve la página para `/r/<roomId>`, y `share/public/_headers` aplica la CSP y las
+cabeceras de seguridad a las respuestas estáticas.
 
-No cambies la etiqueta de migración después del primer despliegue. Añade una migración nueva para futuros cambios de esquema o de clase.
-
-## Desplegar la página para compartir
-
-1. Crea un proyecto de Cloudflare Pages desde el repositorio.
-2. Usa la raíz del repositorio como raíz del proyecto, `pnpm install && pnpm --dir share build` como comando de compilación y `share/dist` como directorio de salida.
-3. Añade el dominio propio, por ejemplo `board.example.com`.
-4. Mantén el Worker y las rutas de Pages en el mismo hostname. Pages sirve `/r/*`; el Worker atiende `/signal/*`.
-
-La subida directa también funciona:
-
-```bash
-pnpm --dir share build
-npx wrangler pages deploy share/dist --project-name sourisboard-share
-```
-
-La página para compartir deriva su URL base de señalización de `window.location.origin`. Un hostname separado `*.workers.dev` no es del mismo origen y no funcionará sin cambiar el código del cliente.
-
-`share/public/_headers` establece una política de seguridad de contenido estricta, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` y permisos restrictivos. `_redirects` reescribe `/r/*` a `index.html` para la ruta de la aplicación de una sola página.
+No cambies una etiqueta de migración de Durable Object después del primer
+despliegue. Añade una migración nueva para futuros cambios de esquema o clase.
 
 ## Configurar la app de escritorio
 
 1. Despliega primero el Worker y la página para compartir.
 2. Abre **Ajustes** en SourisBoard.
-3. Configura **Servidor de colaboración** con el origen HTTPS, por ejemplo `https://board.example.com`.
+3. Configura **Servidor de colaboración** con el origen HTTPS, por ejemplo `https://sourisboard.souriscg.dev`.
 4. Selecciona **Guardar servidor**.
 5. Abre un dibujo y selecciona el botón de colaboración.
 
-Los enlaces de sala se construyen a partir del origen guardado y la señalización pasa a `wss://board.example.com/signal/<roomId>`.
+Los enlaces de sala se construyen a partir del origen guardado y la señalización pasa a `wss://sourisboard.souriscg.dev/signal/<roomId>`.
 
 Una compilación puede proporcionar un origen predeterminado con `VITE_COLLAB_BASE_URL`. El valor guardado en Ajustes tiene prioridad. Borrar el valor guardado vuelve al valor predeterminado de la compilación.
 

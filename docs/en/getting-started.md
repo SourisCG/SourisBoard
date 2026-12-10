@@ -104,7 +104,7 @@ Canvas changes save automatically. Switching sections flushes unsaved note, draw
 
 ## Optional features
 
-- [Live collaboration](collaboration.md): configure a domain, Cloudflare Pages, and the signaling Worker.
+- [Live collaboration](collaboration.md): configure a domain, Cloudflare Workers, and the signaling Worker.
 - [Google Drive](google-drive.md): create a Google Cloud OAuth desktop client and connect a Drive account.
 
 Both features are implemented, but they are not validated against live production accounts or deployments in CI. Test with non-critical data first.

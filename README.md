@@ -56,7 +56,7 @@ Expected: Vite starts on `http://localhost:1420/` and a SourisBoard desktop wind
 
 Two optional features require accounts and configuration outside the repository:
 
-- [Live collaboration](docs/en/collaboration.md): Cloudflare Pages, a Worker with a Durable Object, a custom domain, and optional TURN.
+- [Live collaboration](docs/en/collaboration.md): a Cloudflare Worker with static assets and a Durable Object, a custom domain, and optional TURN.
 - [Google Drive](docs/en/google-drive.md): a Google Cloud project, the Drive API, an OAuth consent screen, and a Desktop app OAuth client.
 
 No production domain, client ID, TURN credential, or signing key belongs in the repository.

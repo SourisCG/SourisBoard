@@ -173,7 +173,7 @@ The fallback language is Spanish. If a key is missing, fix the locale files rath
 The following configuration is intentional user setup and must not be invented in code or docs:
 
 - Production domain for room links and the static share page.
-- Cloudflare Pages, Worker, Durable Object, and secrets.
+- Cloudflare Worker, Durable Object, and secrets.
 - Google Cloud OAuth project, consent screen, and desktop client.
 - Optional TURN service and credentials.
 - Windows/Linux code-signing certificates, updater signing keys, and release keys.

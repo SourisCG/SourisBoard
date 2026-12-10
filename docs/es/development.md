@@ -173,7 +173,7 @@ El idioma de respaldo es español. Si falta una clave, corrige los archivos de i
 La siguiente configuración es instalación intencionada del usuario y no debe inventarse en código ni en documentación:
 
 - Dominio de producción para enlaces de sala y la página estática.
-- Cloudflare Pages, Worker, Durable Object y secretos.
+- Cloudflare Worker, Durable Object y secretos.
 - Proyecto OAuth de Google Cloud, pantalla de consentimiento y cliente de escritorio.
 - Servicio TURN opcional y credenciales.
 - Certificados de firma de código para Windows/Linux, claves de firma del actualizador y claves de publicación.

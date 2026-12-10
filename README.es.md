@@ -56,7 +56,7 @@ Resultado esperado: Vite arranca en `http://localhost:1420/` y se abre una venta
 
 Dos funciones opcionales requieren cuentas y configuración fuera del repositorio:
 
-- [Colaboración en vivo](docs/es/collaboration.md): Cloudflare Pages, un Worker con un Durable Object, un dominio propio y TURN opcional.
+- [Colaboración en vivo](docs/es/collaboration.md): un Cloudflare Worker con assets estáticos y un Durable Object, un dominio propio y TURN opcional.
 - [Google Drive](docs/es/google-drive.md): un proyecto de Google Cloud, la API de Drive, una pantalla de consentimiento OAuth y un cliente OAuth de tipo aplicación de escritorio.
 
 Ningún dominio de producción, ID de cliente, credencial de TURN ni clave de firma debe estar en el repositorio.

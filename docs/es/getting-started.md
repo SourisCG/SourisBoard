@@ -104,7 +104,7 @@ Los cambios del lienzo se guardan automáticamente. Al cambiar de sección se gu
 
 ## Funciones opcionales
 
-- [Colaboración en vivo](collaboration.md): configura un dominio, Cloudflare Pages y el Worker de señalización.
+- [Colaboración en vivo](collaboration.md): configura un dominio, Cloudflare Workers y el Worker de señalización.
 - [Google Drive](google-drive.md): crea un cliente OAuth de escritorio en Google Cloud y conecta una cuenta de Drive.
 
 Ambas funciones existen, pero la CI no las valida contra cuentas ni despliegues de producción reales. Prueba primero con datos no críticos.

@@ -87,7 +87,7 @@ This roadmap describes the current state and intended next work. It is not a rel
 ## In verification
 
 - Google Drive against a real account: consent, token refresh, selective sync, every conflict case, deletion propagation, and keychain behavior on Windows and Linux.
-- Cloudflare Pages, Worker, Durable Object, custom domain, and same-origin `wss://` signaling in a real deployment.
+- Cloudflare Worker, Durable Object, custom domain, and same-origin `wss://` signaling in a real deployment.
 - TURN behavior on restrictive networks. The API accepts ICE servers, but the desktop UI has no TURN settings.
 - Manual desktop testing on Windows and Linux.
 - The manual release workflow on GitHub-hosted Linux and Windows runners and the resulting unsigned artifacts.

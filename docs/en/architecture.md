@@ -100,7 +100,7 @@ The Cargo workspace contains `crates/souris-core`, `crates/souris-drive`, and `s
 ### Collaboration package, share page, and infrastructure
 
 - `packages/collab/` is the `@souris/collab` TypeScript package. It creates room IDs and keys, builds and parses room URLs, creates Yjs documents, starts `y-webrtc` sessions, and binds Excalidraw elements, files, presence, pointers, and follow mode.
-- `share/` is a static React/Vite page deployed to Cloudflare Pages. It validates `/r/<roomId>#<roomKey>`, asks for a display name, and joins the same Yjs room without installing the desktop app.
+- `share/` is a static React/Vite page deployed to Cloudflare Workers. It validates `/r/<roomId>#<roomKey>`, asks for a display name, and joins the same Yjs room without installing the desktop app.
 - `infra/cloudflare/` is a Worker plus the `SignalRoom` Durable Object. It implements the `y-webrtc` WebSocket signaling protocol, hashes room IDs with SHA-256 for `idFromName`, enforces room and rate limits, and clears idle room storage with alarms.
 - Room links have the form `https://<domain>/r/<roomId>#<roomKey>`. The Worker handles `wss://<domain>/signal/<roomId>` on the same hostname. The key stays in the URL fragment and is never sent to Pages or the Worker.
 - The default ICE configuration uses `stun:stun.cloudflare.com:3478`. The session API accepts additional ICE servers for TURN, but the desktop UI does not expose TURN settings yet.

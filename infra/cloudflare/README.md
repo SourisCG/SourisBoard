@@ -4,32 +4,26 @@ Cloudflare Worker and Durable Object signaling service for SourisBoard rooms. It
 implements the `y-webrtc` signaling protocol over WebSockets and is designed to
 run on Cloudflare's free plan with SQLite-backed Durable Objects.
 
-The static share page lives in `share/` and is served by Cloudflare Pages. In
-production both must share a hostname, for example:
+The static share page lives in `share/` and is served by this Worker through
+Workers Assets. In production everything shares one hostname:
 
-- `https://sourisboard.souriscg.dev/r/<roomId>#<roomKey>`: Cloudflare Pages
-- `wss://sourisboard.souriscg.dev/signal/<roomId>`: this Worker
+- `https://sourisboard.souriscg.dev/r/<roomId>#<roomKey>`: Workers Assets (SPA)
+- `wss://sourisboard.souriscg.dev/signal/<roomId>`: signaling Worker
 
 ## Files
 
-| Path                    | Purpose                                                         |
-| ----------------------- | --------------------------------------------------------------- |
-| `src/index.ts`          | Worker routes, room hashing, room and registry Durable Objects  |
-| `src/protocol.ts`       | Pure protocol parsing, topic validation, fan-out, rate limits   |
-| `test/protocol.test.ts` | Unit tests that do not need Miniflare                           |
-| `wrangler.toml`         | Worker, Durable Object binding, SQLite migration, route example |
+| Path                    | Purpose                                                          |
+| ----------------------- | ---------------------------------------------------------------- |
+| `src/index.ts`          | Worker routes, room hashing, room and registry Durable Objects   |
+| `src/protocol.ts`       | Pure protocol parsing, topic validation, fan-out, rate limits    |
+| `test/protocol.test.ts` | Unit tests that do not need Miniflare                            |
+| `wrangler.toml`         | Worker, Assets binding, Durable Object migrations, custom domain |
 
 ## Install
 
-This directory is intentionally not part of the root pnpm workspace. Install its
-dev dependencies separately, ignoring the root workspace:
-
-```bash
-pnpm --dir infra/cloudflare install --ignore-workspace
-```
-
-The repository root also needs its normal workspace install before the share page
-can be built. If you prefer npm, run `npm install` from `infra/cloudflare`.
+The worker is part of the root pnpm workspace. Install dependencies from the
+repository root with `pnpm install`; build the share page before deploying the
+Worker.
 
 ## Local development
 
@@ -58,51 +52,24 @@ Durable Object.
 
 ## Deploy
 
-```bash
-pnpm --dir infra/cloudflare deploy
-```
-
-Before the first deploy, authenticate with Cloudflare:
+Build the share page first, then deploy the Worker:
 
 ```bash
-npx wrangler login
+pnpm --dir share build
+pnpm --dir infra/cloudflare exec wrangler login
+pnpm --dir infra/cloudflare exec wrangler deploy
 ```
 
-The `wrangler.toml` file creates the `SIGNAL_ROOMS` Durable Object binding and a
-`SignalRoom` SQLite-backed class with migration tag `v1`. It also creates the
-`SIGNAL_REGISTRY` binding and `SignalRegistry` class with migration tag `v2`; the
-registry enforces the global room cap. Do not change an existing migration tag
-after deployment; add a new migration for future changes.
+The Worker config uploads `share/dist` as Workers Assets and declares the custom
+domain `sourisboard.souriscg.dev` in `wrangler.toml`:
 
-### Custom domain and Pages routing
+- `/` and `/r/*`: Workers Assets with `not_found_handling = "single-page-application"`.
+- `/signal/*`: y-webrtc signaling.
+- `/healthz`: health check.
 
-1. Deploy the share page to Cloudflare Pages (see `share/README.md`).
-2. Add `sourisboard.souriscg.dev` as a custom domain on the Pages project.
-3. Create Worker routes for the same hostname:
-
-   ```toml
-   [[routes]]
-   pattern = "sourisboard.souriscg.dev/signal/*"
-   zone_name = "souriscg.dev"
-
-   [[routes]]
-   pattern = "sourisboard.souriscg.dev/healthz"
-   zone_name = "souriscg.dev"
-   ```
-
-   The routes are commented out in `wrangler.toml`; uncomment them and replace
-   the example domain and zone before deploying. `/signal/*` is required for the
-   share page. `/healthz` is optional but makes the same-domain health check work;
-   otherwise use the Worker's `*.workers.dev/healthz` URL during rollout.
-
-4. Confirm the page's signaling request reaches the Worker. Cloudflare Workers
-   routes take precedence over Pages for the matching `/signal/*` path, while
-   `/r/*` continues to be served by Pages.
-
-If you use a different domain, use the same hostname for both the Pages custom
-domain and the Worker route. The share page derives its signaling base URL from
-`window.location.origin`; a separate `*.workers.dev` hostname is not same-origin
-and will not work without changing client code.
+No separate Pages project is needed. `share/public/_headers` supplies the CSP and
+security headers. Do not change an existing migration tag after deployment; add a
+new migration for future changes.
 
 ### Health check
 

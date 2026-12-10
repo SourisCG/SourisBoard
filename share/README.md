@@ -67,36 +67,41 @@ pnpm --dir share build
 The static output is written to `share/dist`. The build runs TypeScript first
 and then Vite.
 
-The Cloudflare Pages files are copied from `share/public` into the build:
+The Workers static asset files are copied from `share/public` into the build:
 
 - `_headers` sets the strict CSP, `Referrer-Policy: no-referrer`, and
   `Cache-Control: no-store` for `/r/*` and the app entry point.
-- `_redirects` rewrites `/r/*` to `/index.html` for the SPA route.
 
-## Deploy to Cloudflare Pages
+## Deploy with the signaling Worker
 
-1. Deploy the Worker and its Durable Object first, following
-   [`infra/cloudflare/README.md`](../infra/cloudflare/README.md).
-2. Create a Pages project from this repository. Use the repository root as the
-   project root, `pnpm install && pnpm --dir share build` as the build command,
-   and `share/dist` as the output directory.
-3. Add the production custom domain, for example `sourisboard.souriscg.dev`, to the
-   Pages project.
-4. Configure the Worker route `sourisboard.souriscg.dev/signal/*` as described in the
-   Worker README. Pages serves `/r/*`; the Worker handles `/signal/*` on the same
-   hostname so the page can use same-origin `wss://` signaling.
-5. No environment variables or secrets are required by the share page.
+The share page is served by the same Cloudflare Worker as signaling. No separate
+Pages project is required.
 
-Direct upload also works:
+1. Build the share output:
 
-```bash
-pnpm --dir share build
-npx wrangler pages deploy share/dist --project-name sourisboard-share
-```
+   ```bash
+   pnpm --dir share build
+   ```
 
-A custom domain is required in production. The share page derives the signaling
-base URL from `window.location.origin`, so a separate `*.workers.dev` hostname
-would not be same-origin and is not supported without changing the client code.
+2. Authenticate Wrangler:
+
+   ```bash
+   pnpm --dir infra/cloudflare exec wrangler login
+   ```
+
+3. Deploy from the Worker directory:
+
+   ```bash
+   pnpm --dir infra/cloudflare exec wrangler deploy
+   ```
+
+The Worker uploads `share/dist` as Workers Assets, serves `/r/*` with SPA
+fallback, handles `/signal/*` for y-webrtc, and exposes `/healthz`. The custom
+domain `sourisboard.souriscg.dev` is declared in `infra/cloudflare/wrangler.toml`.
+
+`share/public/_headers` is copied into the build and applies the CSP,
+`Referrer-Policy: no-referrer`, and cache headers. `_redirects` is not needed
+because Workers Assets uses `not_found_handling = "single-page-application"`.
 
 ## Security notes
 
