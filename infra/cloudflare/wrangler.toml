@@ -18,10 +18,10 @@ new_sqlite_classes = ["SignalRoom"]
 tag = "v2"
 new_sqlite_classes = ["SignalRegistry"]
 
-# [[routes]]
-# pattern = "board.example.com/signal/*"
-# zone_name = "example.com"
+[[routes]]
+pattern = "sourisboard.souriscg.dev/signal/*"
+zone_name = "souriscg.dev"
 
-# [[routes]]
-# pattern = "board.example.com/healthz"
-# zone_name = "example.com"
+[[routes]]
+pattern = "sourisboard.souriscg.dev/healthz"
+zone_name = "souriscg.dev"

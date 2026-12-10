@@ -7,8 +7,8 @@ run on Cloudflare's free plan with SQLite-backed Durable Objects.
 The static share page lives in `share/` and is served by Cloudflare Pages. In
 production both must share a hostname, for example:
 
-- `https://board.example.com/r/<roomId>#<roomKey>`: Cloudflare Pages
-- `wss://board.example.com/signal/<roomId>`: this Worker
+- `https://sourisboard.souriscg.dev/r/<roomId>#<roomKey>`: Cloudflare Pages
+- `wss://sourisboard.souriscg.dev/signal/<roomId>`: this Worker
 
 ## Files
 
@@ -77,17 +77,17 @@ after deployment; add a new migration for future changes.
 ### Custom domain and Pages routing
 
 1. Deploy the share page to Cloudflare Pages (see `share/README.md`).
-2. Add `board.example.com` as a custom domain on the Pages project.
+2. Add `sourisboard.souriscg.dev` as a custom domain on the Pages project.
 3. Create Worker routes for the same hostname:
 
    ```toml
    [[routes]]
-   pattern = "board.example.com/signal/*"
-   zone_name = "example.com"
+   pattern = "sourisboard.souriscg.dev/signal/*"
+   zone_name = "souriscg.dev"
 
    [[routes]]
-   pattern = "board.example.com/healthz"
-   zone_name = "example.com"
+   pattern = "sourisboard.souriscg.dev/healthz"
+   zone_name = "souriscg.dev"
    ```
 
    The routes are commented out in `wrangler.toml`; uncomment them and replace
@@ -107,7 +107,7 @@ and will not work without changing client code.
 ### Health check
 
 ```bash
-curl https://board.example.com/healthz
+curl https://sourisboard.souriscg.dev/healthz
 ```
 
 Expected response:

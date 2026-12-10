@@ -9,7 +9,7 @@ signaling Worker in `infra/cloudflare`.
 A room link looks like:
 
 ```text
-https://board.example.com/r/<roomId>#<roomKey>
+https://sourisboard.souriscg.dev/r/<roomId>#<roomKey>
 ```
 
 `roomId` is a URL-safe identifier (16-128 characters). `roomKey` lives only in
@@ -80,9 +80,9 @@ The Cloudflare Pages files are copied from `share/public` into the build:
 2. Create a Pages project from this repository. Use the repository root as the
    project root, `pnpm install && pnpm --dir share build` as the build command,
    and `share/dist` as the output directory.
-3. Add the production custom domain, for example `board.example.com`, to the
+3. Add the production custom domain, for example `sourisboard.souriscg.dev`, to the
    Pages project.
-4. Configure the Worker route `board.example.com/signal/*` as described in the
+4. Configure the Worker route `sourisboard.souriscg.dev/signal/*` as described in the
    Worker README. Pages serves `/r/*`; the Worker handles `/signal/*` on the same
    hostname so the page can use same-origin `wss://` signaling.
 5. No environment variables or secrets are required by the share page.
