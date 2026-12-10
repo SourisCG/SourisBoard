@@ -3,7 +3,6 @@ use souris_drive::{DriveError, OAuthError};
 pub(crate) const NOT_CONNECTED: &str = "not_connected";
 pub(crate) const MISSING_CLIENT_ID: &str = "missing_client_id";
 pub(crate) const OAUTH_CANCELLED: &str = "oauth_cancelled";
-pub(crate) const OAUTH_STATE_MISMATCH: &str = "oauth_state_mismatch";
 pub(crate) const TOKEN_EXPIRED: &str = "token_expired";
 pub(crate) const RATE_LIMITED: &str = "rate_limited";
 pub(crate) const FORBIDDEN: &str = "forbidden";
@@ -11,6 +10,9 @@ pub(crate) const DRIVE_ERROR: &str = "drive_error";
 pub(crate) const SYNC_IN_PROGRESS: &str = "sync_in_progress";
 pub(crate) const CONTENT_CONFLICT: &str = "content_conflict";
 pub(crate) const IO_ERROR: &str = "io_error";
+pub(crate) const SYNC_INCOMPLETE: &str = "sync_incomplete";
+pub(crate) const MASS_DELETION_BLOCKED: &str = "mass_deletion_blocked";
+pub(crate) const DOWNLOAD_TOO_LARGE: &str = "download_too_large";
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{code}: {message}")]
@@ -36,6 +38,7 @@ impl DriveFailure {
             DriveError::Unauthorized { .. } => TOKEN_EXPIRED,
             DriveError::Forbidden { .. } => FORBIDDEN,
             DriveError::RateLimited { .. } => RATE_LIMITED,
+            DriveError::ContentTooLarge { .. } => DOWNLOAD_TOO_LARGE,
             _ => DRIVE_ERROR,
         };
         Self::new(code, error.to_string())

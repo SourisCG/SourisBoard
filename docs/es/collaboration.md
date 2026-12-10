@@ -4,7 +4,7 @@
 
 La colaboración de SourisBoard sincroniza un dibujo de Excalidraw abierto entre ventanas de escritorio y la página estática para compartir. Usa un documento Yjs sobre WebRTC (`y-webrtc`) y un pequeño servicio de señalización en Cloudflare.
 
-Esta función está implementada y cubierta por pruebas de protocolo y de sesión. Un despliegue de producción completo, la validación en vivo de TURN y una revisión de seguridad independiente siguen pendientes. Prueba primero con dibujos no críticos.
+Esta función está implementada y cubierta por pruebas de protocolo y de sesión. El endurecimiento de seguridad para la validación de enlaces de sala y los límites de abuso del Worker está implementado. Un despliegue de producción completo, la validación en vivo de TURN y una revisión de seguridad independiente siguen pendientes. Prueba primero con dibujos no críticos.
 
 ## Cómo funciona
 
@@ -32,6 +32,8 @@ https://<domain>/r/<roomId>#<roomKey>
 - `roomKey` tiene de 1 a 1024 caracteres URL-safe. SourisBoard genera un valor de 43 caracteres a partir de 32 bytes aleatorios.
 - La app de escritorio también muestra un código `roomId:roomKey` y acepta entradas `sourisboard://room/...`.
 - La página para compartir solo acepta `/r/<roomId>` con un fragmento no vacío.
+- Los enlaces de sala deben usar HTTPS salvo en desarrollo en localhost. La clave debe permanecer en el fragmento después de `#`; por seguridad se rechazan los enlaces con `?key=`.
+- Se rechaza una invitación cuyo host difiera del servidor de colaboración configurado hasta que uses un enlace coincidente o actualices el servidor en Ajustes.
 - La clave nunca se escribe en el archivo `.excalidraw`.
 
 Trata la URL completa como una capacidad. Cualquiera con el enlace puede intentar unirse. No publiques enlaces de sala ni los reutilices para sesiones sensibles.
@@ -203,6 +205,7 @@ Si añades TURN, no incluyas credenciales en el código del cliente. Usa credenc
 ## Notas de seguridad
 
 - Mantén los enlaces de sala en privado. La clave de sala es la capacidad.
+- Los enlaces de sala se validan antes de usarse: se rechazan las URL inseguras fuera de localhost, las claves en la cadena de consulta y las invitaciones de otro host.
 - La clave permanece en el fragmento de la URL y no se envía en peticiones HTTP ni en la URL del WebSocket de señalización.
 - `y-webrtc` cifra las cargas de señalización con una clave derivada de la contraseña de sala.
 - Los canales de datos WebRTC usan DTLS.
@@ -213,17 +216,20 @@ Si añades TURN, no incluyas credenciales en el código del cliente. Usa credenc
 
 ## Resolución de problemas
 
-| Síntoma                                            | Causa probable                                                                           | Acción                                                                    |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Ajustes dice que falta el servidor de colaboración | No hay URL base guardada y la compilación no tiene valor predeterminado.                 | Guarda el origen HTTPS en **Ajustes**.                                    |
-| `No signal` o señalización desconectada            | La ruta del Worker, el dominio propio, el DNS o el proxy WebSocket no están disponibles. | Comprueba `/healthz` y confirma que `/signal/*` llega al Worker.          |
-| El WebSocket devuelve `404`                        | La ruta o el ID de sala es incorrecto.                                                   | Usa el hostname correcto y un ID de sala URL-safe de 16 a 128 caracteres. |
-| El WebSocket devuelve `503`                        | La sala tiene 32 conexiones.                                                             | Espera o usa otra sala.                                                   |
-| El WebSocket cierra con `1008`                     | Tema/mensaje inválido o tasa de publicación excedida.                                    | Vuelve a unirte con el enlace generado; no alteres el protocolo de sala.  |
-| La página dice que el enlace no es válido          | La ruta no es `/r/<roomId>` o falta la clave del fragmento.                              | Pide al propietario un enlace completo nuevo.                             |
-| La señalización conecta pero no aparecen pares     | WebRTC directo está bloqueado o nadie más se ha unido.                                   | Confirma que otro participante se unió; prueba en otra red o añade TURN.  |
-| Escritorio y página no conectan                    | Usan orígenes distintos o el Worker no es del mismo origen.                              | Usa el mismo dominio propio para Pages y la ruta del Worker.              |
-| Los cambios no persisten tras la sesión            | La colaboración es efímera; el dibujo local debe guardarse igualmente.                   | Guarda el dibujo y confirma el contenido del archivo `.excalidraw`.       |
+| Síntoma                                             | Causa probable                                                                           | Acción                                                                     |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Ajustes dice que falta el servidor de colaboración  | No hay URL base guardada y la compilación no tiene valor predeterminado.                 | Guarda el origen HTTPS en **Ajustes**.                                     |
+| `No signal` o señalización desconectada             | La ruta del Worker, el dominio propio, el DNS o el proxy WebSocket no están disponibles. | Comprueba `/healthz` y confirma que `/signal/*` llega al Worker.           |
+| El WebSocket devuelve `404`                         | La ruta o el ID de sala es incorrecto.                                                   | Usa el hostname correcto y un ID de sala URL-safe de 16 a 128 caracteres.  |
+| El WebSocket devuelve `503`                         | La sala tiene 32 conexiones.                                                             | Espera o usa otra sala.                                                    |
+| El WebSocket cierra con `1008`                      | Tema/mensaje inválido o tasa de publicación excedida.                                    | Vuelve a unirte con el enlace generado; no alteres el protocolo de sala.   |
+| La página dice que el enlace no es válido           | La ruta no es `/r/<roomId>` o falta la clave del fragmento.                              | Pide al propietario un enlace completo nuevo.                              |
+| La app dice que el enlace usa un protocolo inseguro | La URL es `http://` en un host que no es localhost.                                      | Usa un enlace `https://`; `http://` solo se acepta para localhost.         |
+| La app dice que la clave debe ir en el fragmento    | La invitación contiene `?key=` en la cadena de consulta.                                 | Usa el enlace completo con la clave después de `#`.                        |
+| La app dice que la invitación es de otro servidor   | El host de la invitación difiere del servidor de colaboración configurado.               | Usa un enlace del servidor configurado o actualiza el servidor en Ajustes. |
+| La señalización conecta pero no aparecen pares      | WebRTC directo está bloqueado o nadie más se ha unido.                                   | Confirma que otro participante se unió; prueba en otra red o añade TURN.   |
+| Escritorio y página no conectan                     | Usan orígenes distintos o el Worker no es del mismo origen.                              | Usa el mismo dominio propio para Pages y la ruta del Worker.               |
+| Los cambios no persisten tras la sesión             | La colaboración es efímera; el dibujo local debe guardarse igualmente.                   | Guarda el dibujo y confirma el contenido del archivo `.excalidraw`.        |
 
 Al pedir ayuda, incluye el comando que falla, la forma exacta de la URL sin la clave, el estado HTTP/WebSocket y la versión del navegador o de escritorio. Nunca pegues una clave de sala.
 

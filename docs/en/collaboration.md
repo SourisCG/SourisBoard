@@ -4,7 +4,7 @@
 
 SourisBoard collaboration synchronizes one open Excalidraw drawing between desktop windows and the static share page. It uses a Yjs document over WebRTC (`y-webrtc`) and a small Cloudflare signaling service.
 
-This feature is implemented and covered by protocol and session tests. A full production deployment, live TURN validation, and an independent security review are still pending. Test with non-critical drawings first.
+This feature is implemented and covered by protocol and session tests. Security hardening for room-link validation and Worker abuse limits is implemented. A full production deployment, live TURN validation, and an independent security review are still pending. Test with non-critical drawings first.
 
 ## How it works
 
@@ -32,6 +32,8 @@ https://<domain>/r/<roomId>#<roomKey>
 - `roomKey` is 1-1024 URL-safe characters. SourisBoard generates a 43-character value from 32 random bytes.
 - The desktop app also displays a `roomId:roomKey` code and accepts `sourisboard://room/...` input.
 - The share page accepts only `/r/<roomId>` with a non-empty fragment.
+- Room links must use HTTPS except for localhost development. The key must stay in the fragment after `#`; links with `?key=` are rejected for security reasons.
+- An invite whose host differs from the configured collaboration server is refused until you use a matching link or update the server in Settings.
 - The key is never written into the `.excalidraw` file.
 
 Treat the full URL as a capability. Anyone with the link can attempt to join. Do not post room links publicly or reuse them for sensitive sessions.
@@ -203,6 +205,7 @@ If you add TURN, do not bundle credentials in client source. Use short-lived cre
 ## Security notes
 
 - Keep room links private. The room key is the capability.
+- Room links are validated before use: insecure non-localhost URLs, keys in the query string, and invites for a different host are rejected.
 - The key stays in the URL fragment and is not sent in HTTP requests or the signaling WebSocket URL.
 - `y-webrtc` encrypts signaling payloads with a key derived from the room password.
 - WebRTC data channels use DTLS.
@@ -221,6 +224,9 @@ If you add TURN, do not bundle credentials in client source. Use short-lived cre
 | WebSocket returns `503`                           | The room has 32 connections.                                         | Wait or use another room.                                                |
 | WebSocket closes with `1008`                      | Invalid topic/message or publish rate exceeded.                      | Rejoin with the generated link; do not alter the room protocol.          |
 | Share page says the link is invalid               | The path is not `/r/<roomId>` or the fragment key is missing.        | Ask the room owner for a fresh complete link.                            |
+| App says the link uses an insecure protocol       | The URL is `http://` on a non-localhost host.                        | Use an `https://` link; `http://` is only accepted for localhost.        |
+| App says the key must stay in the fragment        | The invite contains `?key=` in the query string.                     | Use the complete link with the key after `#`.                            |
+| App says the invite belongs to another server     | The invite host differs from the configured collaboration server.    | Use a link for the configured server or update the server in Settings.   |
 | Signaling connects but no peers appear            | Direct WebRTC is blocked or nobody has joined.                       | Confirm another participant joined; test on another network or add TURN. |
 | Desktop and share page cannot connect             | They use different origins or the Worker is not same-origin.         | Use the same custom domain for Pages and the Worker route.               |
 | Changes do not persist after the session          | Collaboration is ephemeral; the local drawing must still be saved.   | Save the drawing and confirm the `.excalidraw` file content.             |

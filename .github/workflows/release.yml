@@ -1,0 +1,295 @@
+name: Release artifacts
+
+# Manual, read-only packaging workflow. It builds unsigned desktop artifacts for
+# Linux and Windows, writes SHA-256 checksums, and uploads the results as
+# workflow artifacts. It never creates a GitHub Release, pushes a tag, or
+# publishes to a package registry.
+#
+# Signing is intentionally deferred to the release owner:
+#   - Windows Authenticode signing needs a certificate and password (or a
+#     signing service) supplied outside the repository.
+#   - Tauri updater signing needs a private key, password, public key, and an
+#     updater endpoint. `bundle.createUpdaterArtifacts` is absent and no
+#     `plugins.updater` configuration exists in src-tauri/tauri.conf.json yet.
+#   - macOS notarization is not part of this Linux/Windows matrix.
+# Do not commit certificates, private keys, passwords, or updater keys.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build (for example v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Package ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+            bundles: appimage,deb
+            artifact: sourisboard-linux-x64-unsigned
+          - name: windows-x64
+            os: windows-latest
+            bundles: nsis
+            artifact: sourisboard-windows-x64-unsigned
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Verify version consistency
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+
+          const tag = process.env.RELEASE_TAG ?? "";
+          const tagVersion = tag.replace(/^v/, "");
+          const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const tauriConfig = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+          const tauriCargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+          const workspaceCargo = fs.readFileSync("Cargo.toml", "utf8");
+
+          const workspaceSection =
+            workspaceCargo.split(/^\[workspace\.package\]\s*$/m)[1]?.split(/^\[/m)[0] ?? "";
+          const workspaceVersion = workspaceSection.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+
+          const errors = [];
+          if (!tag) {
+            errors.push("The release tag input is empty.");
+          }
+          if (!workspaceVersion) {
+            errors.push("Could not read [workspace.package].version from Cargo.toml.");
+          }
+          if (!/^version\.workspace\s*=\s*true\s*$/m.test(tauriCargo)) {
+            errors.push("src-tauri/Cargo.toml must inherit version.workspace = true.");
+          }
+          if (packageJson.version !== tauriConfig.version) {
+            errors.push(
+              `package.json version ${packageJson.version} does not match tauri.conf.json version ${tauriConfig.version}.`,
+            );
+          }
+          if (packageJson.version !== workspaceVersion) {
+            errors.push(
+              `package.json version ${packageJson.version} does not match Cargo workspace version ${workspaceVersion}.`,
+            );
+          }
+          if (tagVersion !== packageJson.version) {
+            errors.push(`Tag ${tag} does not match application version ${packageJson.version}.`);
+          }
+
+          if (errors.length > 0) {
+            for (const error of errors) {
+              console.error(`- ${error}`);
+            }
+            process.exit(1);
+          }
+
+          console.log(
+            `Versions match: tag=${tag}, package.json=${packageJson.version}, ` +
+              `Cargo workspace=${workspaceVersion}, tauri.conf.json=${tauriConfig.version}`,
+          );
+          NODE
+
+      - name: Install Tauri Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            xz-utils
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The desktop bundle does not consume share/dist, but building it keeps the
+      # workspace and share package healthy at the tagged commit.
+      - name: Build share workspace
+        run: pnpm --dir share build
+
+      - name: Signing status
+        run: |
+          echo "::notice title=Unsigned release build::Windows Authenticode signing, updater signing, and macOS notarization are deferred until the release owner supplies the required material. This workflow intentionally produces unsigned artifacts."
+
+      - name: Build unsigned Tauri bundles
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
+
+      # The root Cargo workspace puts normal Cargo and Tauri output in ./target.
+      # The src-tauri/target path is also checked for standalone Tauri layouts.
+      - name: Smoke test Linux bundles
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          bundle_roots=()
+          for dir in target/release/bundle src-tauri/target/release/bundle; do
+            if [ -d "$dir" ]; then
+              bundle_roots+=("$dir")
+            fi
+          done
+          if [ "${#bundle_roots[@]}" -eq 0 ]; then
+            echo "No bundle directory found." >&2
+            exit 1
+          fi
+
+          deb="$(find "${bundle_roots[@]}" -type f -name '*.deb' -print -quit)"
+          appimage="$(find "${bundle_roots[@]}" -type f -name '*.AppImage' -print -quit)"
+          if [ -z "$deb" ] || [ -z "$appimage" ]; then
+            echo "Missing .deb or .AppImage artifact." >&2
+            exit 1
+          fi
+
+          expected="$(node -p 'require("./package.json").version')"
+          actual="$(dpkg-deb --field "$deb" Version)"
+          if [ "$actual" != "$expected" ]; then
+            echo "deb version $actual does not match expected $expected." >&2
+            exit 1
+          fi
+
+          depends="$(dpkg-deb --field "$deb" Depends)"
+          case "$depends" in
+            *libwebkit2gtk-4.1-0*) ;;
+            *) echo "deb is missing libwebkit2gtk-4.1-0: $depends" >&2; exit 1 ;;
+          esac
+          case "$depends" in
+            *libgtk-3-0*) ;;
+            *) echo "deb is missing libgtk-3-0: $depends" >&2; exit 1 ;;
+          esac
+
+          test -x "$appimage"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          appimage_abs="$(realpath "$appimage")"
+          (cd "$tmp" && "$appimage_abs" --appimage-extract >/dev/null)
+          test -x "$tmp/squashfs-root/usr/bin/sourisboard"
+
+          echo "Linux bundles OK: $deb (version $actual) and $appimage"
+
+      - name: Smoke test Windows bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $roots = @(
+            "target/release/bundle/nsis",
+            "src-tauri/target/release/bundle/nsis"
+          ) | Where-Object { Test-Path $_ }
+          if (-not $roots) {
+            throw "No NSIS bundle directory found."
+          }
+
+          $installer = Get-ChildItem -Path $roots -Filter *.exe -File | Select-Object -First 1
+          if (-not $installer) {
+            throw "No NSIS installer found."
+          }
+
+          $expected = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $actual = $installer.VersionInfo.ProductVersion
+          Write-Host "NSIS installer: $($installer.FullName)"
+          Write-Host "ProductVersion: $actual (expected $expected)"
+          if (-not $actual.StartsWith($expected)) {
+            throw "Installer version '$actual' does not match '$expected'."
+          }
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          node <<'NODE'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const candidates = ["target/release/bundle", "src-tauri/target/release/bundle"];
+          const roots = candidates.filter((candidate) => fs.existsSync(candidate));
+          if (roots.length === 0) {
+            console.error("No bundle directory found for checksums.");
+            process.exit(1);
+          }
+
+          const walk = (directory) =>
+            fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+              const fullPath = path.join(directory, entry.name);
+              if (entry.isDirectory()) {
+                return walk(fullPath);
+              }
+              return entry.isFile() ? [fullPath] : [];
+            });
+
+          for (const root of roots) {
+            const files = walk(root)
+              .filter((file) => /\.(AppImage|deb|exe|msi)$/i.test(file))
+              .sort();
+            const lines = files.map((file) => {
+              const digest = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+              return `${digest}  ${path.relative(root, file).split(path.sep).join("/")}`;
+            });
+            const output = path.join(root, "SHA256SUMS.txt");
+            fs.writeFileSync(output, `${lines.join("\n")}\n`);
+            console.log(`Wrote ${output} (${lines.length} files)`);
+          }
+          NODE
+
+      - name: Upload unsigned bundles and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            target/release/bundle/**/*.AppImage
+            target/release/bundle/**/*.deb
+            target/release/bundle/**/*.exe
+            target/release/bundle/**/*.msi
+            target/release/bundle/SHA256SUMS.txt
+            src-tauri/target/release/bundle/**/*.AppImage
+            src-tauri/target/release/bundle/**/*.deb
+            src-tauri/target/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/**/*.msi
+            src-tauri/target/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

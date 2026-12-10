@@ -1,11 +1,12 @@
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use souris_drive::{normalize_relative_path, SyncSelection};
+use time::OffsetDateTime;
 
 use super::error::{DriveFailure, DRIVE_ERROR, MISSING_CLIENT_ID};
+use super::fs_safe;
 
 pub(crate) const DEFAULT_SELECTION: [&str; 4] = ["notes", "drawings", "canvases", "assets"];
 pub(crate) const CONTENT_ROOTS: [&str; 4] = ["notes", "drawings", "canvases", "assets"];
@@ -66,14 +67,25 @@ pub(crate) struct DriveSettings {
 impl DriveSettings {
     pub(crate) fn load(config_dir: &Path) -> Self {
         let path = settings_path(config_dir);
+        if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+            eprintln!(
+                "refusing to load symlinked Drive settings at {}",
+                path.display()
+            );
+            return Self::default();
+        }
         match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                eprintln!(
-                    "failed to parse Drive settings at {}: {error}",
-                    path.display()
-                );
-                Self::default()
-            }),
+            Ok(bytes) => {
+                let mut settings: Self = serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                    eprintln!(
+                        "failed to parse Drive settings at {}: {error}",
+                        path.display()
+                    );
+                    Self::default()
+                });
+                settings.sanitize_conflicts();
+                settings
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(error) => {
                 eprintln!(
@@ -87,30 +99,39 @@ impl DriveSettings {
 
     pub(crate) fn save(&self, config_dir: &Path) -> Result<(), DriveFailure> {
         let path = settings_path(config_dir);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| {
-                DriveFailure::io(format!(
-                    "failed to create Drive settings directory: {error}"
-                ))
-            })?;
-        }
         let body = serde_json::to_vec_pretty(self).map_err(|error| {
             DriveFailure::io(format!("failed to encode Drive settings: {error}"))
         })?;
-        let temp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-        {
-            let mut file = fs::File::create(&temp).map_err(|error| {
-                DriveFailure::io(format!("failed to create Drive settings: {error}"))
-            })?;
-            file.write_all(&body).map_err(|error| {
-                DriveFailure::io(format!("failed to write Drive settings: {error}"))
-            })?;
-            file.sync_all().ok();
+        fs_safe::write_private_file(&path, &body)
+    }
+
+    fn sanitize_conflicts(&mut self) {
+        self.conflicts
+            .retain(|conflict| validate_conflict_pair(&conflict.path, &conflict.conflict_path));
+        self.conflicts
+            .sort_by(|left, right| left.path.cmp(&right.path));
+    }
+
+    pub(crate) fn prepare_connect(&mut self, account: &str) -> Option<String> {
+        let same_account = self.account.as_deref() == Some(account);
+        if !same_account {
+            self.root_folder_id = None;
+            self.conflicts.clear();
+            self.selection = None;
+            self.last_sync_at = None;
         }
-        fs::rename(&temp, &path).map_err(|error| {
-            let _ = fs::remove_file(&temp);
-            DriveFailure::io(format!("failed to replace Drive settings: {error}"))
-        })
+        same_account.then(|| self.root_folder_id.clone()).flatten()
+    }
+
+    pub(crate) fn clear_account_scope(&mut self) {
+        self.account = None;
+        self.email = None;
+        self.root_folder_id = None;
+        self.selection = None;
+        self.quota_used = None;
+        self.quota_total = None;
+        self.last_sync_at = None;
+        self.conflicts.clear();
     }
 
     pub(crate) fn selection_paths(&self) -> Vec<String> {
@@ -128,11 +149,16 @@ impl DriveSettings {
     }
 
     pub(crate) fn conflict(&self, path: &str) -> Option<&StoredConflict> {
-        self.conflicts.iter().find(|conflict| conflict.path == path)
+        self.conflicts.iter().find(|conflict| {
+            conflict.path == path && validate_conflict_pair(&conflict.path, &conflict.conflict_path)
+        })
     }
 
     pub(crate) fn upsert_conflicts(&mut self, conflicts: Vec<StoredConflict>) {
         for conflict in conflicts {
+            if !validate_conflict_pair(&conflict.path, &conflict.conflict_path) {
+                continue;
+            }
             match self
                 .conflicts
                 .iter_mut()
@@ -157,6 +183,107 @@ impl DriveSettings {
 
 pub(crate) fn settings_path(config_dir: &Path) -> PathBuf {
     config_dir.join(SETTINGS_FILE_NAME)
+}
+
+/// Validates a stored conflict pair: both paths must be safe vault-relative
+/// paths under the same content root and parent, and the copy must use the
+/// generated conflict naming pattern.
+pub(crate) fn validate_conflict_pair(path: &str, conflict_path: &str) -> bool {
+    let Some(path) = normalize_relative_path(path).filter(|path| !path.is_empty()) else {
+        return false;
+    };
+    let Some(conflict_path) =
+        normalize_relative_path(conflict_path).filter(|path| !path.is_empty())
+    else {
+        return false;
+    };
+    if path == conflict_path {
+        return false;
+    }
+    let path_root = path.split('/').next().unwrap_or_default();
+    let conflict_root = conflict_path.split('/').next().unwrap_or_default();
+    if !CONTENT_ROOTS.contains(&path_root) || path_root != conflict_root {
+        return false;
+    }
+    if parent_relative(&path) != parent_relative(&conflict_path) {
+        return false;
+    }
+    is_conflict_copy_name(file_name(&path), file_name(&conflict_path))
+}
+
+fn parent_relative(path: &str) -> &str {
+    path.rsplit_once('/')
+        .map(|(parent, _)| parent)
+        .unwrap_or("")
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn is_conflict_copy_name(original: &str, name: &str) -> bool {
+    let (stem, _extension) = split_extension(name);
+    let stem = strip_unique_counter(stem);
+    let Some(index) = stem.rfind(" (conflict ") else {
+        return false;
+    };
+    if index == 0 {
+        return false;
+    }
+    let expected = souris_drive::conflict_copy_name(original, OffsetDateTime::UNIX_EPOCH);
+    let expected_prefix = expected.split(" (conflict ").next().unwrap_or_default();
+    if stem[..index] != *expected_prefix {
+        return false;
+    }
+    is_conflict_timestamp(&stem[index + " (conflict ".len()..])
+}
+
+fn split_extension(name: &str) -> (&str, Option<&str>) {
+    match name.rfind('.') {
+        Some(index) if index > 0 && index + 1 < name.len() => {
+            (&name[..index], Some(&name[index + 1..]))
+        }
+        _ => (name, None),
+    }
+}
+
+fn strip_unique_counter(stem: &str) -> &str {
+    let Some(open) = stem.rfind(" (") else {
+        return stem;
+    };
+    let Some(counter) = stem[open + 2..].strip_suffix(')') else {
+        return stem;
+    };
+    if counter.is_empty() || !counter.chars().all(|character| character.is_ascii_digit()) {
+        return stem;
+    }
+    &stem[..open]
+}
+
+fn is_conflict_timestamp(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 18 || bytes[17] != b')' {
+        return false;
+    }
+    let digits_at = |indices: &[usize]| indices.iter().all(|index| bytes[*index].is_ascii_digit());
+    if !digits_at(&[0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16]) {
+        return false;
+    }
+    if bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b' ' {
+        return false;
+    }
+    let parse = |start: usize| -> Option<u32> {
+        std::str::from_utf8(&bytes[start..start + 2])
+            .ok()?
+            .parse()
+            .ok()
+    };
+    let month = parse(5).unwrap_or(0);
+    let day = parse(8).unwrap_or(0);
+    let hour = parse(11).unwrap_or(0);
+    let minute = parse(13).unwrap_or(0);
+    let second = parse(15).unwrap_or(0);
+    (1..=12).contains(&month) && (1..=31).contains(&day) && hour < 24 && minute < 60 && second < 60
 }
 
 pub(crate) fn validate_client_id(value: &str) -> Result<String, DriveFailure> {
@@ -339,7 +466,7 @@ mod tests {
         };
         settings.conflicts.push(StoredConflict {
             path: "notes/a.md".to_owned(),
-            conflict_path: "notes/a (conflict).md".to_owned(),
+            conflict_path: "notes/a (conflict 2026-12-09 123456).md".to_owned(),
             reason: "both_modified".to_owned(),
         });
         settings.save(directory.path()).unwrap();
@@ -375,5 +502,132 @@ mod tests {
                 .map(|path| (*path).to_owned())
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn conflict_validation_rejects_traversal_drives_colons_and_tampering() {
+        assert!(validate_conflict_pair(
+            "notes/a.md",
+            "notes/a (conflict 2026-12-09 123456).md"
+        ));
+        assert!(validate_conflict_pair(
+            "notes/a.md",
+            "notes/a (conflict 2026-12-09 123456) (2).md"
+        ));
+        for (path, conflict_path) in [
+            ("notes/a.md", "../../escape (conflict 2026-12-09 123456).md"),
+            ("notes/a.md", "C:/notes/a (conflict 2026-12-09 123456).md"),
+            (
+                "notes/a.md",
+                "notes/file:stream (conflict 2026-12-09 123456).md",
+            ),
+            ("notes/a.md", "drawings/a (conflict 2026-12-09 123456).md"),
+            ("notes/a.md", "notes/other (conflict 2026-12-09 123456).md"),
+            ("notes/a.md", "notes/a.md"),
+            ("notes/a.md", "notes/a (conflict nope).md"),
+        ] {
+            assert!(
+                !validate_conflict_pair(path, conflict_path),
+                "{path} -> {conflict_path}"
+            );
+        }
+    }
+
+    #[test]
+    fn tampered_drive_json_conflicts_are_dropped_on_load() {
+        let directory = tempdir().unwrap();
+        fs::write(
+            settings_path(directory.path()),
+            r#"{
+                "account": "a@example.test",
+                "conflicts": [
+                    {"path": "../../secret.md", "conflictPath": "../../secret (conflict 2026-12-09 123456).md", "reason": "both_modified"},
+                    {"path": "notes/a.md", "conflictPath": "notes/a (conflict 2026-12-09 123456).md", "reason": "both_modified"}
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let loaded = DriveSettings::load(directory.path());
+        assert_eq!(loaded.conflicts.len(), 1);
+        assert_eq!(loaded.conflicts[0].path, "notes/a.md");
+    }
+
+    #[test]
+    fn switching_accounts_never_reuses_the_previous_root_folder() {
+        let mut settings = DriveSettings {
+            account: Some("old@example.test".to_owned()),
+            root_folder_id: Some("old-root".to_owned()),
+            selection: Some(vec!["notes".to_owned()]),
+            conflicts: vec![StoredConflict {
+                path: "notes/a.md".to_owned(),
+                conflict_path: "notes/a (conflict 2026-12-09 123456).md".to_owned(),
+                reason: "both_modified".to_owned(),
+            }],
+            ..DriveSettings::default()
+        };
+
+        assert_eq!(
+            settings.prepare_connect("old@example.test").as_deref(),
+            Some("old-root")
+        );
+        assert_eq!(settings.prepare_connect("new@example.test"), None);
+        assert_eq!(settings.root_folder_id, None);
+        assert!(settings.conflicts.is_empty());
+        assert_eq!(settings.selection, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_are_private_and_symlinked_settings_are_rejected() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let directory = tempdir().unwrap();
+        let settings = DriveSettings {
+            client_id: Some("client".to_owned()),
+            ..DriveSettings::default()
+        };
+        settings.save(directory.path()).unwrap();
+        let path = settings_path(directory.path());
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(directory.path()).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+
+        let outside = directory.path().join("outside.json");
+        fs::write(&outside, b"{}").unwrap();
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&outside, &path).unwrap();
+        assert_eq!(DriveSettings::load(directory.path()).client_id, None);
+        assert!(settings.save(directory.path()).is_err());
+    }
+
+    #[test]
+    fn disconnect_clears_account_scoped_state() {
+        let mut settings = DriveSettings {
+            client_id: Some("client".to_owned()),
+            account: Some("user@example.test".to_owned()),
+            email: Some("user@example.test".to_owned()),
+            root_folder_id: Some("root".to_owned()),
+            selection: Some(vec!["notes".to_owned()]),
+            conflicts: vec![StoredConflict {
+                path: "notes/a.md".to_owned(),
+                conflict_path: "notes/a (conflict 2026-12-09 123456).md".to_owned(),
+                reason: "both_modified".to_owned(),
+            }],
+            ..DriveSettings::default()
+        };
+
+        settings.clear_account_scope();
+
+        assert_eq!(settings.client_id.as_deref(), Some("client"));
+        assert_eq!(settings.account, None);
+        assert_eq!(settings.root_folder_id, None);
+        assert_eq!(settings.selection, None);
+        assert!(settings.conflicts.is_empty());
     }
 }

@@ -2,11 +2,11 @@
 
 [README](../../README.es.md) · [English](../en/getting-started.md) · **Español**
 
-Esta guía explica cómo ejecutar SourisBoard desde el código fuente y crear tu primer vault. Todavía no hay instalador ni versión estable. Para un recorrido función por función, consulta la [Guía de usuario](user-guide.md).
+Esta guía explica cómo ejecutar SourisBoard desde el código fuente y crear tu primer vault. Los artefactos AppImage, deb y NSIS sin firmar se pueden generar con el [flujo de publicación](../../.github/workflows/release.yml) manual, pero todavía no hay una compilación firmada ni una versión pública. Para un recorrido función por función, consulta la [Guía de usuario](user-guide.md).
 
 ## Lo que necesitas
 
-SourisBoard está en desarrollo temprano. El host de escritorio, los vaults, las notas, los dibujos, los lienzos, la búsqueda, Google Drive y la colaboración existen en el repositorio. Los instaladores, la firma de código, el actualizador y la validación en vivo de los servicios externos siguen pendientes.
+SourisBoard está en desarrollo temprano. El host de escritorio, los vaults, las notas, los dibujos, los lienzos, la búsqueda, Google Drive y la colaboración existen en el repositorio. El flujo de publicación manual genera instaladores de escritorio sin firmar con pruebas de humo y sumas SHA-256. La firma de código, el actualizador, la versión pública y la validación en vivo de los servicios externos siguen pendientes.
 
 ### Requisitos
 

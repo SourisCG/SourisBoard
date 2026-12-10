@@ -105,6 +105,17 @@ function collectParticipants(awareness: Awareness): CollabParticipant[] {
   });
 }
 
+function joinErrorKey(code: string): string {
+  switch (code) {
+    case "collab_insecure_url":
+      return "collab.insecureUrl";
+    case "collab_key_in_query":
+      return "collab.keyInQuery";
+    default:
+      return "collab.invalidRoom";
+  }
+}
+
 export function useDrawingCollab(
   documentKey: string | null,
   getApi: () => ExcalidrawImperativeAPI | null,
@@ -299,30 +310,41 @@ export function useDrawingCollab(
       }
 
       try {
-        const { buildRoomUrl, normalizeBaseUrl, parseRoomInput } =
+        const { buildRoomUrl, parseRoomInputResult, roomUrlHost } =
           await import("@souris/collab/room");
-        let configuredBase = getCollabBaseUrl();
-        if (/^https?:\/\//i.test(trimmed)) {
-          configuredBase = normalizeBaseUrl(trimmed);
+        const parsed = parseRoomInputResult(trimmed);
+        if (!parsed.ok) {
+          setErrorKey(joinErrorKey(parsed.code));
+          return;
         }
-        if (!configuredBase) {
+
+        const configuredBase = getCollabBaseUrl();
+        let targetBase = configuredBase;
+        if (parsed.baseUrl) {
+          if (configuredBase) {
+            const configuredHost = roomUrlHost(configuredBase);
+            const inviteHost = roomUrlHost(parsed.baseUrl);
+            if (!configuredHost || !inviteHost || configuredHost !== inviteHost) {
+              setErrorKey("collab.hostMismatch");
+              return;
+            }
+          } else {
+            targetBase = parsed.baseUrl;
+          }
+        }
+        if (!targetBase) {
           setErrorKey("collab.baseUrlMissing");
           return;
         }
 
-        const nextRoom = parseRoomInput(trimmed);
-        if (!nextRoom) {
-          setErrorKey("collab.invalidRoom");
-          return;
-        }
-
+        const nextRoom = parsed.room;
         stopCurrent();
         setErrorKey(null);
         setRoom(nextRoom);
-        setRoomUrl(buildRoomUrl(configuredBase, nextRoom));
+        setRoomUrl(buildRoomUrl(targetBase, nextRoom));
         setRoomCode(`${nextRoom.roomId}:${nextRoom.roomKey}`);
-        setBaseUrl(configuredBase);
-        await startSession(nextRoom, configuredBase);
+        setBaseUrl(targetBase);
+        await startSession(nextRoom, targetBase);
       } catch {
         setErrorKey("collab.invalidRoom");
       }

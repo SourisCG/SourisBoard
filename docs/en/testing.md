@@ -15,7 +15,7 @@ The repository has automated tests for the web frontend, the Rust workspace, and
 
 The expected failure documents a known Drive workspace bug: after the initial load, an empty conflicts list can remain in the loading state instead of showing the "No conflicts" message.
 
-Playwright end-to-end tests and visual regression tests are not implemented. Google Drive and collaboration have unit, HTTP-mock, and in-memory tests, but CI does not use a live Google account, a deployed Cloudflare domain, or TURN.
+Playwright end-to-end tests and visual regression tests are not implemented. Google Drive and collaboration have unit, HTTP-mock, and in-memory tests, but CI does not use a live Google account, a deployed Cloudflare domain, or TURN. The manual release workflow smoke-tests unsigned Linux and Windows artifacts; it is not part of pull-request CI.
 
 ## Strategy
 

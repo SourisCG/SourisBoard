@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
+use souris_core::fsutil::resolve_within;
 use souris_drive::{
     conflict_copy_name_unique, decide, normalize_relative_path, BaseState, ConflictKind, Decision,
     DriveClient, DriveFile, LocalState, RemoteState, SyncSelection, Tombstone,
@@ -11,13 +10,17 @@ use souris_drive::{
 use time::OffsetDateTime;
 use walkdir::WalkDir;
 
-use super::error::{DriveFailure, CONTENT_CONFLICT, DRIVE_ERROR, IO_ERROR};
-use super::settings::StoredConflict;
+use super::error::{
+    DriveFailure, CONTENT_CONFLICT, DOWNLOAD_TOO_LARGE, DRIVE_ERROR, IO_ERROR,
+    MASS_DELETION_BLOCKED, SYNC_INCOMPLETE,
+};
+use super::fs_safe;
+use super::settings::{validate_conflict_pair, StoredConflict};
 
 pub(crate) const APP_FOLDER_NAME: &str = "SourisBoard";
 pub(crate) const MAX_TRANSFER_BYTES: u64 = 64 * 1024 * 1024;
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+pub(crate) const MAX_SYNC_TRANSFER_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_REMOTE_DELETIONS: usize = 10;
 
 pub(crate) trait SyncEvents: Send + Sync {
     fn progress(&self, phase: &str, path: Option<&str>, done: usize, total: usize);
@@ -62,7 +65,8 @@ pub(crate) struct RemoteFileInfo {
 pub(crate) trait RemoteBackend: Send + Sync {
     async fn list_tree(&self, root_id: &str) -> Result<RemoteListing, DriveFailure>;
     async fn create_folder(&self, parent_id: &str, name: &str) -> Result<String, DriveFailure>;
-    async fn download(&self, file_id: &str) -> Result<Vec<u8>, DriveFailure>;
+    async fn download(&self, file_id: &str, max_bytes: u64) -> Result<Vec<u8>, DriveFailure>;
+    async fn stat(&self, file_id: &str) -> Result<RemoteFileInfo, DriveFailure>;
     async fn upload_new(
         &self,
         parent_id: &str,
@@ -138,11 +142,27 @@ impl RemoteBackend for DriveRemote {
         Ok(folder.id)
     }
 
-    async fn download(&self, file_id: &str) -> Result<Vec<u8>, DriveFailure> {
+    async fn download(&self, file_id: &str, max_bytes: u64) -> Result<Vec<u8>, DriveFailure> {
         self.client
-            .download_file(file_id)
+            .download_file_with_limit(file_id, max_bytes)
             .await
             .map_err(DriveFailure::from_drive)
+    }
+
+    async fn stat(&self, file_id: &str) -> Result<RemoteFileInfo, DriveFailure> {
+        let details = self
+            .client
+            .get_file_info(file_id)
+            .await
+            .map_err(DriveFailure::from_drive)?;
+        let modified_ms = details.modified_at().and_then(offset_ms);
+        let size = details.size_bytes();
+        Ok(RemoteFileInfo {
+            id: details.id,
+            md5: normalized_hash(details.md5_checksum.as_deref()),
+            modified_ms,
+            size,
+        })
     }
 
     async fn upload_new(
@@ -188,23 +208,38 @@ pub(crate) async fn ensure_app_root(
     client: &DriveClient,
     current: Option<&str>,
 ) -> Result<String, DriveFailure> {
+    let root_children = list_all_files(client, "root").await?;
     if let Some(current) = current {
-        match client.list_folder_page(current, None, Some(1)).await {
-            Ok(_) => return Ok(current.to_owned()),
-            Err(souris_drive::DriveError::NotFound { .. }) => {}
+        if root_children.iter().any(|file| file.id == current) {
+            match client.get_file_info(current).await {
+                Ok(details) if is_valid_app_root(&details) => return Ok(current.to_owned()),
+                Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
+                Err(error) => return Err(DriveFailure::from_drive(error)),
+            }
+        }
+    }
+    for file in root_children {
+        if !file.is_folder() || file.is_trashed() || file.name.as_deref() != Some(APP_FOLDER_NAME) {
+            continue;
+        }
+        match client.get_file_info(&file.id).await {
+            Ok(details) if is_valid_app_root(&details) => return Ok(file.id),
+            Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
             Err(error) => return Err(DriveFailure::from_drive(error)),
         }
     }
-    for file in list_all_files(client, "root").await? {
-        if file.is_folder() && !file.is_trashed() && file.name.as_deref() == Some(APP_FOLDER_NAME) {
-            return Ok(file.id);
-        }
-    }
     let folder = client
-        .create_folder(APP_FOLDER_NAME, None)
+        .create_folder(APP_FOLDER_NAME, Some("root"))
         .await
         .map_err(DriveFailure::from_drive)?;
     Ok(folder.id)
+}
+
+fn is_valid_app_root(details: &souris_drive::DriveFileDetails) -> bool {
+    details.is_folder()
+        && !details.is_trashed()
+        && details.name.as_deref() == Some(APP_FOLDER_NAME)
+        && details.owned_by_me == Some(true)
 }
 
 async fn list_all_files(
@@ -264,7 +299,6 @@ fn offset_ms(value: OffsetDateTime) -> Option<i64> {
 
 #[derive(Debug, Clone)]
 pub(crate) struct LocalFile {
-    pub abs_path: PathBuf,
     pub md5: String,
     pub modified_ms: i64,
 }
@@ -296,6 +330,9 @@ pub(crate) struct SyncInput<'a> {
     pub bases: &'a BTreeMap<String, BaseState>,
     pub existing_conflicts: &'a [StoredConflict],
     pub now_ms: i64,
+    pub confirm_mass_deletion: bool,
+    pub max_transfer_bytes: u64,
+    pub max_sync_transfer_bytes: u64,
 }
 
 struct PlanItem {
@@ -315,19 +352,37 @@ pub(crate) async fn run_sync<R: RemoteBackend>(
     let mut skip_paths: BTreeSet<String> = input
         .existing_conflicts
         .iter()
+        .filter(|conflict| validate_conflict_pair(&conflict.path, &conflict.conflict_path))
         .map(|conflict| conflict.conflict_path.clone())
         .collect();
-    let locals = scan_local(
+    let scan = scan_local(
         input.vault_root,
         input.selection,
         &skip_paths,
         events,
         &mut report,
     );
+    if !scan.complete {
+        return Err(DriveFailure::new(
+            SYNC_INCOMPLETE,
+            "the local vault scan was incomplete; aborting before planning deletions",
+        ));
+    }
+    let locals = scan.files;
 
     let mut paths: BTreeSet<String> = locals.keys().cloned().collect();
     paths.extend(listing.files.keys().cloned());
     paths.extend(input.bases.keys().cloned());
+    let tracked_files: BTreeSet<&String> = listing
+        .files
+        .keys()
+        .chain(
+            input
+                .bases
+                .keys()
+                .filter(|path| input.selection.is_selected(path)),
+        )
+        .collect();
 
     let mut plan = Vec::new();
     for path in paths {
@@ -354,6 +409,23 @@ pub(crate) async fn run_sync<R: RemoteBackend>(
         }
     }
 
+    let remote_deletions = plan
+        .iter()
+        .filter(|item| item.decision == Decision::DeleteRemote)
+        .count();
+    let mass_deletion = remote_deletions > MAX_REMOTE_DELETIONS
+        || (!tracked_files.is_empty()
+            && remote_deletions.saturating_mul(100) > tracked_files.len().saturating_mul(25));
+    if mass_deletion && !input.confirm_mass_deletion {
+        return Err(DriveFailure::new(
+            MASS_DELETION_BLOCKED,
+            format!(
+                "sync would delete {remote_deletions} remote file(s) out of {} tracked; confirmation is required",
+                tracked_files.len()
+            ),
+        ));
+    }
+
     let total = plan.len();
     let mut listing = listing;
     for (index, item) in plan.iter().enumerate() {
@@ -365,6 +437,9 @@ pub(crate) async fn run_sync<R: RemoteBackend>(
             report: &mut report,
             skip_paths: &mut skip_paths,
             now_ms: input.now_ms,
+            transfer_bytes: 0,
+            max_transfer_bytes: input.max_transfer_bytes,
+            max_sync_transfer_bytes: input.max_sync_transfer_bytes,
         };
         if let Err(error) = context.apply(item).await {
             report.errors += 1;
@@ -394,6 +469,9 @@ struct ApplyContext<'a, R: RemoteBackend> {
     report: &'a mut SyncReport,
     skip_paths: &'a mut BTreeSet<String>,
     now_ms: i64,
+    transfer_bytes: u64,
+    max_transfer_bytes: u64,
+    max_sync_transfer_bytes: u64,
 }
 
 impl<R: RemoteBackend> ApplyContext<'_, R> {
@@ -431,11 +509,10 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
     }
 
     async fn apply_upload(&mut self, item: &PlanItem) -> Result<(), DriveFailure> {
-        let local = item
-            .local
-            .as_ref()
-            .ok_or_else(|| DriveFailure::io("local file disappeared during sync"))?;
-        let content = read_local_bytes(&local.abs_path)?;
+        if item.local.is_none() {
+            return Err(DriveFailure::io("local file disappeared during sync"));
+        }
+        let current = read_local_file(self.vault_root, &item.path)?;
         let parent = parent_relative(&item.path);
         let parent_id = ensure_remote_dir(self.backend, self.listing, &parent).await?;
         let name = file_name(&item.path);
@@ -443,20 +520,19 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
         let remote = match &item.remote {
             Some(existing) => {
                 self.backend
-                    .replace(&existing.id, mime_type, &content)
+                    .replace(&existing.id, mime_type, &current.bytes)
                     .await?
             }
             None => {
                 self.backend
-                    .upload_new(&parent_id, name, mime_type, &content)
+                    .upload_new(&parent_id, name, mime_type, &current.bytes)
                     .await?
             }
         };
-        let hash = md5_hex(&content);
-        let local_ms = file_mtime_ms(&local.abs_path).unwrap_or(local.modified_ms);
+        let local_ms = Some(current.modified_ms).filter(|value| *value > 0);
         self.report.base_puts.push(BasePut {
             path: item.path.clone(),
-            base: make_base(&hash, Some(local_ms), remote.modified_ms),
+            base: make_base(&current.md5, local_ms, remote.modified_ms),
             remote_id: Some(remote.id.clone()),
         });
         self.listing.files.insert(
@@ -464,9 +540,9 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
             RemoteEntry {
                 id: remote.id,
                 rel_path: item.path.clone(),
-                md5: Some(hash),
+                md5: Some(current.md5),
                 modified_ms: remote.modified_ms,
-                size: Some(content.len() as u64),
+                size: Some(current.bytes.len() as u64),
             },
         );
         self.report.uploaded += 1;
@@ -478,21 +554,24 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
             .remote
             .as_ref()
             .ok_or_else(|| DriveFailure::new(DRIVE_ERROR, "remote file disappeared during sync"))?;
-        if remote.size.is_some_and(|size| size > MAX_TRANSFER_BYTES) {
-            return Err(DriveFailure::new(
-                IO_ERROR,
-                format!("{} exceeds the 64 MiB in-memory transfer limit", item.path),
-            ));
+        let content = self.download_limited(remote, &item.path).await?;
+        if let Some(current) = self.read_current_local(&item.path)? {
+            let unchanged = item.local.as_ref().is_some_and(|planned| {
+                planned.md5 == current.md5 && planned.modified_ms == current.modified_ms
+            });
+            if !unchanged {
+                let conflict_path =
+                    unique_conflict_path(self.vault_root, self.listing, &item.path, self.now_ms);
+                fs_safe::write_atomic(self.vault_root, &conflict_path, &current.bytes)?;
+                self.record_conflict(
+                    item.path.clone(),
+                    conflict_path,
+                    "local_changed_before_overwrite",
+                );
+                return Ok(());
+            }
         }
-        let content = self.backend.download(&remote.id).await?;
-        if content.len() as u64 > MAX_TRANSFER_BYTES {
-            return Err(DriveFailure::new(
-                IO_ERROR,
-                format!("{} exceeds the 64 MiB in-memory transfer limit", item.path),
-            ));
-        }
-        let destination = self.vault_root.join(&item.path);
-        write_bytes_atomic(&destination, &content)?;
+        let destination = fs_safe::write_atomic(self.vault_root, &item.path, &content)?;
         let hash = md5_hex(&content);
         let local_ms = file_mtime_ms(&destination).unwrap_or(self.now_ms);
         self.report.base_puts.push(BasePut {
@@ -523,6 +602,16 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
             .remote
             .as_ref()
             .ok_or_else(|| DriveFailure::new(DRIVE_ERROR, "remote file disappeared during sync"))?;
+        let current = self.backend.stat(&remote.id).await?;
+        if current.md5 != remote.md5 || current.modified_ms != remote.modified_ms {
+            return Err(DriveFailure::new(
+                CONTENT_CONFLICT,
+                format!(
+                    "{} changed on Drive after it was listed; refusing to trash it",
+                    item.path
+                ),
+            ));
+        }
         self.backend.trash(&remote.id).await?;
         self.report.tombstones.push(Tombstone::new(
             item.path.clone(),
@@ -539,17 +628,12 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
         item: &PlanItem,
         kind: ConflictKind,
     ) -> Result<(), DriveFailure> {
-        let local = item
-            .local
-            .as_ref()
-            .ok_or_else(|| DriveFailure::io("local file disappeared during sync"))?;
         let conflict_path =
             unique_conflict_path(self.vault_root, self.listing, &item.path, self.now_ms);
         match kind {
             ConflictKind::RemoteDeletedLocalModified => {
-                let content = read_local_bytes(&local.abs_path)?;
-                let destination = self.vault_root.join(&conflict_path);
-                write_bytes_atomic(&destination, &content)?;
+                let current = read_local_file(self.vault_root, &item.path)?;
+                fs_safe::write_atomic(self.vault_root, &conflict_path, &current.bytes)?;
                 let parent = parent_relative(&item.path);
                 let parent_id = ensure_remote_dir(self.backend, self.listing, &parent).await?;
                 let remote = self
@@ -558,14 +642,13 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
                         &parent_id,
                         file_name(&item.path),
                         mime_for_path(&item.path),
-                        &content,
+                        &current.bytes,
                     )
                     .await?;
-                let hash = md5_hex(&content);
-                let local_ms = file_mtime_ms(&local.abs_path).unwrap_or(local.modified_ms);
+                let local_ms = Some(current.modified_ms).filter(|value| *value > 0);
                 self.report.base_puts.push(BasePut {
                     path: item.path.clone(),
-                    base: make_base(&hash, Some(local_ms), remote.modified_ms),
+                    base: make_base(&current.md5, local_ms, remote.modified_ms),
                     remote_id: Some(remote.id.clone()),
                 });
                 self.listing.files.insert(
@@ -573,9 +656,9 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
                     RemoteEntry {
                         id: remote.id,
                         rel_path: item.path.clone(),
-                        md5: Some(hash),
+                        md5: Some(current.md5),
                         modified_ms: remote.modified_ms,
-                        size: Some(content.len() as u64),
+                        size: Some(current.bytes.len() as u64),
                     },
                 );
             }
@@ -583,33 +666,82 @@ impl<R: RemoteBackend> ApplyContext<'_, R> {
                 let remote = item.remote.as_ref().ok_or_else(|| {
                     DriveFailure::new(DRIVE_ERROR, "remote file disappeared during sync")
                 })?;
-                if remote.size.is_some_and(|size| size > MAX_TRANSFER_BYTES) {
-                    return Err(DriveFailure::new(
-                        IO_ERROR,
-                        format!("{} exceeds the 64 MiB in-memory transfer limit", item.path),
-                    ));
-                }
-                let content = self.backend.download(&remote.id).await?;
-                if content.len() as u64 > MAX_TRANSFER_BYTES {
-                    return Err(DriveFailure::new(
-                        IO_ERROR,
-                        format!("{} exceeds the 64 MiB in-memory transfer limit", item.path),
-                    ));
-                }
-                let destination = self.vault_root.join(&conflict_path);
-                write_bytes_atomic(&destination, &content)?;
+                let content = self.download_limited(remote, &item.path).await?;
+                fs_safe::write_atomic(self.vault_root, &conflict_path, &content)?;
             }
         }
+        self.record_conflict(item.path.clone(), conflict_path, conflict_reason(kind));
+        Ok(())
+    }
+
+    fn read_current_local(&self, relative: &str) -> Result<Option<LocalBytes>, DriveFailure> {
+        let resolved = fs_safe::resolve_for_read(self.vault_root, relative)?;
+        match fs::metadata(&resolved) {
+            Ok(metadata) if metadata.is_file() => {
+                let bytes = read_local_bytes(&resolved)?;
+                Ok(Some(LocalBytes {
+                    md5: md5_hex(&bytes),
+                    modified_ms: metadata_ms(&metadata).unwrap_or(0),
+                    bytes,
+                }))
+            }
+            Ok(_) => Err(DriveFailure::io(format!(
+                "{relative} is no longer a regular file"
+            ))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(DriveFailure::io(format!(
+                "failed to inspect {relative}: {error}"
+            ))),
+        }
+    }
+
+    fn transfer_limit(&self, path: &str) -> Result<u64, DriveFailure> {
+        let remaining = self
+            .max_sync_transfer_bytes
+            .saturating_sub(self.transfer_bytes);
+        if remaining == 0 {
+            return Err(DriveFailure::new(
+                DOWNLOAD_TOO_LARGE,
+                format!("{path} exceeds the aggregate per-sync transfer limit"),
+            ));
+        }
+        Ok(self.max_transfer_bytes.min(remaining))
+    }
+
+    async fn download_limited(
+        &mut self,
+        remote: &RemoteEntry,
+        path: &str,
+    ) -> Result<Vec<u8>, DriveFailure> {
+        let limit = self.transfer_limit(path)?;
+        if remote.size.is_some_and(|size| size > limit) {
+            return Err(DriveFailure::new(
+                DOWNLOAD_TOO_LARGE,
+                format!("{path} exceeds the in-memory transfer limit"),
+            ));
+        }
+        let content = self.backend.download(&remote.id, limit).await?;
+        if content.len() as u64 > limit {
+            return Err(DriveFailure::new(
+                DOWNLOAD_TOO_LARGE,
+                format!("{path} exceeded the streamed transfer limit"),
+            ));
+        }
+        self.transfer_bytes = self.transfer_bytes.saturating_add(content.len() as u64);
+        Ok(content)
+    }
+
+    fn record_conflict(&mut self, path: String, conflict_path: String, reason: &str) {
+        let event_path = path.clone();
         let conflict = StoredConflict {
-            path: item.path.clone(),
+            path,
             conflict_path: conflict_path.clone(),
-            reason: conflict_reason(kind).to_owned(),
+            reason: reason.to_owned(),
         };
         self.skip_paths.insert(conflict_path.clone());
         self.report.new_conflicts.push(conflict);
         self.report.conflicts += 1;
-        self.events.conflict(&item.path, &conflict_path);
-        Ok(())
+        self.events.conflict(&event_path, &conflict_path);
     }
 }
 
@@ -646,13 +778,16 @@ pub(crate) async fn resolve_conflict<R: RemoteBackend>(
     backend: &R,
     input: ResolveInput<'_>,
 ) -> Result<SyncReport, DriveFailure> {
-    let mut listing = backend.list_tree(input.root_id).await?;
-    let mut report = SyncReport::default();
     let path = input.conflict.path.as_str();
     let conflict_path = input.conflict.conflict_path.as_str();
-    if !normalize_relative_path(path).is_some_and(|path| !path.is_empty()) {
-        return Err(DriveFailure::new(DRIVE_ERROR, "invalid conflict path"));
+    if !validate_conflict_pair(path, conflict_path) {
+        return Err(DriveFailure::new(
+            CONTENT_CONFLICT,
+            "invalid or tampered conflict path",
+        ));
     }
+    let mut listing = backend.list_tree(input.root_id).await?;
+    let mut report = SyncReport::default();
     let remote_original = listing.files.get(path).cloned();
 
     match input.resolution {
@@ -692,15 +827,14 @@ pub(crate) async fn resolve_conflict<R: RemoteBackend>(
                     "cannot keep the remote version because it is not available",
                 )
             })?;
-            let content = backend.download(&remote.id).await?;
+            let content = backend.download(&remote.id, MAX_TRANSFER_BYTES).await?;
             if content.len() as u64 > MAX_TRANSFER_BYTES {
                 return Err(DriveFailure::new(
-                    IO_ERROR,
+                    DOWNLOAD_TOO_LARGE,
                     "remote file exceeds the 64 MiB in-memory transfer limit",
                 ));
             }
-            let destination = input.vault_root.join(path);
-            write_bytes_atomic(&destination, &content)?;
+            let destination = fs_safe::write_atomic(input.vault_root, path, &content)?;
             let hash = md5_hex(&content);
             let local_ms = file_mtime_ms(&destination).unwrap_or(input.now_ms);
             report.base_puts.push(BasePut {
@@ -779,83 +913,237 @@ fn conflict_reason(kind: ConflictKind) -> &'static str {
     }
 }
 
+struct LocalScan {
+    files: BTreeMap<String, LocalFile>,
+    complete: bool,
+}
+
+fn report_scan_error(report: &mut SyncReport, events: &dyn SyncEvents, message: String) {
+    report.errors += 1;
+    report.last_error_code = Some(IO_ERROR);
+    events.error(IO_ERROR, &message);
+}
+
 fn scan_local(
     vault_root: &Path,
     selection: &SyncSelection,
     skip_paths: &BTreeSet<String>,
     events: &dyn SyncEvents,
     report: &mut SyncReport,
-) -> BTreeMap<String, LocalFile> {
+) -> LocalScan {
     let mut files = BTreeMap::new();
-    for root in &selection.roots {
-        let start = vault_root.join(root);
-        if !start.exists() {
-            continue;
+    let mut complete = true;
+    let canonical = match fs::canonicalize(vault_root) {
+        Ok(canonical) if canonical.is_dir() => canonical,
+        Ok(_) => {
+            report_scan_error(
+                report,
+                events,
+                "the vault root is not a directory".to_owned(),
+            );
+            return LocalScan {
+                files,
+                complete: false,
+            };
         }
+        Err(error) => {
+            report_scan_error(
+                report,
+                events,
+                format!("failed to resolve the vault root: {error}"),
+            );
+            return LocalScan {
+                files,
+                complete: false,
+            };
+        }
+    };
+    for root in &selection.roots {
+        let Some(normalized_root) = normalize_relative_path(root) else {
+            complete = false;
+            report_scan_error(report, events, format!("unsafe selected root: {root}"));
+            continue;
+        };
+        let start = if normalized_root.is_empty() {
+            canonical.clone()
+        } else {
+            let candidate = canonical.join(&normalized_root);
+            match fs::symlink_metadata(&candidate) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("selected root is a symlink: {normalized_root}"),
+                    );
+                    continue;
+                }
+                Ok(metadata) if metadata.is_file() || metadata.is_dir() => {}
+                Ok(_) => {
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!(
+                            "selected root is not a regular file or directory: {normalized_root}"
+                        ),
+                    );
+                    continue;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("selected root is missing: {normalized_root}"),
+                    );
+                    continue;
+                }
+                Err(error) => {
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("failed to inspect selected root {normalized_root}: {error}"),
+                    );
+                    continue;
+                }
+            }
+            match resolve_within(&canonical, &normalized_root) {
+                Ok(path) if path.starts_with(&canonical) => path,
+                Ok(_) => {
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("selected root escapes the vault: {normalized_root}"),
+                    );
+                    continue;
+                }
+                Err(error) => {
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("failed to resolve selected root {normalized_root}: {error}"),
+                    );
+                    continue;
+                }
+            }
+        };
         for entry in WalkDir::new(&start).follow_links(false) {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    report.errors += 1;
-                    report.last_error_code = Some(IO_ERROR);
-                    events.error(IO_ERROR, &format!("failed to walk the vault: {error}"));
+                    complete = false;
+                    report_scan_error(report, events, format!("failed to walk the vault: {error}"));
                     continue;
                 }
             };
-            if !entry.file_type().is_file() {
+            let file_type = entry.file_type();
+            if file_type.is_symlink() {
+                complete = false;
+                report_scan_error(
+                    report,
+                    events,
+                    format!("refusing to scan symlink {}", entry.path().display()),
+                );
+                continue;
+            }
+            if !file_type.is_file() {
                 continue;
             }
             let path = entry.path();
-            let Ok(relative) = path.strip_prefix(vault_root) else {
+            let Ok(relative) = path.strip_prefix(&canonical) else {
+                complete = false;
+                report_scan_error(
+                    report,
+                    events,
+                    format!("walked a path outside the vault: {}", path.display()),
+                );
                 continue;
             };
             let Some(relative) = normalize_relative_path(&relative.to_string_lossy()) else {
+                complete = false;
+                report_scan_error(
+                    report,
+                    events,
+                    format!("unsafe local path: {}", relative.display()),
+                );
                 continue;
             };
+            if relative.is_empty() {
+                complete = false;
+                report_scan_error(report, events, "encountered an empty local path".to_owned());
+                continue;
+            }
             if !selection.is_selected(&relative) || skip_paths.contains(&relative) {
                 continue;
             }
             let metadata = match entry.metadata() {
                 Ok(metadata) => metadata,
                 Err(error) => {
-                    report.errors += 1;
-                    report.last_error_code = Some(IO_ERROR);
-                    events.error(IO_ERROR, &format!("failed to inspect {relative}: {error}"));
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("failed to inspect {relative}: {error}"),
+                    );
                     continue;
                 }
             };
             if !metadata.is_file() {
-                continue;
-            }
-            if metadata.len() > MAX_TRANSFER_BYTES {
-                report.errors += 1;
-                report.last_error_code = Some(IO_ERROR);
-                events.error(
-                    IO_ERROR,
-                    &format!("{relative} exceeds the 64 MiB in-memory transfer limit"),
+                complete = false;
+                report_scan_error(
+                    report,
+                    events,
+                    format!("{relative} is no longer a regular file"),
                 );
                 continue;
             }
-            let content = match fs::read(path) {
+            if metadata.len() > MAX_TRANSFER_BYTES {
+                complete = false;
+                report_scan_error(
+                    report,
+                    events,
+                    format!("{relative} exceeds the 64 MiB in-memory transfer limit"),
+                );
+                continue;
+            }
+            let resolved = match fs_safe::resolve_for_read(&canonical, &relative) {
+                Ok(path) => path,
+                Err(error) => {
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("refusing to read {relative}: {error}"),
+                    );
+                    continue;
+                }
+            };
+            let content = match fs::read(&resolved) {
                 Ok(content) => content,
                 Err(error) => {
-                    report.errors += 1;
-                    report.last_error_code = Some(IO_ERROR);
-                    events.error(IO_ERROR, &format!("failed to read {relative}: {error}"));
+                    complete = false;
+                    report_scan_error(
+                        report,
+                        events,
+                        format!("failed to read {relative}: {error}"),
+                    );
                     continue;
                 }
             };
             files.insert(
                 relative,
                 LocalFile {
-                    abs_path: path.to_path_buf(),
                     md5: md5_hex(&content),
                     modified_ms: metadata_ms(&metadata).unwrap_or(0),
                 },
             );
         }
     }
-    files
+    LocalScan { files, complete }
 }
 
 fn make_base(
@@ -897,7 +1185,7 @@ struct LocalBytes {
 }
 
 fn read_local_file(vault_root: &Path, relative: &str) -> Result<LocalBytes, DriveFailure> {
-    let path = vault_root.join(relative);
+    let path = fs_safe::resolve_for_read(vault_root, relative)?;
     let bytes = read_local_bytes(&path)?;
     Ok(LocalBytes {
         md5: md5_hex(&bytes),
@@ -906,79 +1194,35 @@ fn read_local_file(vault_root: &Path, relative: &str) -> Result<LocalBytes, Driv
     })
 }
 
-fn write_bytes_atomic(path: &Path, content: &[u8]) -> Result<(), DriveFailure> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| {
-            DriveFailure::io(format!("failed to create {}: {error}", parent.display()))
-        })?;
+fn trash_parent_relative(relative: &str) -> String {
+    let parent = parent_relative(relative);
+    if parent.is_empty() {
+        ".trash".to_owned()
+    } else {
+        format!(".trash/{parent}")
     }
-    let suffix = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_owned());
-    let temp = path.with_file_name(format!(
-        ".{file_name}.souris-tmp-{}-{suffix}",
-        std::process::id()
-    ));
-    {
-        let mut file = fs::File::create(&temp).map_err(|error| {
-            DriveFailure::io(format!("failed to create {}: {error}", temp.display()))
-        })?;
-        file.write_all(content)
-            .map_err(|error| DriveFailure::io(format!("failed to write {file_name}: {error}")))?;
-        file.sync_all().ok();
-    }
-    if let Err(first) = fs::rename(&temp, path) {
-        if path.exists() {
-            fs::remove_file(path).map_err(|error| {
-                let _ = fs::remove_file(&temp);
-                DriveFailure::io(format!("failed to replace {file_name}: {error}"))
-            })?;
-            fs::rename(&temp, path).map_err(|error| {
-                let _ = fs::remove_file(&temp);
-                DriveFailure::io(format!("failed to replace {file_name}: {error}"))
-            })?;
-        } else {
-            let _ = fs::remove_file(&temp);
-            return Err(DriveFailure::io(format!(
-                "failed to write {file_name}: {first}"
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn move_local_to_trash(vault_root: &Path, relative: &str, now_ms: i64) -> Result<(), DriveFailure> {
-    let source = vault_root.join(relative);
-    let mut destination = vault_root.join(".trash").join(relative);
-    if destination.exists() {
-        let parent = destination
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| vault_root.join(".trash"));
-        let existing: Vec<String> = fs::read_dir(&parent)
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let name = conflict_copy_name_unique(file_name(relative), conflict_time(now_ms), existing);
-        destination = parent.join(name);
-    }
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent).map_err(|error| {
-            DriveFailure::io(format!("failed to create the local trash: {error}"))
-        })?;
-    }
-    fs::rename(&source, &destination).map_err(|error| {
-        DriveFailure::io(format!(
-            "failed to move {relative} to the local trash: {error}"
-        ))
-    })?;
-    Ok(())
+    fs_safe::reject_trash_symlink(vault_root)?;
+    let parent = parent_relative(relative);
+    let trash_parent = trash_parent_relative(relative);
+    let existing = fs_safe::list_dir(vault_root, &trash_parent).unwrap_or_default();
+    let original = file_name(relative);
+    let name = if existing
+        .iter()
+        .any(|entry| entry.eq_ignore_ascii_case(original))
+    {
+        conflict_copy_name_unique(original, conflict_time(now_ms), existing)
+    } else {
+        original.to_owned()
+    };
+    let destination = if parent.is_empty() {
+        format!(".trash/{name}")
+    } else {
+        format!(".trash/{parent}/{name}")
+    };
+    fs_safe::move_file(vault_root, relative, &destination)
 }
 
 fn remove_local_copy(
@@ -989,13 +1233,13 @@ fn remove_local_copy(
     if path == conflict_path {
         return Ok(());
     }
-    match fs::remove_file(vault_root.join(conflict_path)) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(DriveFailure::io(format!(
-            "failed to remove the conflict copy {conflict_path}: {error}"
-        ))),
+    if !validate_conflict_pair(path, conflict_path) {
+        return Err(DriveFailure::new(
+            CONTENT_CONFLICT,
+            "refusing to remove an invalid conflict copy path",
+        ));
     }
+    fs_safe::remove_file(vault_root, conflict_path)
 }
 
 async fn ensure_remote_dir<R: RemoteBackend>(
@@ -1043,18 +1287,21 @@ fn unique_conflict_path(
 ) -> String {
     let parent = parent_relative(relative);
     let mut existing: Vec<String> = child_names(listing, &parent).into_iter().collect();
-    let local_parent = if parent.is_empty() {
-        vault_root.to_path_buf()
+    let local_names = if parent.is_empty() {
+        fs_safe::canonical_root(vault_root)
+            .ok()
+            .and_then(|root| fs::read_dir(root).ok())
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
     } else {
-        vault_root.join(&parent)
+        fs_safe::list_dir(vault_root, &parent).unwrap_or_default()
     };
-    if let Ok(entries) = fs::read_dir(local_parent) {
-        existing.extend(
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.file_name().to_string_lossy().into_owned()),
-        );
-    }
+    existing.extend(local_names);
     let name = conflict_copy_name_unique(file_name(relative), conflict_time(now_ms), existing);
     if parent.is_empty() {
         name
@@ -1144,6 +1391,7 @@ pub(crate) fn mime_for_path(path: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::path::PathBuf;
     use std::sync::Mutex;
 
     use souris_drive::{BaseState, SyncSelection};
@@ -1170,6 +1418,8 @@ mod tests {
     #[derive(Default)]
     struct MemoryBackend {
         drive: Mutex<FakeDrive>,
+        mutate_before_download: Mutex<Option<(PathBuf, Vec<u8>)>>,
+        mutate_before_stat: Mutex<Option<Vec<u8>>>,
     }
 
     impl MemoryBackend {
@@ -1319,13 +1569,42 @@ mod tests {
             Ok(id)
         }
 
-        async fn download(&self, file_id: &str) -> Result<Vec<u8>, DriveFailure> {
+        async fn download(&self, file_id: &str, max_bytes: u64) -> Result<Vec<u8>, DriveFailure> {
+            if let Some((path, content)) = self.mutate_before_download.lock().unwrap().take() {
+                fs::write(path, content).unwrap();
+            }
             let drive = self.drive.lock().unwrap();
-            drive
+            let content = drive
                 .files
                 .get(file_id)
                 .map(|file| file.content.clone())
-                .ok_or_else(|| DriveFailure::new(DRIVE_ERROR, "missing fake file"))
+                .ok_or_else(|| DriveFailure::new(DRIVE_ERROR, "missing fake file"))?;
+            if content.len() as u64 > max_bytes {
+                return Err(DriveFailure::new(
+                    DOWNLOAD_TOO_LARGE,
+                    "fake download exceeded the limit",
+                ));
+            }
+            Ok(content)
+        }
+
+        async fn stat(&self, file_id: &str) -> Result<RemoteFileInfo, DriveFailure> {
+            let mutation = self.mutate_before_stat.lock().unwrap().take();
+            let mut drive = self.drive.lock().unwrap();
+            let file = drive
+                .files
+                .get_mut(file_id)
+                .ok_or_else(|| DriveFailure::new(DRIVE_ERROR, "missing fake file"))?;
+            if let Some(content) = mutation {
+                file.content = content;
+                file.modified_ms += 10;
+            }
+            Ok(RemoteFileInfo {
+                id: file.id.clone(),
+                md5: Some(md5_hex(&file.content)),
+                modified_ms: Some(file.modified_ms),
+                size: Some(file.content.len() as u64),
+            })
         }
 
         async fn upload_new(
@@ -1388,10 +1667,36 @@ mod tests {
             .with_exclude(DEFAULT_EXCLUDES)
     }
 
+    fn ensure_vault_roots(root: &Path) {
+        for directory in ["notes", "drawings", "canvases", "assets"] {
+            fs::create_dir_all(root.join(directory)).unwrap();
+        }
+    }
+
     fn write_file(root: &Path, relative: &str, content: &[u8]) {
+        ensure_vault_roots(root);
         let path = root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
+    }
+
+    fn sync_input<'a>(
+        root: &'a Path,
+        selection: &'a SyncSelection,
+        bases: &'a BTreeMap<String, BaseState>,
+        now_ms: i64,
+    ) -> SyncInput<'a> {
+        SyncInput {
+            vault_root: root,
+            selection,
+            root_id: "root",
+            bases,
+            existing_conflicts: &[],
+            now_ms,
+            confirm_mass_deletion: false,
+            max_transfer_bytes: MAX_TRANSFER_BYTES,
+            max_sync_transfer_bytes: MAX_SYNC_TRANSFER_BYTES,
+        }
     }
 
     #[tokio::test]
@@ -1412,6 +1717,9 @@ mod tests {
                 bases: &bases,
                 existing_conflicts: &[],
                 now_ms: 10,
+                confirm_mass_deletion: false,
+                max_transfer_bytes: MAX_TRANSFER_BYTES,
+                max_sync_transfer_bytes: MAX_SYNC_TRANSFER_BYTES,
             },
         )
         .await
@@ -1426,6 +1734,7 @@ mod tests {
     async fn remote_only_files_are_downloaded_into_the_vault() {
         let directory = tempdir().unwrap();
         let root = directory.path();
+        ensure_vault_roots(root);
         let backend = MemoryBackend::default();
         backend.seed("notes/b.md", b"# Bravo\n");
 
@@ -1439,6 +1748,9 @@ mod tests {
                 bases: &BTreeMap::new(),
                 existing_conflicts: &[],
                 now_ms: 10,
+                confirm_mass_deletion: false,
+                max_transfer_bytes: MAX_TRANSFER_BYTES,
+                max_sync_transfer_bytes: MAX_SYNC_TRANSFER_BYTES,
             },
         )
         .await
@@ -1466,6 +1778,9 @@ mod tests {
                 bases: &BTreeMap::new(),
                 existing_conflicts: &[],
                 now_ms: 10,
+                confirm_mass_deletion: false,
+                max_transfer_bytes: MAX_TRANSFER_BYTES,
+                max_sync_transfer_bytes: MAX_SYNC_TRANSFER_BYTES,
             },
         )
         .await
@@ -1496,6 +1811,9 @@ mod tests {
                 bases: &bases,
                 existing_conflicts: &[],
                 now_ms: 1_700_000_000_000,
+                confirm_mass_deletion: false,
+                max_transfer_bytes: MAX_TRANSFER_BYTES,
+                max_sync_transfer_bytes: MAX_SYNC_TRANSFER_BYTES,
             },
         )
         .await
@@ -1529,20 +1847,10 @@ mod tests {
             BaseState::new(md5_hex(b"same")),
         );
 
-        let report = run_sync(
-            &backend,
-            &NoopEvents,
-            SyncInput {
-                vault_root: root,
-                selection: &selection(),
-                root_id: "root",
-                bases: &bases,
-                existing_conflicts: &[],
-                now_ms: 20,
-            },
-        )
-        .await
-        .unwrap();
+        let selection = selection();
+        let mut input = sync_input(root, &selection, &bases, 20);
+        input.confirm_mass_deletion = true;
+        let report = run_sync(&backend, &NoopEvents, input).await.unwrap();
 
         assert_eq!(report.tombstones.len(), 2);
         assert!(backend.raw_file("notes/remote.md").is_none());
@@ -1571,6 +1879,9 @@ mod tests {
                 bases: &BTreeMap::new(),
                 existing_conflicts: &[],
                 now_ms: 10,
+                confirm_mass_deletion: false,
+                max_transfer_bytes: MAX_TRANSFER_BYTES,
+                max_sync_transfer_bytes: MAX_SYNC_TRANSFER_BYTES,
             },
         )
         .await
@@ -1623,6 +1934,218 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn missing_selected_roots_abort_without_deleting_remote_files() {
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        ensure_vault_roots(root);
+        fs::remove_dir(root.join("drawings")).unwrap();
+        let backend = MemoryBackend::default();
+        backend.seed("notes/keep.md", b"keep");
+        let mut bases = BTreeMap::new();
+        bases.insert("notes/keep.md".to_owned(), BaseState::new(md5_hex(b"keep")));
+        let selection = selection();
+
+        let error = run_sync(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 10),
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(error.code, SYNC_INCOMPLETE);
+        assert_eq!(backend.raw_file("notes/keep.md").unwrap(), b"keep");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unreadable_files_and_directories_abort_before_deletion() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        write_file(root, "notes/locked.md", b"locked");
+        let locked = root.join("notes/locked.md");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read(&locked).is_ok() {
+            // Privileged test runners bypass file permissions.
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+            return;
+        }
+        let backend = MemoryBackend::default();
+        backend.seed("notes/remote.md", b"remote");
+        let mut bases = BTreeMap::new();
+        bases.insert(
+            "notes/remote.md".to_owned(),
+            BaseState::new(md5_hex(b"remote")),
+        );
+        let selection = selection();
+        let error = run_sync(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 10),
+        )
+        .await
+        .unwrap_err();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(error.code, SYNC_INCOMPLETE);
+        assert_eq!(backend.raw_file("notes/remote.md").unwrap(), b"remote");
+
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        write_file(root, "notes/secret/a.md", b"secret");
+        let locked_dir = root.join("notes/secret");
+        fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read_dir(&locked_dir).is_ok() {
+            fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o700)).unwrap();
+            return;
+        }
+        let backend = MemoryBackend::default();
+        backend.seed("notes/remote.md", b"remote");
+        let error = run_sync(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 10),
+        )
+        .await
+        .unwrap_err();
+        fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(error.code, SYNC_INCOMPLETE);
+        assert_eq!(backend.raw_file("notes/remote.md").unwrap(), b"remote");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlink_replaced_files_abort_before_deletion() {
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        ensure_vault_roots(root);
+        let outside = directory.path().join("outside.md");
+        fs::write(&outside, b"outside").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("notes/a.md")).unwrap();
+        let backend = MemoryBackend::default();
+        backend.seed("notes/a.md", b"remote");
+        let mut bases = BTreeMap::new();
+        bases.insert("notes/a.md".to_owned(), BaseState::new(md5_hex(b"remote")));
+        let selection = selection();
+
+        let error = run_sync(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 10),
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(error.code, SYNC_INCOMPLETE);
+        assert_eq!(backend.raw_file("notes/a.md").unwrap(), b"remote");
+        assert_eq!(fs::read(&outside).unwrap(), b"outside");
+    }
+
+    #[tokio::test]
+    async fn mass_remote_deletions_require_explicit_confirmation() {
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        ensure_vault_roots(root);
+        let backend = MemoryBackend::default();
+        let mut bases = BTreeMap::new();
+        for index in 0..11 {
+            let path = format!("notes/{index}.md");
+            backend.seed(&path, b"unchanged");
+            bases.insert(path, BaseState::new(md5_hex(b"unchanged")));
+        }
+        let selection = selection();
+
+        let error = run_sync(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 10),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, MASS_DELETION_BLOCKED);
+        assert_eq!(backend.snapshot().len(), 11);
+
+        let mut input = sync_input(root, &selection, &bases, 11);
+        input.confirm_mass_deletion = true;
+        let report = run_sync(&backend, &NoopEvents, input).await.unwrap();
+        assert_eq!(report.tombstones.len(), 11);
+        assert!(backend.snapshot().is_empty());
+    }
+
+    #[tokio::test]
+    async fn local_change_during_download_creates_a_conflict_instead_of_overwriting() {
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        ensure_vault_roots(root);
+        let backend = MemoryBackend::default();
+        backend.seed("notes/a.md", b"remote");
+        *backend.mutate_before_download.lock().unwrap() =
+            Some((root.join("notes/a.md"), b"sneaky local".to_vec()));
+        let selection = selection();
+
+        let report = run_sync(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &BTreeMap::new(), 1_700_000_000_000),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(report.conflicts, 1);
+        assert_eq!(
+            report.new_conflicts[0].reason,
+            "local_changed_before_overwrite"
+        );
+        assert_eq!(fs::read(root.join("notes/a.md")).unwrap(), b"sneaky local");
+        assert_eq!(
+            fs::read(root.join(&report.new_conflicts[0].conflict_path)).unwrap(),
+            b"sneaky local"
+        );
+        assert_eq!(backend.raw_file("notes/a.md").unwrap(), b"remote");
+    }
+
+    #[tokio::test]
+    async fn remote_change_before_trash_surfaces_a_conflict() {
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        ensure_vault_roots(root);
+        let backend = MemoryBackend::default();
+        backend.seed("notes/gone.md", b"old");
+        *backend.mutate_before_stat.lock().unwrap() = Some(b"changed".to_vec());
+        let mut bases = BTreeMap::new();
+        bases.insert("notes/gone.md".to_owned(), BaseState::new(md5_hex(b"old")));
+        let selection = selection();
+
+        let mut input = sync_input(root, &selection, &bases, 10);
+        input.confirm_mass_deletion = true;
+        let report = run_sync(&backend, &NoopEvents, input).await.unwrap();
+
+        assert_eq!(report.tombstones.len(), 0);
+        assert_eq!(report.last_error_code, Some(CONTENT_CONFLICT));
+        assert_eq!(backend.raw_file("notes/gone.md").unwrap(), b"changed");
+    }
+
+    #[tokio::test]
+    async fn oversized_downloads_are_rejected_before_writing() {
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        ensure_vault_roots(root);
+        let backend = MemoryBackend::default();
+        backend.seed("notes/big.md", b"more than four bytes");
+        let selection = selection();
+        let bases = BTreeMap::new();
+        let mut input = sync_input(root, &selection, &bases, 10);
+        input.max_transfer_bytes = 4;
+
+        let report = run_sync(&backend, &NoopEvents, input).await.unwrap();
+
+        assert_eq!(report.downloaded, 0);
+        assert_eq!(report.last_error_code, Some(DOWNLOAD_TOO_LARGE));
+        assert!(!root.join("notes/big.md").exists());
+    }
+
     #[test]
     fn conflict_resolution_parser_defaults_to_keep_both() {
         assert_eq!(
@@ -1638,6 +2161,27 @@ mod tests {
             ConflictResolution::Remote
         );
         assert!(ConflictResolution::parse(Some("overwrite")).is_err());
+    }
+
+    #[test]
+    fn app_root_validation_requires_the_expected_folder_and_ownership() {
+        let mut details = souris_drive::DriveFileDetails {
+            id: "folder".to_owned(),
+            name: Some(APP_FOLDER_NAME.to_owned()),
+            mime_type: Some(souris_drive::FOLDER_MIME_TYPE.to_owned()),
+            owned_by_me: Some(true),
+            ..souris_drive::DriveFileDetails::default()
+        };
+        assert!(is_valid_app_root(&details));
+
+        details.name = Some("Other".to_owned());
+        assert!(!is_valid_app_root(&details));
+        details.name = Some(APP_FOLDER_NAME.to_owned());
+        details.owned_by_me = Some(false);
+        assert!(!is_valid_app_root(&details));
+        details.owned_by_me = Some(true);
+        details.mime_type = Some("text/plain".to_owned());
+        assert!(!is_valid_app_root(&details));
     }
 
     #[test]

@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_MESSAGE_BYTES,
+  PING_RATE_LIMIT,
+  SOCKET_IDLE_TIMEOUT_MS,
+  SUBSCRIBE_RATE_LIMIT,
+  UNSUBSCRIBE_RATE_LIMIT,
+  consumePingRate,
   consumePublishRate,
+  consumeSubscribeRate,
+  consumeUnsubscribeRate,
   createPublishRateState,
+  isSocketIdle,
   isValidRoomId,
   isValidRoomTopic,
   parseClientMessage,
@@ -209,6 +217,50 @@ describe("publish rate limiting", () => {
       allowed: true,
       state: { windowStart: 2000, count: 1 },
     });
+  });
+});
+
+describe("control message rate limiting", () => {
+  it("limits ping, subscribe, and unsubscribe per connection", () => {
+    const now = 5_000;
+    let ping = createPublishRateState(now);
+    let subscribe = createPublishRateState(now);
+    let unsubscribe = createPublishRateState(now);
+
+    for (let index = 0; index < PING_RATE_LIMIT; index += 1) {
+      const result = consumePingRate(ping, now);
+      expect(result.allowed).toBe(true);
+      ping = result.state;
+    }
+    expect(consumePingRate(ping, now).allowed).toBe(false);
+
+    for (let index = 0; index < SUBSCRIBE_RATE_LIMIT; index += 1) {
+      const result = consumeSubscribeRate(subscribe, now);
+      expect(result.allowed).toBe(true);
+      subscribe = result.state;
+    }
+    expect(consumeSubscribeRate(subscribe, now).allowed).toBe(false);
+
+    for (let index = 0; index < UNSUBSCRIBE_RATE_LIMIT; index += 1) {
+      const result = consumeUnsubscribeRate(unsubscribe, now);
+      expect(result.allowed).toBe(true);
+      unsubscribe = result.state;
+    }
+    expect(consumeUnsubscribeRate(unsubscribe, now).allowed).toBe(false);
+  });
+
+  it("resets control limits after the window", () => {
+    const state = { windowStart: 1_000, count: PING_RATE_LIMIT };
+    expect(consumePingRate(state, 1_000 + 10_000).allowed).toBe(true);
+  });
+});
+
+describe("idle socket detection", () => {
+  it("treats stale and invalid activity as idle", () => {
+    const now = 100_000;
+    expect(isSocketIdle(now - SOCKET_IDLE_TIMEOUT_MS, now)).toBe(false);
+    expect(isSocketIdle(now - SOCKET_IDLE_TIMEOUT_MS - 1, now)).toBe(true);
+    expect(isSocketIdle(Number.NaN, now)).toBe(true);
   });
 });
 

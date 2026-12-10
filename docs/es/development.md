@@ -14,7 +14,7 @@ SourisBoard está en desarrollo temprano. El repositorio contiene:
 - Interfaz y documentación bilingües inglés/español.
 - Comprobaciones de frontend, Rust, Worker, i18n, documentación y CI.
 
-El repositorio todavía no contiene instaladores, firma de código, actualizador, pruebas de extremo a extremo con Playwright, pruebas de regresión visual, vista de grafo ni incrustación de Excalidraw dentro de notas. No presentes esas funciones como disponibles.
+El repositorio incluye un flujo de publicación manual que genera artefactos AppImage, deb y NSIS sin firmar. Todavía no contiene firma de código, actualizador, versión pública, pruebas de extremo a extremo con Playwright, pruebas de regresión visual, vista de grafo ni incrustación de Excalidraw dentro de notas. No presentes esas funciones como disponibles.
 
 ## Requisitos
 
@@ -60,6 +60,7 @@ El shell del navegador no puede realizar operaciones de vault, notas, dibujos, l
 | `infra/cloudflare/`           | Worker de señalización, Durable Object, pruebas de protocolo                                           |
 | `tests/e2e/`, `tests/visual/` | Reservados para suites de Playwright y visuales                                                        |
 | `scripts/`                    | `check-i18n.mjs` y `check-docs.mjs`                                                                    |
+| `.github/workflows/`          | Comprobaciones de CI y flujo de publicación manual de artefactos sin firmar                            |
 
 Consulta [Arquitectura](architecture.md) para la superficie de comandos y el modelo de datos.
 
@@ -142,7 +143,9 @@ Si un comando falla, informa del primer error en lugar de ocultarlo. No añadas 
 - **Rust:** comprobación de formato, Clippy con avisos como errores y `cargo test --workspace --locked`.
 - **Seguridad:** `pnpm audit --prod --audit-level=high`, auditoría RustSec y `cargo-deny` para avisos, prohibiciones, licencias y fuentes.
 
-Los trabajos de instaladores, firma y actualizador de Tauri siguen desactivados. `bundle.active` es `false` y no hay secretos de firma ni de actualización configurados.
+Las auditorías de dependencias de JavaScript y Rust están limpias para el árbol actual, y el endurecimiento de seguridad está implementado para las protecciones de sincronización de Drive, la validación de enlaces de colaboración y los límites de abuso del Worker.
+
+El empaquetado de escritorio está configurado pero es manual. `src-tauri/tauri.conf.json` habilita los paquetes `appimage`, `deb` y `nsis`. `.github/workflows/release.yml` comprueba la coherencia de versiones, genera artefactos sin firmar en Linux y Windows, les aplica pruebas de humo, escribe sumas SHA-256 y sube los artefactos del flujo de trabajo. Nunca crea una versión en GitHub. La firma de código, la notarización, las claves y el endpoint del actualizador y una versión pública siguen siendo tareas de la persona responsable; no hay secretos de firma ni de actualización configurados.
 
 ## Localización
 
@@ -173,7 +176,7 @@ La siguiente configuración es instalación intencionada del usuario y no debe i
 - Cloudflare Pages, Worker, Durable Object y secretos.
 - Proyecto OAuth de Google Cloud, pantalla de consentimiento y cliente de escritorio.
 - Servicio TURN opcional y credenciales.
-- Certificados de firma de código para Windows/Linux y claves de publicación.
+- Certificados de firma de código para Windows/Linux, claves de firma del actualizador y claves de publicación.
 
 Consulta [Colaboración](collaboration.md) y [Google Drive](google-drive.md). Usa marcadores de posición hasta que existan valores reales. Nunca confirmes credenciales, tokens ni claves privadas.
 

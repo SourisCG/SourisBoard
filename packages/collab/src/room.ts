@@ -16,6 +16,7 @@ export interface RoomInfo {
 
 export type CollabErrorCode =
   | "collab_invalid_base_url"
+  | "collab_insecure_url"
   | "collab_invalid_room_id"
   | "collab_invalid_room_key"
   | "collab_random_unavailable";
@@ -81,6 +82,17 @@ export function isRoomKey(value: string): boolean {
   return value.length <= MAX_ROOM_KEY_LENGTH && ROOM_KEY_PATTERN.test(value);
 }
 
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+export function isLocalDevHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return LOOPBACK_HOSTNAMES.has(normalized) || normalized.endsWith(".localhost");
+}
+
+function isSecureProtocol(url: URL): boolean {
+  return url.protocol === "https:";
+}
+
 export function isRoomInfo(value: unknown): value is RoomInfo {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -111,6 +123,12 @@ export function normalizeBaseUrl(baseUrl: string): string {
     throw new CollabError("collab_invalid_base_url");
   }
   if (!url.hostname) {
+    throw new CollabError("collab_invalid_base_url");
+  }
+  if (!isSecureProtocol(url) && !isLocalDevHostname(url.hostname)) {
+    throw new CollabError("collab_insecure_url");
+  }
+  if (url.username || url.password) {
     throw new CollabError("collab_invalid_base_url");
   }
 
@@ -173,12 +191,28 @@ function splitCode(value: string): RoomInfo | null {
   return candidateRoom(value.slice(0, separator), value.slice(separator + 1));
 }
 
-function parseCustomRoomUrl(input: string): RoomInfo | null {
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
-    return null;
+export interface ParsedRoomInput {
+  room: RoomInfo;
+  baseUrl: string | null;
+}
+
+export type RoomInputFailureCode =
+  | "collab_invalid_room_input"
+  | "collab_insecure_url"
+  | "collab_key_in_query"
+  | "collab_invalid_room_id"
+  | "collab_invalid_room_key";
+
+export type RoomInputParseResult =
+  ({ ok: true } & ParsedRoomInput) | { ok: false; code: RoomInputFailureCode };
+
+function fragmentKey(url: URL): string {
+  return url.hash.startsWith("#") ? decode(url.hash.slice(1)) : "";
+}
+
+function parseCustomRoomUrl(url: URL): RoomInputParseResult {
+  if (url.searchParams.has("key")) {
+    return { ok: false, code: "collab_key_in_query" };
   }
 
   const segments = url.pathname
@@ -187,10 +221,7 @@ function parseCustomRoomUrl(input: string): RoomInfo | null {
     .map((segment) => decode(segment));
 
   let roomId = "";
-  let roomKey = url.hash.startsWith("#") ? decode(url.hash.slice(1)) : "";
-  if (!roomKey) {
-    roomKey = url.searchParams.get("key") ?? "";
-  }
+  let roomKey = fragmentKey(url);
 
   if (url.hostname.toLowerCase() === "room") {
     roomId = segments[0] ?? "";
@@ -207,7 +238,7 @@ function parseCustomRoomUrl(input: string): RoomInfo | null {
   if (roomId.includes(":")) {
     const combined = splitCode(roomId);
     if (combined) {
-      return combined;
+      return { ok: true, room: combined, baseUrl: null };
     }
   }
   if (!roomKey && segments.length > 0) {
@@ -215,20 +246,24 @@ function parseCustomRoomUrl(input: string): RoomInfo | null {
     if (last.includes(":")) {
       const combined = splitCode(last);
       if (combined) {
-        return combined;
+        return { ok: true, room: combined, baseUrl: null };
       }
     }
   }
 
-  return candidateRoom(roomId, roomKey);
+  const room = candidateRoom(roomId, roomKey);
+  if (!room) {
+    return { ok: false, code: "collab_invalid_room_input" };
+  }
+  return { ok: true, room, baseUrl: null };
 }
 
-function parseHttpRoomUrl(input: string): RoomInfo | null {
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
-    return null;
+function parseHttpRoomUrl(url: URL): RoomInputParseResult {
+  if (url.searchParams.has("key")) {
+    return { ok: false, code: "collab_key_in_query" };
+  }
+  if (!isSecureProtocol(url) && !isLocalDevHostname(url.hostname)) {
+    return { ok: false, code: "collab_insecure_url" };
   }
 
   const segments = url.pathname
@@ -244,27 +279,62 @@ function parseHttpRoomUrl(input: string): RoomInfo | null {
     roomId = segments[segments.length - 1];
   }
 
-  let roomKey = url.hash.startsWith("#") ? decode(url.hash.slice(1)) : "";
-  if (!roomKey) {
-    roomKey = url.searchParams.get("key") ?? "";
+  const roomKey = fragmentKey(url);
+  const room = candidateRoom(roomId, roomKey);
+  if (!room) {
+    return { ok: false, code: "collab_invalid_room_input" };
   }
 
-  return candidateRoom(roomId, roomKey);
+  return { ok: true, room, baseUrl: normalizeBaseUrl(url.origin) };
 }
 
-export function parseRoomInput(input: string): RoomInfo | null {
+export function parseRoomInputResult(input: string): RoomInputParseResult {
   const value = input.trim();
   if (!value) {
-    return null;
+    return { ok: false, code: "collab_invalid_room_input" };
   }
 
   if (/^sourisboard:/i.test(value)) {
-    return parseCustomRoomUrl(value);
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return { ok: false, code: "collab_invalid_room_input" };
+    }
+    return parseCustomRoomUrl(url);
   }
 
   if (/^https?:\/\//i.test(value)) {
-    return parseHttpRoomUrl(value);
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return { ok: false, code: "collab_invalid_room_input" };
+    }
+    return parseHttpRoomUrl(url);
   }
 
-  return splitCode(value);
+  if (/^(?:wss?|ftp|file|data|javascript):/i.test(value)) {
+    return { ok: false, code: "collab_insecure_url" };
+  }
+
+  const combined = splitCode(value);
+  if (!combined) {
+    return { ok: false, code: "collab_invalid_room_input" };
+  }
+  return { ok: true, room: combined, baseUrl: null };
+}
+
+export function parseRoomInput(input: string): RoomInfo | null {
+  const result = parseRoomInputResult(input);
+  return result.ok ? result.room : null;
+}
+
+export function roomUrlHost(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    return url.host.toLowerCase();
+  } catch {
+    return null;
+  }
 }

@@ -331,7 +331,8 @@
     "reasons": {
       "bothCreatedDifferent": "Both sides created different content",
       "bothModified": "Both sides modified the file",
-      "remoteDeletedLocalModified": "Remote copy was deleted while the local file changed"
+      "remoteDeletedLocalModified": "Remote copy was deleted while the local file changed",
+      "localChangedBeforeOverwrite": "The local file changed during sync; its content was preserved in a conflict copy instead of being overwritten. Review and resolve the conflict, then retry."
     }
   },
   "favorites": {
@@ -359,8 +360,8 @@
     "close": "Close settings",
     "collab": "Live collaboration",
     "collabBaseUrlLabel": "Collaboration server",
-    "collabBaseUrlHint": "HTTPS origin used for room links and WebRTC signaling. Leave empty to use the build default.",
-    "collabBaseUrlInvalid": "Enter a valid http(s) origin, for example https://collab.example.com.",
+    "collabBaseUrlHint": "HTTPS origin used for room links and WebRTC signaling. Plain http:// is only accepted for localhost development. Leave empty to use the build default.",
+    "collabBaseUrlInvalid": "Enter a valid https origin, for example https://collab.example.com. Plain http:// is only allowed for localhost development.",
     "collabBaseUrlSaved": "Collaboration server saved.",
     "collabBaseUrlSave": "Save server"
   },
@@ -401,7 +402,11 @@
     "rateLimited": "Google Drive is rate limiting requests. Wait a moment and try again.",
     "forbidden": "Google Drive denied access to this file or folder.",
     "driveError": "Google Drive could not complete the request.",
-    "syncInProgress": "A sync is already running. Wait for it to finish."
+    "syncInProgress": "A sync is already running. Wait for it to finish.",
+    "syncIncomplete": "Sync aborted to avoid data loss because the local vault scan was incomplete. Check folder permissions and unreadable files, then retry.",
+    "massDeletionBlocked": "Sync aborted to avoid data loss because it would delete many Drive files at once. Check your folder selection and that the vault is fully available, then retry.",
+    "downloadTooLarge": "Sync aborted to avoid data loss because a Drive file exceeds the 64 MiB limit. Reduce or exclude the file, then retry.",
+    "contentTooLarge": "The operation stopped to avoid data loss because a file exceeds the 64 MiB limit. Reduce or exclude the file, then retry."
   },
   "uiLab": {
     "title": "UI Lab",
@@ -464,6 +469,9 @@
     "openSettings": "Open settings",
     "baseUrlMissing": "Set a collaboration server in Settings before creating or joining a room.",
     "invalidRoom": "That room link or code is not valid. Check that the full link includes the key after #.",
+    "insecureUrl": "That room link uses an insecure protocol. Use an https:// link (http:// is only allowed for localhost development).",
+    "keyInQuery": "The room key must stay in the link fragment after #. Links with ?key= are not accepted for security reasons.",
+    "hostMismatch": "That invite belongs to a different collaboration server. Use a link from your configured server or update the collaboration server in Settings to match the invite host.",
     "editorNotReady": "The drawing editor is not ready yet. Try again in a moment.",
     "startFailed": "The collaboration session could not be started. Check your connection and the collaboration server."
   }

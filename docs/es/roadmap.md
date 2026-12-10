@@ -54,6 +54,7 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 - Página estática para compartir con lobby, participantes, seguimiento, tema e idioma.
 - Señalización con Cloudflare Worker y Durable Object con pruebas de protocolo.
 - Clave de sala en el fragmento de la URL usada como contraseña de y-webrtc.
+- Validación de enlaces que rechaza URL inseguras fuera de localhost, claves en la cadena de consulta e invitaciones de otro host.
 - Servidores ICE adicionales opcionales en la API de sesión.
 
 ### Google Drive
@@ -64,12 +65,22 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 - Carpeta `SourisBoard` en Mi unidad.
 - Copias de conflicto y resolución conservar-local/conservar-remoto/conservar-ambos.
 - Propagación conservadora de borrados y papelera local.
+- Protecciones de sincronización que abortan ante un escaneo local incompleto o un borrado remoto masivo antes de cambiar archivos.
+- Cambios locales detectados durante una descarga conservados como copias de conflicto en lugar de sobrescribirse.
 - Espacio de Drive con conexión, cuota, selección, progreso de sincronización y conflictos.
+
+### Empaquetado y publicación
+
+- Flujo de publicación manual para artefactos AppImage, deb y NSIS sin firmar.
+- Comprobación de coherencia de versiones, pruebas de humo de los paquetes, sumas SHA-256 y subida de artefactos del flujo de trabajo.
+- Empaquetado configurado para `appimage`, `deb` y `nsis`; el flujo de trabajo nunca crea una versión en GitHub.
 
 ### Calidad y documentación
 
 - Pruebas de frontend, Rust, host, Worker y propiedades.
 - CI para web, share, Worker, Rust, auditorías de seguridad y cargo-deny.
+- Auditorías de dependencias de JavaScript y Rust limpias para el árbol actual.
+- Endurecimiento de seguridad para las protecciones de sincronización de Drive, la validación de enlaces de colaboración y los límites de abuso del Worker.
 - Scripts de paridad de idiomas y documentación.
 - README, guía de usuario, arquitectura, desarrollo, pruebas, colaboración, Drive, hoja de ruta, contribución, seguridad y registro de cambios bilingües.
 
@@ -79,6 +90,7 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 - Cloudflare Pages, Worker, Durable Object, dominio propio y señalización `wss://` del mismo origen en un despliegue real.
 - Comportamiento de TURN en redes restrictivas. La API acepta servidores ICE, pero la interfaz de escritorio no tiene ajustes de TURN.
 - Pruebas manuales de escritorio en Windows y Linux.
+- El flujo de publicación manual en runners Linux y Windows alojados en GitHub y los artefactos sin firmar resultantes.
 - Rendimiento con vaults grandes y el límite de 64 MiB por archivo.
 - Revisión de accesibilidad y localización de todos los flujos de escritorio y de la página para compartir.
 
@@ -97,10 +109,9 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 
 ### Publicación y validación
 
-- Instaladores para Windows y Linux.
 - Firma de código y notarización o firma equivalente por plataforma.
 - Actualizador y canales de publicación.
-- Artefactos de publicación reproducibles y pruebas de humo de artefactos.
+- Artefactos de publicación reproducibles y una versión pública.
 - Pruebas de extremo a extremo con Playwright para flujos de escritorio.
 - Pruebas de regresión visual para temas y diseños.
 - Simulacros de copia de seguridad, recuperación y pérdida de datos.
@@ -121,7 +132,8 @@ La persona responsable del proyecto o el usuario deben proporcionar:
 - Una cuenta de Cloudflare, proyecto de Pages, Worker, namespace de Durable Object y secretos.
 - Un proyecto de Google Cloud, pantalla de consentimiento OAuth y cliente OAuth de aplicación de escritorio.
 - Servicio TURN opcional y credenciales.
-- Certificados de firma de código para Windows/Linux y claves de publicación.
+- Certificados de firma de código para Windows/Linux, claves de firma del actualizador y claves de publicación.
+- Una decisión y un proceso para publicar una versión pública.
 
 Estos valores no deben codificarse ni confirmarse. La documentación usa marcadores de posición hasta que exista una configuración real.
 

@@ -34,6 +34,18 @@ export function App() {
   const isRootPath =
     window.location.pathname === "" || window.location.pathname === "/";
 
+  useEffect(() => {
+    if (link.status !== "valid") {
+      return;
+    }
+    if (window.location.href === link.canonicalUrl) {
+      return;
+    }
+    try {
+      window.history.replaceState(null, "", link.canonicalUrl);
+    } catch {}
+  }, [link]);
+
   const [view, setView] = useState<View>(() => {
     if (link.status === "valid") {
       return { kind: "lobby" };
@@ -100,15 +112,23 @@ export function App() {
   const invalidTitle =
     view.kind === "invalid" && view.reason === "key"
       ? t("invalidKeyTitle")
-      : view.kind === "invalid" && view.reason === "parse"
-        ? t("invalidParseTitle")
-        : t("invalidTitle");
+      : view.kind === "invalid" && view.reason === "query-key"
+        ? t("invalidQueryKeyTitle")
+        : view.kind === "invalid" && view.reason === "insecure"
+          ? t("invalidInsecureTitle")
+          : view.kind === "invalid" && view.reason === "parse"
+            ? t("invalidParseTitle")
+            : t("invalidTitle");
   const invalidBody =
     view.kind === "invalid" && view.reason === "key"
       ? t("invalidKeyBody")
-      : view.kind === "invalid" && view.reason === "parse"
-        ? t("invalidParseBody")
-        : t("invalidBody");
+      : view.kind === "invalid" && view.reason === "query-key"
+        ? t("invalidQueryKeyBody")
+        : view.kind === "invalid" && view.reason === "insecure"
+          ? t("invalidInsecureBody")
+          : view.kind === "invalid" && view.reason === "parse"
+            ? t("invalidParseBody")
+            : t("invalidBody");
 
   if (view.kind === "lobby" && link.status === "valid") {
     return (

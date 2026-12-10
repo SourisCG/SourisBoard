@@ -6,9 +6,17 @@ compatibility_date = "2025-11-01"
 name = "SIGNAL_ROOMS"
 class_name = "SignalRoom"
 
+[[durable_objects.bindings]]
+name = "SIGNAL_REGISTRY"
+class_name = "SignalRegistry"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SignalRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SignalRegistry"]
 
 # [[routes]]
 # pattern = "board.example.com/signal/*"

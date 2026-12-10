@@ -1,4 +1,5 @@
 mod error;
+mod fs_safe;
 mod oauth;
 mod settings;
 mod sync;
@@ -22,7 +23,7 @@ use self::oauth::{BrowserOpener, LoopbackListener, SystemBrowserOpener};
 use self::settings::{validate_client_id, validate_selection_paths, DriveSettings, StoredConflict};
 use self::sync::{
     ensure_app_root, resolve_conflict, run_sync, ConflictResolution, DriveRemote, ResolveInput,
-    SyncEvents, SyncInput, SyncReport,
+    SyncEvents, SyncInput, SyncReport, MAX_SYNC_TRANSFER_BYTES, MAX_TRANSFER_BYTES,
 };
 use self::tokens::{
     merge_refreshed_tokens, needs_refresh, KeyringTokenStore, TokenStore, DEFAULT_KEYCHAIN_ACCOUNT,
@@ -419,6 +420,7 @@ impl DriveManager {
             .map_err(DriveFailure::from_oauth_exchange)?;
         let client = DriveClient::new(tokens.access_token.clone());
         let mut status_error: Option<&'static str> = None;
+        let mut account_known = true;
         let (account, email, quota_used, quota_total) = match client.about_storage().await {
             Ok(about) => {
                 let email = about
@@ -443,15 +445,18 @@ impl DriveManager {
             Err(error) => {
                 let failure = DriveFailure::from_drive(error);
                 status_error = Some(failure.code);
+                account_known = false;
                 (DEFAULT_KEYCHAIN_ACCOUNT.to_owned(), None, None, None)
             }
         };
-        let root_folder_id = match ensure_app_root(
-            &client,
-            self.settings_snapshot().root_folder_id.as_deref(),
-        )
-        .await
-        {
+        let previous = self.settings_snapshot();
+        let same_account = account_known && previous.account.as_deref() == Some(account.as_str());
+        let current_root = if same_account {
+            previous.root_folder_id.clone()
+        } else {
+            None
+        };
+        let root_folder_id = match ensure_app_root(&client, current_root.as_deref()).await {
             Ok(id) => Some(id),
             Err(error) => {
                 status_error.get_or_insert(error.code);
@@ -464,42 +469,72 @@ impl DriveManager {
             .lock()
             .map_err(|_| DriveFailure::io("Drive token lock poisoned"))? = Some(tokens);
         self.mutate_settings(|settings| {
+            if !account_known {
+                settings.conflicts.clear();
+                settings.selection = None;
+                settings.last_sync_at = None;
+            }
+            settings.prepare_connect(&account);
             settings.account = Some(account);
             settings.email = email;
             settings.quota_used = quota_used;
             settings.quota_total = quota_total;
-            if root_folder_id.is_some() {
-                settings.root_folder_id = root_folder_id;
-            }
+            settings.root_folder_id = root_folder_id;
         })?;
         self.set_last_error(status_error);
         Ok(self.status())
     }
 
-    pub(crate) fn disconnect(&self) -> Result<(), DriveFailure> {
+    pub(crate) async fn disconnect(&self) -> Result<(), DriveFailure> {
+        let settings = self.settings_snapshot();
+        let token = self.load_tokens().ok().flatten().and_then(|tokens| {
+            tokens
+                .refresh_token
+                .clone()
+                .or_else(|| Some(tokens.access_token.clone()))
+                .filter(|token| !token.trim().is_empty())
+        });
+        if let (Some(token), Some(client_id)) = (token, settings.client_id.clone()) {
+            let oauth = OAuthClient::new(OAuthConfig::google(client_id));
+            if let Err(error) = oauth.revoke_token(&token).await {
+                eprintln!("failed to revoke the Google Drive token ({})", error.code());
+            }
+        }
+        self.disconnect_local()
+    }
+
+    pub(crate) fn disconnect_local(&self) -> Result<(), DriveFailure> {
         let settings = self.settings_snapshot();
         let account = settings
             .account
+            .clone()
             .unwrap_or_else(|| DEFAULT_KEYCHAIN_ACCOUNT.to_owned());
-        self.token_store.delete(&account)?;
-        if account != DEFAULT_KEYCHAIN_ACCOUNT {
-            self.token_store.delete(DEFAULT_KEYCHAIN_ACCOUNT).ok();
+        let mut first_error = None;
+        if let Err(error) = self.token_store.delete(&account) {
+            first_error = Some(error);
         }
-        *self
-            .tokens
-            .lock()
-            .map_err(|_| DriveFailure::io("Drive token lock poisoned"))? = None;
-        self.mutate_settings(|settings| {
-            settings.account = None;
-            settings.email = None;
-            settings.quota_used = None;
-            settings.quota_total = None;
-        })?;
+        if account != DEFAULT_KEYCHAIN_ACCOUNT {
+            if let Err(error) = self.token_store.delete(DEFAULT_KEYCHAIN_ACCOUNT) {
+                first_error.get_or_insert(error);
+            }
+        }
+        match self.tokens.lock() {
+            Ok(mut guard) => *guard = None,
+            Err(_) => {
+                first_error.get_or_insert_with(|| DriveFailure::io("Drive token lock poisoned"));
+            }
+        }
+        if let Err(error) = self.mutate_settings(|settings| settings.clear_account_scope()) {
+            first_error.get_or_insert(error);
+        }
         self.set_last_error(None);
-        Ok(())
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
-    fn manifest_path(&self, vault_id: &str) -> PathBuf {
+    fn manifest_path(&self, vault_id: &str) -> Result<PathBuf, DriveFailure> {
         let safe_id: String = vault_id
             .chars()
             .map(|character| {
@@ -510,9 +545,11 @@ impl DriveManager {
                 }
             })
             .collect();
-        self.data_dir
-            .join("drive")
-            .join(format!("{safe_id}.sqlite3"))
+        let directory = self.data_dir.join("drive");
+        fs_safe::ensure_private_dir(&directory)?;
+        let path = directory.join(format!("{safe_id}.sqlite3"));
+        fs_safe::secure_existing_file(&path)?;
+        Ok(path)
     }
 
     async fn ensure_client(&self) -> Result<(DriveClient, String, DriveSettings), DriveFailure> {
@@ -579,7 +616,7 @@ impl DriveManager {
             return Ok(SyncReport::default());
         }
         let (client, root_id, _settings) = self.ensure_client().await?;
-        let bases = load_bases(self.manifest_path(vault_id)).await?;
+        let bases = load_bases(self.manifest_path(vault_id)?).await?;
         let remote = DriveRemote::new(client);
         let report = run_sync(
             &remote,
@@ -591,6 +628,9 @@ impl DriveManager {
                 bases: &bases,
                 existing_conflicts: &settings.conflicts,
                 now_ms: Manifest::now_ms(),
+                confirm_mass_deletion: false,
+                max_transfer_bytes: MAX_TRANSFER_BYTES,
+                max_sync_transfer_bytes: MAX_SYNC_TRANSFER_BYTES,
             },
         )
         .await?;
@@ -602,7 +642,7 @@ impl DriveManager {
         report: &SyncReport,
         vault_id: &str,
     ) -> Result<(), DriveFailure> {
-        let manifest_path = self.manifest_path(vault_id);
+        let manifest_path = self.manifest_path(vault_id)?;
         let new_conflicts = report.new_conflicts.clone();
         let report = report.clone();
         tauri::async_runtime::spawn_blocking(move || apply_manifest(&manifest_path, &report))
@@ -682,15 +722,9 @@ impl DriveManager {
 async fn load_bases(
     path: PathBuf,
 ) -> Result<BTreeMap<String, souris_drive::BaseState>, DriveFailure> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            DriveFailure::io(format!(
-                "failed to create the Drive data directory: {error}"
-            ))
-        })?;
-    }
     tauri::async_runtime::spawn_blocking(move || {
         let manifest = Manifest::open(&path).map_err(manifest_failure)?;
+        fs_safe::secure_existing_file(&path)?;
         let bases = manifest
             .list_bases()
             .map_err(manifest_failure)?
@@ -703,14 +737,9 @@ async fn load_bases(
 }
 
 fn apply_manifest(path: &Path, report: &SyncReport) -> Result<(), DriveFailure> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            DriveFailure::io(format!(
-                "failed to create the Drive data directory: {error}"
-            ))
-        })?;
-    }
+    fs_safe::secure_existing_file(path)?;
     let manifest = Manifest::open(path).map_err(manifest_failure)?;
+    fs_safe::secure_existing_file(path)?;
     let updated_at = Manifest::now_ms();
     for put in &report.base_puts {
         manifest
@@ -763,10 +792,11 @@ pub(crate) async fn drive_connect(state: State<'_, AppState>) -> Result<DriveSta
 }
 
 #[tauri::command]
-pub(crate) fn drive_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+pub(crate) async fn drive_disconnect(state: State<'_, AppState>) -> Result<(), String> {
     state
         .drive
         .disconnect()
+        .await
         .map_err(|error| error.code.to_owned())
 }
 
@@ -840,4 +870,86 @@ pub(crate) async fn drive_resolve_conflict(
         .resolve(app, vault_root, vault_id, path, resolution)
         .await
         .map_err(|error| error.code.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
+    use souris_drive::TokenSet;
+    use tempfile::tempdir;
+
+    use super::settings::{StoredConflict, DEFAULT_SELECTION};
+    use super::tokens::{MemoryTokenStore, TokenStore};
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn manifest_directories_and_databases_are_private_and_not_symlinked() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let config = tempdir().unwrap();
+        let data = tempdir().unwrap();
+        let store = Arc::new(MemoryTokenStore::default());
+        let manager = DriveManager::new(config.path(), data.path(), store);
+        let path = manager.manifest_path("vault-1").unwrap();
+        let directory = path.parent().unwrap();
+        assert_eq!(
+            fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        apply_manifest(&path, &SyncReport::default()).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        let outside = data.path().join("outside.sqlite3");
+        fs::write(&outside, b"outside").unwrap();
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&outside, &path).unwrap();
+        assert!(manager.manifest_path("vault-1").is_err());
+    }
+
+    #[test]
+    fn disconnect_clears_memory_disk_and_account_scoped_state() {
+        let config = tempdir().unwrap();
+        let data = tempdir().unwrap();
+        let store = Arc::new(MemoryTokenStore::default());
+        let tokens = TokenSet::bearer("access", Some("refresh".to_owned()), None, None);
+        store.save("user@example.test", &tokens).unwrap();
+        let manager = DriveManager::new(config.path(), data.path(), store.clone());
+        *manager.tokens.lock().unwrap() = Some(tokens.clone());
+        manager
+            .mutate_settings(|settings| {
+                settings.account = Some("user@example.test".to_owned());
+                settings.email = Some("user@example.test".to_owned());
+                settings.root_folder_id = Some("stale-root".to_owned());
+                settings.selection = Some(vec!["notes".to_owned()]);
+                settings.conflicts = vec![StoredConflict {
+                    path: "notes/a.md".to_owned(),
+                    conflict_path: "notes/a (conflict 2026-12-09 123456).md".to_owned(),
+                    reason: "both_modified".to_owned(),
+                }];
+            })
+            .unwrap();
+
+        manager.disconnect_local().unwrap();
+
+        assert!(!store.contains("user@example.test"));
+        assert!(manager.tokens.lock().unwrap().is_none());
+        let settings = manager.settings_snapshot();
+        assert_eq!(settings.account, None);
+        assert_eq!(settings.root_folder_id, None);
+        assert_eq!(settings.selection, None);
+        assert!(settings.conflicts.is_empty());
+        assert_eq!(
+            manager.selection().paths,
+            DEFAULT_SELECTION
+                .iter()
+                .map(|path| (*path).to_owned())
+                .collect::<Vec<_>>()
+        );
+    }
 }

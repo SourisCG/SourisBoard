@@ -57,6 +57,10 @@ export const DRIVE_ERROR_CODES = [
   "sync_in_progress",
   "content_conflict",
   "io_error",
+  "sync_incomplete",
+  "mass_deletion_blocked",
+  "download_too_large",
+  "content_too_large",
 ] as const;
 
 export type DriveErrorCode = (typeof DRIVE_ERROR_CODES)[number];
@@ -73,8 +77,42 @@ const DRIVE_ERROR_KEYS: Record<string, string> = {
   sync_in_progress: "syncInProgress",
   content_conflict: "contentConflict",
   io_error: "ioError",
+  sync_incomplete: "syncIncomplete",
+  mass_deletion_blocked: "massDeletionBlocked",
+  download_too_large: "downloadTooLarge",
+  content_too_large: "contentTooLarge",
   not_tauri: "notTauri",
 };
+
+export const DRIVE_CONFLICT_REASONS = [
+  "both_created_different",
+  "both_modified",
+  "remote_deleted_local_modified",
+  "local_changed_before_overwrite",
+] as const;
+
+export type DriveConflictReason = (typeof DRIVE_CONFLICT_REASONS)[number];
+
+const DRIVE_CONFLICT_REASON_KEYS: Record<string, string> = {
+  both_created_different: "bothCreatedDifferent",
+  bothCreatedDifferent: "bothCreatedDifferent",
+  both_modified: "bothModified",
+  bothModified: "bothModified",
+  remote_deleted_local_modified: "remoteDeletedLocalModified",
+  remoteDeletedLocalModified: "remoteDeletedLocalModified",
+  local_changed_before_overwrite: "localChangedBeforeOverwrite",
+  localChangedBeforeOverwrite: "localChangedBeforeOverwrite",
+};
+
+export function driveConflictReasonKey(reason: unknown): string {
+  if (typeof reason === "string") {
+    const key = DRIVE_CONFLICT_REASON_KEYS[reason.trim()];
+    if (key) {
+      return key;
+    }
+  }
+  return "reasonUnknown";
+}
 
 const KNOWN_ERROR_CODES = new Set<string>([...DRIVE_ERROR_CODES, "not_tauri"]);
 

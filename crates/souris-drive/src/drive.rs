@@ -25,7 +25,11 @@ pub const DRIVE_UPLOAD_BASE: &str = "https://www.googleapis.com/upload/drive/v3"
 pub const FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
 
 const FILE_FIELDS: &str = "id,name,mimeType,md5Checksum,modifiedTime,parents,trashed,size,createdTime,webViewLink,explicitlyTrashed";
+const FILE_INFO_FIELDS: &str =
+    "id,name,mimeType,md5Checksum,modifiedTime,parents,trashed,size,ownedByMe";
 const FILE_LIST_FIELDS: &str = "nextPageToken,incompleteSearch,files(id,name,mimeType,md5Checksum,modifiedTime,parents,trashed,size,createdTime,webViewLink,explicitlyTrashed)";
+/// Default hard limit for [`DriveClient::download_file`].
+pub const DEFAULT_DOWNLOAD_LIMIT: u64 = 64 * 1024 * 1024;
 const CHANGE_FIELDS: &str = "nextPageToken,newStartPageToken,changes(changeType,fileId,removed,time,file(id,name,mimeType,md5Checksum,modifiedTime,parents,trashed,size,explicitlyTrashed))";
 
 /// Injectable Drive endpoint roots.
@@ -185,6 +189,12 @@ pub enum DriveError {
     /// The response body was not valid JSON or lacked required fields.
     #[error("invalid Drive response: {0}")]
     InvalidResponse(String),
+    /// A streamed download exceeded the caller-supplied byte limit.
+    #[error("Drive download exceeded the {limit} byte limit")]
+    ContentTooLarge {
+        /// Maximum number of bytes the caller allowed.
+        limit: u64,
+    },
 }
 
 fn format_message(message: &Option<String>) -> String {
@@ -208,6 +218,7 @@ impl DriveError {
             Self::ServerError { .. } => "server_error",
             Self::InvalidRequest { .. } => "invalid_request",
             Self::InvalidResponse(_) => "invalid_response",
+            Self::ContentTooLarge { .. } => "content_too_large",
         }
     }
 
@@ -311,6 +322,63 @@ impl DriveFile {
     /// Returns whether this resource should be treated as deleted.
     pub fn is_trashed(&self) -> bool {
         self.trashed.unwrap_or(false) || self.explicitly_trashed.unwrap_or(false)
+    }
+
+    /// Parses `modifiedTime` as RFC 3339.
+    pub fn modified_at(&self) -> Option<OffsetDateTime> {
+        self.modified_time
+            .as_deref()
+            .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok())
+    }
+
+    /// Parses the decimal `size` field.
+    pub fn size_bytes(&self) -> Option<u64> {
+        self.size.as_deref()?.parse().ok()
+    }
+}
+
+/// A Drive v3 file resource with ownership information used by the host to
+/// validate app folders without changing the public [`DriveFile`] shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveFileDetails {
+    /// Stable Drive file id.
+    pub id: String,
+    /// Display name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// MIME type.
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    /// MD5 checksum for binary files. Google-native files omit it.
+    #[serde(default)]
+    pub md5_checksum: Option<String>,
+    /// RFC 3339 modification timestamp.
+    #[serde(default)]
+    pub modified_time: Option<String>,
+    /// Parent folder ids.
+    #[serde(default)]
+    pub parents: Option<Vec<String>>,
+    /// Whether the file is in the Drive trash.
+    #[serde(default)]
+    pub trashed: Option<bool>,
+    /// Size in bytes, encoded as a decimal string by Drive.
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Whether the authenticated user owns the file.
+    #[serde(default)]
+    pub owned_by_me: Option<bool>,
+}
+
+impl DriveFileDetails {
+    /// Returns whether this resource is a folder.
+    pub fn is_folder(&self) -> bool {
+        self.mime_type.as_deref() == Some(FOLDER_MIME_TYPE)
+    }
+
+    /// Returns whether this resource should be treated as deleted.
+    pub fn is_trashed(&self) -> bool {
+        self.trashed.unwrap_or(false)
     }
 
     /// Parses `modifiedTime` as RFC 3339.
@@ -747,20 +815,55 @@ impl DriveClient {
         self.send_json(request).await
     }
 
-    /// Downloads file content.
+    /// Fetches metadata including ownership for a single file or folder.
+    pub async fn get_file_info(&self, file_id: &str) -> Result<DriveFileDetails, DriveError> {
+        validate_file_id(file_id)?;
+        let url = with_query(
+            self.api_url(&["files", file_id])?,
+            [("fields", FILE_INFO_FIELDS)],
+        );
+        self.send_json(self.authorized(Method::GET, url).build()?)
+            .await
+    }
+
+    /// Downloads file content with the default hard limit.
     pub async fn download_file(&self, file_id: &str) -> Result<Vec<u8>, DriveError> {
+        self.download_file_with_limit(file_id, DEFAULT_DOWNLOAD_LIMIT)
+            .await
+    }
+
+    /// Downloads file content while enforcing a hard streaming byte limit.
+    ///
+    /// The response is consumed chunk by chunk so an absent or incorrect
+    /// `Content-Length`/metadata size can never force an unbounded allocation.
+    pub async fn download_file_with_limit(
+        &self,
+        file_id: &str,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, DriveError> {
         validate_file_id(file_id)?;
         let url = with_query(self.api_url(&["files", file_id])?, [("alt", "media")]);
-        let response = self
+        let mut response = self
             .execute(self.authorized(Method::GET, url).build()?)
             .await?;
         let status = response.status();
         let retry_after = retry_after(&response, Duration::from_secs(60));
-        let bytes = response.bytes().await.map_err(DriveError::Http)?;
         if !status.is_success() {
+            let bytes = response.bytes().await.map_err(DriveError::Http)?;
             return Err(DriveError::from_response(status, &bytes, retry_after));
         }
-        Ok(bytes.to_vec())
+        let mut content = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(DriveError::Http)? {
+            let next_len = content
+                .len()
+                .checked_add(chunk.len())
+                .ok_or(DriveError::ContentTooLarge { limit: max_bytes })?;
+            if next_len as u64 > max_bytes {
+                return Err(DriveError::ContentTooLarge { limit: max_bytes });
+            }
+            content.extend_from_slice(&chunk);
+        }
+        Ok(content)
     }
 
     /// Moves a file to the Drive trash.
@@ -1169,6 +1272,36 @@ mod tests {
         assert!(validate_upload(UploadFile::new("a", "not-a-mime", b"")).is_err());
         assert!(validate_upload(UploadFile::new("a", "text/plain\nx", b"")).is_err());
         assert!(validate_upload(UploadFile::new("a", "text/plain", b"")).is_ok());
+    }
+
+    #[tokio::test]
+    async fn streamed_downloads_ignore_lying_metadata_and_enforce_the_cap() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/file-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'x'; 32]))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let client = DriveClient::new("token").with_endpoints(
+            DriveEndpoints::new(
+                format!("{}/drive/v3", server.uri()),
+                format!("{}/upload/drive/v3", server.uri()),
+            )
+            .unwrap(),
+        );
+
+        let error = client
+            .download_file_with_limit("file-1", 16)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "content_too_large");
+
+        let bytes = client.download_file_with_limit("file-1", 32).await.unwrap();
+        assert_eq!(bytes.len(), 32);
     }
 
     #[test]

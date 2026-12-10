@@ -375,9 +375,14 @@ impl SyncSelection {
 }
 
 /// Normalizes a relative path to slash separators and removes `.` and empty
-/// components. Absolute paths, NUL bytes, and `..` components are rejected.
+/// components.
+///
+/// Paths are rejected when they are absolute, contain `..`, NUL/control
+/// characters, Windows drive prefixes, `:`, backslashes that cannot be safely
+/// normalized, reserved Windows device names, or components with trailing dots
+/// or spaces.
 pub fn normalize_relative_path(path: &str) -> Option<String> {
-    if path.contains('\0') {
+    if path.contains('\0') || path.chars().any(char::is_control) {
         return None;
     }
     let path = path.replace('\\', "/");
@@ -389,7 +394,19 @@ pub fn normalize_relative_path(path: &str) -> Option<String> {
         match part {
             "" | "." => {}
             ".." => return None,
-            part => parts.push(part),
+            part => {
+                if part.contains(':') {
+                    return None;
+                }
+                if part.ends_with('.') || part.ends_with(' ') {
+                    return None;
+                }
+                let stem = part.split('.').next().unwrap_or(part);
+                if is_windows_reserved(stem) {
+                    return None;
+                }
+                parts.push(part);
+            }
         }
     }
     Some(parts.join("/"))
@@ -877,6 +894,14 @@ mod tests {
         assert_eq!(normalize_relative_path("a/../b"), None);
         assert_eq!(normalize_relative_path("/a"), None);
         assert_eq!(normalize_relative_path("a\0b"), None);
+        assert_eq!(normalize_relative_path("../../escape"), None);
+        assert_eq!(normalize_relative_path("C:/Windows/System32"), None);
+        assert_eq!(normalize_relative_path("notes/file:stream"), None);
+        assert_eq!(normalize_relative_path("notes/trailing."), None);
+        assert_eq!(normalize_relative_path("notes/trailing "), None);
+        assert_eq!(normalize_relative_path("notes/CON"), None);
+        assert_eq!(normalize_relative_path("notes/lpt9.md"), None);
+        assert_eq!(normalize_relative_path("notes/control\u{7f}.md"), None);
     }
 
     #[test]

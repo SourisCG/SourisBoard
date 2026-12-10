@@ -21,6 +21,132 @@ const CAPTURE_NEVER = "NEVER" as const;
 type ElementRecord = Record<string, unknown>;
 type SceneElements = readonly OrderedExcalidrawElement[];
 
+export const MAX_SCENE_ELEMENTS = 5_000;
+export const MAX_SCENE_BYTES = 16 * 1024 * 1024;
+export const MAX_ASSETS = 100;
+export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
+export const MAX_ELEMENT_ID_LENGTH = 160;
+export const MAX_ASSET_ID_LENGTH = 160;
+export const REMOTE_APPLY_LIMIT = 30;
+export const REMOTE_APPLY_WINDOW_MS = 1_000;
+export const REMOTE_APPLY_RETRY_MS = 250;
+
+export const ALLOWED_ASSET_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/svg+xml",
+] as const;
+
+const ALLOWED_ASSET_MIME_SET = new Set<string>(ALLOWED_ASSET_MIME_TYPES);
+const ASSET_DATA_URL_PATTERN =
+  /^data:([a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*)(?:;[^,]*)?;base64,/i;
+
+const textEncoder = new TextEncoder();
+
+export function utf8ByteLength(value: string): number {
+  return textEncoder.encode(value).byteLength;
+}
+
+export function measureElementBytes(element: unknown): number {
+  try {
+    return utf8ByteLength(JSON.stringify(element) ?? "");
+  } catch {
+    return MAX_SCENE_BYTES + 1;
+  }
+}
+
+export function measureElementsBytes(elements: readonly unknown[]): number {
+  let total = 0;
+  for (const element of elements) {
+    total += measureElementBytes(element);
+  }
+  return total;
+}
+
+export function assetMimeType(dataURL: string): string | null {
+  const match = ASSET_DATA_URL_PATTERN.exec(dataURL);
+  return match?.[1]?.toLowerCase() ?? null;
+}
+
+export function isAllowedAssetMimeType(mimeType: string): boolean {
+  return ALLOWED_ASSET_MIME_SET.has(mimeType.trim().toLowerCase());
+}
+
+export function dataUrlByteLength(dataURL: string): number {
+  const comma = dataURL.indexOf(",");
+  if (comma < 0) {
+    return utf8ByteLength(dataURL);
+  }
+  const payload = dataURL.slice(comma + 1);
+  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
+}
+
+export function isValidSceneElement(value: unknown): value is OrderedExcalidrawElement {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const id = value.id;
+  return typeof id === "string" && id.length > 0 && id.length <= MAX_ELEMENT_ID_LENGTH;
+}
+
+export function isValidAsset(
+  value: unknown,
+  maxBytes = MAX_ASSET_BYTES,
+): value is BinaryFileData {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const id = value.id;
+  const dataURL = value.dataURL;
+  if (
+    typeof id !== "string" ||
+    id.length === 0 ||
+    id.length > MAX_ASSET_ID_LENGTH ||
+    typeof dataURL !== "string"
+  ) {
+    return false;
+  }
+  const mimeType = assetMimeType(dataURL);
+  if (!mimeType || !isAllowedAssetMimeType(mimeType)) {
+    return false;
+  }
+  if (typeof value.mimeType === "string" && value.mimeType.toLowerCase() !== mimeType) {
+    return false;
+  }
+  return utf8ByteLength(dataURL) <= maxBytes && dataUrlByteLength(dataURL) <= maxBytes;
+}
+
+export interface RemoteApplyRateState {
+  windowStart: number;
+  count: number;
+}
+
+export function createRemoteApplyRateState(now: number): RemoteApplyRateState {
+  return { windowStart: now, count: 0 };
+}
+
+export function consumeRemoteApplyRate(
+  state: RemoteApplyRateState,
+  now: number,
+  limit = REMOTE_APPLY_LIMIT,
+  windowMs = REMOTE_APPLY_WINDOW_MS,
+): { allowed: boolean; state: RemoteApplyRateState } {
+  if (now - state.windowStart >= windowMs) {
+    return { allowed: true, state: { windowStart: now, count: 1 } };
+  }
+  if (state.count >= limit) {
+    return { allowed: false, state };
+  }
+  return {
+    allowed: true,
+    state: { windowStart: state.windowStart, count: state.count + 1 },
+  };
+}
+
 export interface PointerUpdatePayload {
   pointer: {
     x: number;
@@ -106,10 +232,7 @@ function reconcileSceneElements(
 
 function readElement(map: Y.Map<unknown>): OrderedExcalidrawElement | null {
   const value = map.get("el");
-  if (!isRecord(value) || typeof value.id !== "string") {
-    return null;
-  }
-  return value as unknown as OrderedExcalidrawElement;
+  return isValidSceneElement(value) ? value : null;
 }
 
 function elementVersion(element: ElementRecord): number {
@@ -135,13 +258,19 @@ function sameElement(
   return left.version === right.version && left.versionNonce === right.versionNonce;
 }
 
-function sanitizeYElements(
+export function sanitizeYElements(
   yElements: Y.Array<Y.Map<unknown>>,
   doc: Y.Doc,
   origin: unknown,
-): void {
-  const keep = new Map<string, { index: number; element: ElementRecord }>();
+  maxElements = MAX_SCENE_ELEMENTS,
+  maxBytes = MAX_SCENE_BYTES,
+): number {
+  const keep = new Map<
+    string,
+    { index: number; element: ElementRecord; bytes: number }
+  >();
   const remove: number[] = [];
+  let retainedBytes = 0;
 
   yElements.toArray().forEach((map, index) => {
     const element = readElement(map);
@@ -150,32 +279,50 @@ function sanitizeYElements(
       return;
     }
     const record = element as unknown as ElementRecord;
-    const previous = keep.get(element.id);
-    if (!previous) {
-      keep.set(element.id, { index, element: record });
+    const size = measureElementBytes(record);
+    if (size > maxBytes) {
+      remove.push(index);
       return;
     }
+
+    const previous = keep.get(element.id);
+    if (!previous) {
+      if (keep.size >= maxElements || retainedBytes + size > maxBytes) {
+        remove.push(index);
+        return;
+      }
+      keep.set(element.id, { index, element: record, bytes: size });
+      retainedBytes += size;
+      return;
+    }
+
     if (isNewerElement(record, previous.element)) {
+      const nextBytes = retainedBytes - previous.bytes + size;
+      if (nextBytes > maxBytes) {
+        remove.push(index);
+        return;
+      }
       remove.push(previous.index);
-      keep.set(element.id, { index, element: record });
+      keep.set(element.id, { index, element: record, bytes: size });
+      retainedBytes = nextBytes;
     } else {
       remove.push(index);
     }
   });
 
-  if (remove.length === 0) {
-    return;
+  if (remove.length > 0) {
+    remove.sort((left, right) => right - left);
+    doc.transact(() => {
+      for (const index of remove) {
+        yElements.delete(index, 1);
+      }
+    }, origin);
   }
 
-  remove.sort((left, right) => right - left);
-  doc.transact(() => {
-    for (const index of remove) {
-      yElements.delete(index, 1);
-    }
-  }, origin);
+  return remove.length;
 }
 
-function collectElements(
+export function collectElements(
   yElements: Y.Array<Y.Map<unknown>>,
 ): OrderedExcalidrawElement[] {
   const elements: OrderedExcalidrawElement[] = [];
@@ -185,10 +332,146 @@ function collectElements(
     if (!element || seen.has(element.id)) {
       continue;
     }
+    if (elements.length >= MAX_SCENE_ELEMENTS) {
+      break;
+    }
     seen.add(element.id);
     elements.push(element);
   }
   return elements;
+}
+
+function measureAssetBytes(value: unknown): number {
+  if (!isValidAsset(value)) {
+    return 0;
+  }
+  return utf8ByteLength(value.dataURL) + utf8ByteLength(value.id);
+}
+
+export function sanitizeYAssets(
+  yAssets: Y.Map<unknown>,
+  doc: Y.Doc,
+  origin: unknown,
+): number {
+  const remove: string[] = [];
+  let kept = 0;
+
+  for (const key of Array.from(yAssets.keys())) {
+    const value = yAssets.get(key);
+    if (!isValidAsset(value) || typeof key !== "string") {
+      remove.push(key);
+      continue;
+    }
+    if (kept >= MAX_ASSETS) {
+      remove.push(key);
+      continue;
+    }
+    kept += 1;
+  }
+
+  if (remove.length === 0) {
+    return 0;
+  }
+
+  doc.transact(() => {
+    for (const key of remove) {
+      yAssets.delete(key);
+    }
+  }, origin);
+  return remove.length;
+}
+
+export function measureYSceneBytes(
+  yElements: Y.Array<Y.Map<unknown>>,
+  yAssets: Y.Map<unknown>,
+): number {
+  let total = 0;
+  for (const map of yElements.toArray()) {
+    const element = readElement(map);
+    if (element) {
+      total += measureElementBytes(element);
+    }
+  }
+  for (const value of yAssets.values()) {
+    total += measureAssetBytes(value);
+  }
+  return total;
+}
+
+export function enforceSceneLimits(
+  yElements: Y.Array<Y.Map<unknown>>,
+  yAssets: Y.Map<unknown>,
+  doc: Y.Doc,
+  origin: unknown,
+): number {
+  let removed =
+    sanitizeYElements(yElements, doc, origin) + sanitizeYAssets(yAssets, doc, origin);
+
+  let total = measureYSceneBytes(yElements, yAssets);
+  if (total <= MAX_SCENE_BYTES) {
+    return removed;
+  }
+
+  const assetKeys = Array.from(yAssets.keys());
+  const removeAssets: string[] = [];
+  for (
+    let index = assetKeys.length - 1;
+    index >= 0 && total > MAX_SCENE_BYTES;
+    index -= 1
+  ) {
+    const key = assetKeys[index];
+    if (key === undefined) {
+      continue;
+    }
+    const value = yAssets.get(key);
+    total -= measureAssetBytes(value);
+    removeAssets.push(key);
+  }
+
+  const maps = yElements.toArray();
+  const removeElements: number[] = [];
+  for (let index = maps.length - 1; index >= 0 && total > MAX_SCENE_BYTES; index -= 1) {
+    const map = maps[index];
+    if (!map) {
+      continue;
+    }
+    const element = readElement(map);
+    if (element) {
+      total -= measureElementBytes(element);
+    }
+    removeElements.push(index);
+  }
+
+  if (removeAssets.length > 0 || removeElements.length > 0) {
+    doc.transact(() => {
+      for (const key of removeAssets) {
+        yAssets.delete(key);
+      }
+      for (const index of removeElements) {
+        yElements.delete(index, 1);
+      }
+    }, origin);
+    removed += removeAssets.length + removeElements.length;
+  }
+
+  return removed;
+}
+
+function limitSceneElements(elements: SceneElements): OrderedExcalidrawElement[] {
+  const limited: OrderedExcalidrawElement[] = [];
+  let total = 0;
+  for (const element of elements) {
+    if (!isValidSceneElement(element)) {
+      continue;
+    }
+    const size = measureElementBytes(element);
+    if (limited.length >= MAX_SCENE_ELEMENTS || total + size > MAX_SCENE_BYTES) {
+      break;
+    }
+    limited.push(element);
+    total += size;
+  }
+  return limited;
 }
 
 function seedElements(
@@ -196,20 +479,23 @@ function seedElements(
   doc: Y.Doc,
   elements: SceneElements,
 ): void {
-  if (elements.length === 0) {
+  const limited = limitSceneElements(elements);
+  if (limited.length === 0) {
     return;
   }
   doc.transact(() => {
-    yElements.push(elements.map((element) => new Y.Map<unknown>([["el", element]])));
+    yElements.push(limited.map((element) => new Y.Map<unknown>([["el", element]])));
   }, LOCAL_ORIGIN);
 }
 
 function syncLocalElements(
   yElements: Y.Array<Y.Map<unknown>>,
+  yAssets: Y.Map<unknown>,
   doc: Y.Doc,
   elements: SceneElements,
 ): void {
-  sanitizeYElements(yElements, doc, LOCAL_ORIGIN);
+  enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
+  const limitedElements = limitSceneElements(elements);
 
   const working: string[] = [];
   const maps = new Map<string, Y.Map<unknown>>();
@@ -225,8 +511,8 @@ function syncLocalElements(
   }
 
   doc.transact(() => {
-    for (let index = 0; index < elements.length; index += 1) {
-      const desired = elements[index];
+    for (let index = 0; index < limitedElements.length; index += 1) {
+      const desired = limitedElements[index];
       if (!desired) {
         continue;
       }
@@ -257,16 +543,14 @@ function syncLocalElements(
       }
     }
 
-    if (working.length > elements.length) {
-      yElements.delete(elements.length, working.length - elements.length);
+    if (working.length > limitedElements.length) {
+      yElements.delete(limitedElements.length, working.length - limitedElements.length);
     }
   }, LOCAL_ORIGIN);
 }
 
 function isBinaryFileData(value: unknown): value is BinaryFileData {
-  return (
-    isRecord(value) && typeof value.id === "string" && typeof value.dataURL === "string"
-  );
+  return isValidAsset(value);
 }
 
 function readPointer(value: unknown): Collaborator["pointer"] | null {
@@ -379,34 +663,45 @@ export function bindExcalidraw(
 
   setLocalCollabUser(awareness, user);
 
+  const initialSceneOversized =
+    yElements.length > MAX_SCENE_ELEMENTS ||
+    yAssets.size > MAX_ASSETS ||
+    measureYSceneBytes(yElements, yAssets) > MAX_SCENE_BYTES;
+
   if (yElements.length === 0) {
     seedElements(yElements, doc, api.getSceneElements() as SceneElements);
   } else {
-    sanitizeYElements(yElements, doc, LOCAL_ORIGIN);
-    const remoteElements = collectElements(yElements);
-    const merged = reconcileSceneElements(
-      api.getSceneElements() as SceneElements,
-      remoteElements,
-      api.getAppState(),
-    );
-    api.updateScene({
-      elements: merged,
-      captureUpdate: CAPTURE_NEVER,
-    });
+    enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
+    if (!initialSceneOversized) {
+      const remoteElements = collectElements(yElements);
+      const merged = reconcileSceneElements(
+        api.getSceneElements() as SceneElements,
+        remoteElements,
+        api.getAppState(),
+      );
+      api.updateScene({
+        elements: merged,
+        captureUpdate: CAPTURE_NEVER,
+      });
+    }
   }
 
+  const localFiles = api.getFiles();
   if (yAssets.size === 0) {
     doc.transact(() => {
-      for (const [id, file] of Object.entries(api.getFiles())) {
-        if (isBinaryFileData(file)) {
+      let added = 0;
+      for (const [id, file] of Object.entries(localFiles)) {
+        if (isBinaryFileData(file) && added < MAX_ASSETS) {
           yAssets.set(id, file);
+          added += 1;
         }
       }
     }, LOCAL_ORIGIN);
   } else {
+    sanitizeYAssets(yAssets, doc, LOCAL_ORIGIN);
     const remoteFiles: BinaryFileData[] = [];
     for (const value of yAssets.values()) {
-      if (isBinaryFileData(value)) {
+      if (isBinaryFileData(value) && remoteFiles.length < MAX_ASSETS) {
         remoteFiles.push(value);
       }
     }
@@ -415,16 +710,22 @@ export function bindExcalidraw(
     }
   }
 
-  let localFileIds = new Set(Object.keys(api.getFiles()));
+  let localFileIds = new Set(
+    Object.keys(localFiles).filter((id) => isBinaryFileData(localFiles[id])),
+  );
 
   const applyLocalScene = () => {
-    syncLocalElements(yElements, doc, api.getSceneElements() as SceneElements);
+    syncLocalElements(yElements, yAssets, doc, api.getSceneElements() as SceneElements);
 
     const files = api.getFiles();
     const nextFileIds = new Set(Object.keys(files));
     doc.transact(() => {
       for (const [id, file] of Object.entries(files)) {
-        if (!localFileIds.has(id) && isBinaryFileData(file)) {
+        if (
+          !localFileIds.has(id) &&
+          isBinaryFileData(file) &&
+          yAssets.size < MAX_ASSETS
+        ) {
           yAssets.set(id, file);
         }
       }
@@ -434,6 +735,7 @@ export function bindExcalidraw(
         }
       }
     }, LOCAL_ORIGIN);
+    enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
     localFileIds = nextFileIds;
   };
 
@@ -452,16 +754,12 @@ export function bindExcalidraw(
 
   const unsubscribeChange = api.onChange(handleSceneChange);
 
-  const handleRemoteElements = (
-    _events: Y.YEvent<Y.AbstractType<unknown>>[],
-    transaction: Y.Transaction,
-  ) => {
-    if (transaction.origin === LOCAL_ORIGIN) {
-      return;
-    }
+  let remoteApplyRate = createRemoteApplyRateState(Date.now());
+  let remoteAssetApplyRate = createRemoteApplyRateState(Date.now());
+  let remoteApplyTimer: ReturnType<typeof setTimeout> | null = null;
+  let destroyed = false;
 
-    sanitizeYElements(yElements, doc, LOCAL_ORIGIN);
-
+  const applyRemoteElements = () => {
     const remoteElements = collectElements(yElements);
     const merged = reconcileSceneElements(
       api.getSceneElements() as SceneElements,
@@ -474,6 +772,44 @@ export function bindExcalidraw(
     });
   };
 
+  const requestRemoteElements = () => {
+    const rate = consumeRemoteApplyRate(remoteApplyRate, Date.now());
+    remoteApplyRate = rate.state;
+    if (rate.allowed) {
+      applyRemoteElements();
+      return;
+    }
+    if (remoteApplyTimer !== null) {
+      return;
+    }
+    remoteApplyTimer = setTimeout(() => {
+      remoteApplyTimer = null;
+      if (!destroyed) {
+        remoteApplyRate = createRemoteApplyRateState(Date.now());
+        applyRemoteElements();
+      }
+    }, REMOTE_APPLY_RETRY_MS);
+  };
+
+  const handleRemoteElements = (
+    _events: Y.YEvent<Y.AbstractType<unknown>>[],
+    transaction: Y.Transaction,
+  ) => {
+    if (transaction.origin === LOCAL_ORIGIN) {
+      return;
+    }
+
+    const oversized =
+      yElements.length > MAX_SCENE_ELEMENTS ||
+      measureYSceneBytes(yElements, yAssets) > MAX_SCENE_BYTES;
+    enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
+    if (oversized) {
+      return;
+    }
+
+    requestRemoteElements();
+  };
+
   const handleRemoteAssets = (
     event: Y.YMapEvent<unknown>,
     transaction: Y.Transaction,
@@ -483,15 +819,31 @@ export function bindExcalidraw(
     }
 
     const added: BinaryFileData[] = [];
+    let rejected = yAssets.size > MAX_ASSETS;
     for (const key of event.keysChanged) {
       const value = yAssets.get(key);
-      if (isBinaryFileData(value)) {
-        added.push(value);
-        localFileIds.add(key);
+      if (value === undefined) {
+        localFileIds.delete(key);
+        continue;
       }
+      if (!isBinaryFileData(value) || yAssets.size > MAX_ASSETS) {
+        rejected = true;
+        continue;
+      }
+      added.push(value);
+      localFileIds.add(key);
+    }
+
+    if (rejected) {
+      sanitizeYAssets(yAssets, doc, LOCAL_ORIGIN);
+      return;
     }
     if (added.length > 0) {
-      api.addFiles(added);
+      const rate = consumeRemoteApplyRate(remoteAssetApplyRate, Date.now());
+      remoteAssetApplyRate = rate.state;
+      if (rate.allowed) {
+        api.addFiles(added);
+      }
     }
   };
 
@@ -549,13 +901,16 @@ export function bindExcalidraw(
     });
   };
 
-  let destroyed = false;
-
   const destroy = () => {
     if (destroyed) {
       return;
     }
     destroyed = true;
+
+    if (remoteApplyTimer !== null) {
+      clearTimeout(remoteApplyTimer);
+      remoteApplyTimer = null;
+    }
 
     unsubscribeChange();
     yElements.unobserveDeep(handleRemoteElements);

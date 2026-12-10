@@ -1,4 +1,4 @@
-import { buildRoomUrl, parseRoomInput } from "@souris/collab";
+import { buildRoomUrl, isLocalDevHostname, parseRoomInput } from "@souris/collab";
 import type { RoomInfo } from "@souris/collab";
 
 export const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
@@ -11,7 +11,7 @@ export interface ValidShareLink {
   canonicalUrl: string;
 }
 
-export type InvalidShareReason = "path" | "key" | "parse";
+export type InvalidShareReason = "path" | "key" | "query-key" | "insecure" | "parse";
 
 export interface InvalidShareLink {
   status: "invalid";
@@ -38,7 +38,28 @@ export function parseShareLocation(location: ShareLocation): ShareLink {
   if (!roomId) {
     return { status: "invalid", reason: "path", roomId: null };
   }
-  const key = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
+
+  let url: URL;
+  try {
+    url = new URL(location.href);
+  } catch {
+    return { status: "invalid", reason: "parse", roomId };
+  }
+
+  if (url.searchParams.has("key")) {
+    return { status: "invalid", reason: "query-key", roomId };
+  }
+  if (
+    url.protocol !== "https:" &&
+    !(url.protocol === "http:" && isLocalDevHostname(url.hostname))
+  ) {
+    return { status: "invalid", reason: "insecure", roomId };
+  }
+
+  let key = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
+  try {
+    key = decodeURIComponent(key);
+  } catch {}
 
   if (!key || key.length > MAX_ROOM_KEY_LENGTH || /\s/.test(key)) {
     return { status: "invalid", reason: "key", roomId };

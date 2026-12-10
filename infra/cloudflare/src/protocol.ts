@@ -6,7 +6,18 @@ export const MAX_TOPICS_PER_CONNECTION = 8;
 export const MAX_CONNECTIONS_PER_ROOM = 32;
 export const PUBLISH_RATE_LIMIT = 240;
 export const PUBLISH_RATE_WINDOW_MS = 10_000;
+export const PING_RATE_LIMIT = 120;
+export const PING_RATE_WINDOW_MS = 10_000;
+export const SUBSCRIBE_RATE_LIMIT = 30;
+export const SUBSCRIBE_RATE_WINDOW_MS = 10_000;
+export const UNSUBSCRIBE_RATE_LIMIT = 30;
+export const UNSUBSCRIBE_RATE_WINDOW_MS = 10_000;
+export const SOCKET_IDLE_TIMEOUT_MS = 90_000;
+export const ROOM_SWEEP_INTERVAL_MS = 30_000;
 export const ROOM_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
+export const MAX_TOTAL_ROOMS = 1_000;
+export const ROOM_REGISTRY_SWEEP_MS = 60 * 60 * 1000;
+export const ROOM_REGISTRY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const ROOM_ID_PATTERN = new RegExp(
   `^[A-Za-z0-9_-]{${ROOM_ID_MIN_LENGTH},${ROOM_ID_MAX_LENGTH}}$`,
@@ -232,6 +243,41 @@ export function consumePublishRate(
     allowed: true,
     state: { windowStart: state.windowStart, count: state.count + 1 },
   };
+}
+
+export function consumePingRate(
+  state: PublishRateState,
+  now: number,
+  limit = PING_RATE_LIMIT,
+  windowMs = PING_RATE_WINDOW_MS,
+): { allowed: boolean; state: PublishRateState } {
+  return consumePublishRate(state, now, limit, windowMs);
+}
+
+export function consumeSubscribeRate(
+  state: PublishRateState,
+  now: number,
+  limit = SUBSCRIBE_RATE_LIMIT,
+  windowMs = SUBSCRIBE_RATE_WINDOW_MS,
+): { allowed: boolean; state: PublishRateState } {
+  return consumePublishRate(state, now, limit, windowMs);
+}
+
+export function consumeUnsubscribeRate(
+  state: PublishRateState,
+  now: number,
+  limit = UNSUBSCRIBE_RATE_LIMIT,
+  windowMs = UNSUBSCRIBE_RATE_WINDOW_MS,
+): { allowed: boolean; state: PublishRateState } {
+  return consumePublishRate(state, now, limit, windowMs);
+}
+
+export function isSocketIdle(
+  lastActivity: number,
+  now: number,
+  timeoutMs = SOCKET_IDLE_TIMEOUT_MS,
+): boolean {
+  return !Number.isFinite(lastActivity) || now - lastActivity > timeoutMs;
 }
 
 export function buildPublishPayload(message: PublishMessage, clients: number): string {

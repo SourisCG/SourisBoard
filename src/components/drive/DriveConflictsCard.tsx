@@ -2,7 +2,11 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, GitCompare, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
-import type { DriveConflict, DriveConflictResolution } from "@/lib/drive";
+import {
+  driveConflictReasonKey,
+  type DriveConflict,
+  type DriveConflictResolution,
+} from "@/lib/drive";
 import { DriveCard } from "./DriveCard";
 import styles from "./DriveCards.module.css";
 
@@ -23,15 +27,6 @@ export interface DriveConflictsCardProps {
   className?: string;
 }
 
-const REASON_KEYS: Record<string, string> = {
-  both_created_different: "bothCreatedDifferent",
-  bothCreatedDifferent: "bothCreatedDifferent",
-  both_modified: "bothModified",
-  bothModified: "bothModified",
-  remote_deleted_local_modified: "remoteDeletedLocalModified",
-  remoteDeletedLocalModified: "remoteDeletedLocalModified",
-};
-
 export function DriveConflictsCard({
   conflicts,
   loading,
@@ -47,8 +42,8 @@ export function DriveConflictsCard({
   const busy = resolving !== null;
 
   const reasonLabel = (reason: string): string => {
-    const key = REASON_KEYS[reason];
-    if (key) {
+    const key = driveConflictReasonKey(reason);
+    if (key !== "reasonUnknown") {
       return t(`drive.reasons.${key}`);
     }
     return reason.trim().length > 0 ? reason : t("drive.conflicts.reasonUnknown");

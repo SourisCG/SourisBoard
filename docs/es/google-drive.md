@@ -4,7 +4,7 @@
 
 SourisBoard puede respaldar carpetas seleccionadas del vault en un Google Drive personal y sincronizar cambios en ambas direcciones. La integración usa OAuth PKCE, el permiso mínimo `drive.file` y tokens en el llavero del sistema operativo.
 
-La función está implementada y probada con una API de Drive simulada y pruebas de OAuth en loopback. Una cuenta real de Google y un flujo de consentimiento OAuth de producción no se validan en la CI. Prueba con datos no críticos antes de confiar en ella.
+La función está implementada y probada con una API de Drive simulada y pruebas de OAuth en loopback. Las protecciones de sincronización abortan antes de aplicar un plan cuando el escaneo local está incompleto o se detecta un borrado remoto masivo, y los cambios locales detectados durante una descarga se conservan como copias de conflicto. Una cuenta real de Google y un flujo de consentimiento OAuth de producción no se validan en la CI. Prueba con datos no críticos antes de confiar en ella.
 
 ## A qué puede acceder SourisBoard
 
@@ -110,6 +110,13 @@ La sincronización compara tres estados por cada ruta seleccionada:
 
 Los borrados son deliberadamente conservadores: SourisBoard propaga un borrado solo cuando la copia superviviente sigue coincidiendo con la última base sincronizada. Si la superviviente cambió, el contenido cambiado se restaura o se conserva.
 
+Protecciones adicionales:
+
+- La sincronización se aborta con `sync_incomplete` cuando el escaneo local no puede leer todos los archivos seleccionados, de modo que un escaneo parcial no planifique borrados.
+- La sincronización se aborta con `mass_deletion_blocked` cuando un plan borraría más de 10 archivos remotos o más de una cuarta parte de los archivos rastreados en una ejecución.
+- Las transferencias se limitan a 64 MiB por archivo y 256 MiB agregados por sincronización. Superar cualquiera de los límites detiene la transferencia con `download_too_large` o `content_too_large`.
+- Si un archivo local cambia después de planificar pero antes de que una descarga lo reemplace, SourisBoard conserva el contenido local en una copia de conflicto y registra `local_changed_before_overwrite`.
+
 Los archivos se leen en memoria para la transferencia y se limitan a 64 MiB. Se excluyen los metadatos de Git, `.trash`, `.sourisboard`, `.cache`, `node_modules`, archivos SQLite, archivos temporales, `.DS_Store` y `Thumbs.db`.
 
 El manifiesto de sincronización se guarda como SQLite en `drive/<id-de-vault-seguro>.sqlite3`, en el directorio de datos de la app. Registra estados base, IDs remotos y lápidas. Los conflictos sin resolver y la hora de la última sincronización se guardan en `drive.json`.
@@ -130,6 +137,7 @@ Motivos que aparecen en el espacio de Drive:
 - **Ambos lados crearon contenido diferente**: no existe una base compartida y los archivos difieren.
 - **Ambos lados modificaron el archivo**: ambos lados cambiaron desde la última sincronización.
 - **La copia remota se borró mientras el archivo local cambió**: el cambio local no debe perderse.
+- **El archivo local cambió durante la sincronización**: el contenido local se conservó en una copia de conflicto en lugar de ser sobrescrito por una descarga.
 
 Opciones de resolución:
 
@@ -150,6 +158,8 @@ Los conflictos sin resolver se listan en el espacio de Drive. Resuélvelos antes
 
 Solo se ejecuta una sincronización o resolución de conflicto a la vez. Iniciar otra mientras hay una activa devuelve `sync_in_progress`. Si un archivo falla, la ejecución continúa e informa de un recuento de errores; el último código de error aparece en el estado.
 
+La sincronización también puede abortarse antes de cambiar archivos cuando el escaneo local está incompleto o se activa la protección contra borrados masivos. El espacio de Drive explica por qué se detuvo y pide corregir permisos, la selección de carpetas o los conflictos pendientes antes de reintentar. Los archivos que superan el límite de transferencia fallan con un error de tamaño claro en lugar de truncarse.
+
 ## Desconectar
 
 Selecciona **Desconectar** en el espacio de Drive. SourisBoard borra la entrada del llavero, limpia la cuenta, la cuota y el estado de conexión, y deja intactos los archivos de Drive y el contenido del vault.
@@ -168,6 +178,9 @@ Para volver a conectar, guarda el ID de cliente si hace falta y conéctate de nu
 | `Google Drive is rate limiting requests.`               | Drive devolvió `429` o repetidos `5xx`.                                  | Espera y reintenta; el cliente ya reintenta peticiones idempotentes con retroceso.           |
 | `A sync is already running.`                            | Hay otra sincronización o resolución activa.                             | Espera a que termine.                                                                        |
 | `The file content is not valid.` o un error de 64 MiB   | Un archivo es demasiado grande o un documento descargado no es válido.   | Reduce el tamaño o exclúyelo de la sincronización.                                           |
+| `Sync aborted … local vault scan was incomplete`        | Un archivo o carpeta seleccionada no se puede leer.                      | Corrige los permisos o los archivos ilegibles y vuelve a intentarlo.                         |
+| `Sync aborted … would delete many Drive files at once`  | La protección contra borrados masivos bloqueó un plan sospechoso.        | Revisa la selección de carpetas y que el vault esté disponible por completo, y reintenta.    |
+| `Sync aborted … exceeds the 64 MiB limit`               | Un archivo de Drive supera el límite de transferencia.                   | Reduce el archivo o exclúyelo y vuelve a intentarlo.                                         |
 | Conectado pero no se transfiere nada                    | La selección está vacía o las carpetas están vacías.                     | Guarda al menos una carpeta y confirma que contiene archivos.                                |
 | Error del llavero                                       | El llavero del sistema está bloqueado o no disponible.                   | Desbloquéalo o revisa el servicio de credenciales de la plataforma.                          |
 | Aparece una copia de conflicto tras cada sincronización | El conflicto no se resolvió.                                             | Elige conservar local, conservar remoto o conservar ambos.                                   |
@@ -183,6 +196,7 @@ No pegues tokens, secretos de cliente ni nombres de archivos personales en incid
 - Los tokens se guardan en el llavero del sistema operativo y se redactan en la salida de depuración.
 - La app no requiere ni guarda el secreto de cliente.
 - La sincronización es selectiva y manual. La app no escanea archivos de Drive no relacionados.
+- La sincronización se aborta ante un escaneo local incompleto o un borrado remoto masivo, aplica límites de transferencia por archivo y por ejecución, y conserva los cambios locales detectados durante una descarga como copias de conflicto.
 - El manejo de conflictos conserva contenido en lugar de sobrescribirlo en silencio.
 - El estado y los manifiestos de Drive permanecen fuera del vault.
 - La integración no ofrece cifrado de extremo a extremo. Google puede leer los archivos guardados en Drive y SourisBoard no cifra los archivos locales del vault.

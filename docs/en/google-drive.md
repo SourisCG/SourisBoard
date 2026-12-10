@@ -4,7 +4,7 @@
 
 SourisBoard can back up selected vault folders to a personal Google Drive and sync changes in both directions. The integration uses OAuth PKCE, the least-privilege `drive.file` scope, and OS keychain token storage.
 
-The feature is implemented and tested with a mock Drive API and loopback OAuth tests. A live Google account and production OAuth consent flow are not validated in CI. Test with non-critical data before relying on it.
+The feature is implemented and tested with a mock Drive API and loopback OAuth tests. Sync safeguards abort before applying a plan when the local scan is incomplete or a mass remote deletion is detected, and local changes discovered during a download are preserved as conflict copies. A live Google account and production OAuth consent flow are not validated in CI. Test with non-critical data before relying on it.
 
 ## What SourisBoard can access
 
@@ -110,6 +110,13 @@ Sync compares three states for each selected path:
 
 Deletions are deliberately conservative: SourisBoard propagates a deletion only when the surviving copy still matches the last synced base. If the survivor changed, the changed content is restored or preserved.
 
+Additional safeguards:
+
+- Sync aborts with `sync_incomplete` when the local vault scan cannot read every selected file, so a partial scan cannot plan deletions.
+- Sync aborts with `mass_deletion_blocked` when a plan would delete more than 10 remote files or more than a quarter of the tracked files in one run.
+- Transfers are capped at 64 MiB per file and 256 MiB aggregate per sync. Exceeding either limit stops the transfer with `download_too_large` or `content_too_large`.
+- If a local file changes after planning but before a download replaces it, SourisBoard keeps the local content in a conflict copy and records `local_changed_before_overwrite`.
+
 Files are read into memory for transfer and capped at 64 MiB. Git metadata, `.trash`, `.sourisboard`, `.cache`, `node_modules`, SQLite files, temporary files, `.DS_Store`, and `Thumbs.db` are excluded.
 
 The sync manifest is stored as SQLite under `drive/<safe-vault-id>.sqlite3` in the app data directory. It records base states, remote IDs, and tombstones. Unresolved conflicts and the last sync time are stored in `drive.json`.
@@ -130,6 +137,7 @@ Reasons shown in the Drive workspace:
 - **Both sides created different content** — no shared base exists and the files differ.
 - **Both sides modified the file** — both sides changed since the last sync.
 - **Remote copy was deleted while the local file changed** — the local change must not be lost.
+- **Local file changed during sync** — the local content was preserved in a conflict copy instead of being overwritten by a download.
 
 Resolution choices:
 
@@ -150,6 +158,8 @@ Unresolved conflicts are listed in the Drive workspace. Resolve them before rely
 
 Only one sync or conflict resolution runs at a time. Starting another while one is active returns `sync_in_progress`. If a file fails, the run continues and reports an error count; the last error code appears in status.
 
+Sync may also abort before changing files when the local scan is incomplete or the mass-deletion guard trips. The Drive workspace explains why it stopped and asks you to fix permissions, the folder selection, or pending conflicts before retrying. Files above the transfer limit fail with a clear size error instead of being truncated.
+
 ## Disconnect
 
 Select **Disconnect** in the Drive workspace. SourisBoard deletes the keychain entry, clears the account, quota, and connection state, and keeps Drive files and vault content untouched.
@@ -168,6 +178,9 @@ To reconnect, save the client ID if needed and connect again. Google may show th
 | `Google Drive is rate limiting requests.`              | Drive returned `429` or repeated `5xx`.                                | Wait and retry; the client already retries idempotent requests with backoff.         |
 | `A sync is already running.`                           | Another sync or resolution is active.                                  | Wait for it to finish.                                                               |
 | `The file content is not valid.` or a 64 MiB error     | A file is too large or a downloaded document is invalid.               | Reduce the file size or exclude it from sync.                                        |
+| `Sync aborted … local vault scan was incomplete`       | A selected file or folder cannot be read.                              | Fix folder permissions or unreadable files, then retry.                              |
+| `Sync aborted … would delete many Drive files at once` | The mass-deletion guard blocked a suspicious plan.                     | Check the folder selection and that the vault is fully available, then retry.        |
+| `Sync aborted … exceeds the 64 MiB limit`              | A Drive file is larger than the transfer limit.                        | Reduce or exclude the file, then retry.                                              |
 | Connected but nothing transfers                        | The selection is empty or the folders are empty.                       | Save at least one folder and confirm it contains files.                              |
 | Keychain error                                         | The OS keychain is locked or unavailable.                              | Unlock the keychain or check the platform credential service.                        |
 | Conflict copy appears after every sync                 | The conflict was not resolved.                                         | Choose keep local, keep remote, or keep both.                                        |
@@ -183,6 +196,7 @@ Do not paste tokens, client secrets, or personal file names into public issues.
 - Tokens are stored in the OS keychain and redacted from debug output.
 - The client secret is not required or stored by the app.
 - Sync is selective and manual. The app does not scan unrelated Drive files.
+- Sync aborts on an incomplete local scan or a mass remote deletion, enforces per-file and per-run transfer limits, and preserves local changes discovered during a download as conflict copies.
 - Conflict handling preserves content instead of silently overwriting.
 - Drive state and manifests stay outside the vault.
 - The integration does not provide end-to-end encryption. Google can read files stored in Drive, and local vault files are not encrypted by SourisBoard.

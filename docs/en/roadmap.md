@@ -54,6 +54,7 @@ This roadmap describes the current state and intended next work. It is not a rel
 - Static share page with lobby, participants, follow, theme, and language.
 - Cloudflare Worker and Durable Object signaling with protocol tests.
 - Room key kept in the URL fragment and used as the y-webrtc password.
+- Link validation that rejects insecure non-localhost URLs, keys in the query string, and invites for a different host.
 - Optional extra ICE servers in the session API.
 
 ### Google Drive
@@ -64,12 +65,22 @@ This roadmap describes the current state and intended next work. It is not a rel
 - `SourisBoard` app folder in My Drive.
 - Conflict copies and keep-local/keep-remote/keep-both resolution.
 - Conservative deletion propagation and local trash.
+- Sync guards that abort on an incomplete local scan or a mass remote deletion before changing files.
+- Local changes discovered during a download preserved as conflict copies instead of being overwritten.
 - Drive workspace with connection, quota, selection, sync progress, and conflicts.
+
+### Packaging and release
+
+- Manual release workflow for unsigned AppImage, deb, and NSIS artifacts.
+- Version consistency checks, bundle smoke tests, SHA-256 checksums, and workflow artifact uploads.
+- Bundling configured for `appimage`, `deb`, and `nsis`; the workflow never creates a GitHub Release.
 
 ### Quality and documentation
 
 - Frontend, Rust, host, Worker, and property tests.
 - CI for web, share, Worker, Rust, security audits, and cargo-deny.
+- Clean JavaScript and Rust dependency audits for the current tree.
+- Security hardening for Drive sync safeguards, collaboration link validation, and Worker abuse limits.
 - i18n and documentation parity scripts.
 - Bilingual README, user guide, architecture, development, testing, collaboration, Drive, roadmap, contributing, security, and changelog.
 
@@ -79,6 +90,7 @@ This roadmap describes the current state and intended next work. It is not a rel
 - Cloudflare Pages, Worker, Durable Object, custom domain, and same-origin `wss://` signaling in a real deployment.
 - TURN behavior on restrictive networks. The API accepts ICE servers, but the desktop UI has no TURN settings.
 - Manual desktop testing on Windows and Linux.
+- The manual release workflow on GitHub-hosted Linux and Windows runners and the resulting unsigned artifacts.
 - Large-vault performance and the 64 MiB per-file transfer limit.
 - Accessibility and localization review of the full desktop and share flows.
 
@@ -97,10 +109,9 @@ This roadmap describes the current state and intended next work. It is not a rel
 
 ### Release and validation
 
-- Windows and Linux installers.
 - Code signing and notarization or platform-equivalent signing.
 - Updater and release channels.
-- Reproducible release artifacts and artifact smoke tests.
+- Reproducible release artifacts and a public release.
 - Playwright end-to-end tests for desktop flows.
 - Visual regression tests for themes and layouts.
 - Backup, recovery, and data-loss drills.
@@ -121,7 +132,8 @@ The project owner or user must provide:
 - A Cloudflare account, Pages project, Worker, Durable Object namespace, and secrets.
 - A Google Cloud project, OAuth consent screen, and Desktop app OAuth client.
 - Optional TURN service and credentials.
-- Windows/Linux code-signing certificates and release keys.
+- Windows/Linux code-signing certificates, updater signing keys, and release keys.
+- A decision and process for publishing a public release.
 
 These values must not be hard-coded or committed. Documentation uses placeholders until real setup exists.
 

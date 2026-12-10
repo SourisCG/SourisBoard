@@ -4,7 +4,7 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 
 [English](README.md) · **Español**
 
-> **Estado: desarrollo temprano.** Las funciones descritas existen en el repositorio y están cubiertas por pruebas automatizadas cuando corresponde. Todavía no hay instaladores, compilaciones firmadas ni actualizaciones automáticas. No trates las compilaciones de desarrollo como una copia de seguridad de producción ni las uses para datos sensibles sin tus propias copias.
+> **Estado: desarrollo temprano.** Las funciones descritas existen en el repositorio y están cubiertas por pruebas automatizadas cuando corresponde. Un flujo de publicación manual puede generar artefactos AppImage, deb y NSIS sin firmar, pero todavía no hay firma de código, actualizador automático ni versión pública. No trates las compilaciones de desarrollo o sin firmar como una copia de seguridad de producción ni las uses para datos sensibles sin tus propias copias.
 
 ## Funciones
 
@@ -18,18 +18,19 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 | Colaboración          | Documentos Yjs sobre WebRTC (`y-webrtc`), URL de salas, interfaz de escritorio para crear/unirse, página estática para compartir y señalización con Cloudflare Worker/Durable Object.                                   |
 | Google Drive          | Flujo OAuth PKCE con loopback y permiso `drive.file`, tokens en el llavero del sistema, sincronización bidireccional selectiva, copias de conflicto y espacio de trabajo de Drive.                                      |
 | Entorno de escritorio | Barra de título propia, host de Tauri 2, límite de comandos en Rust, primitivas de Radix, CSS Modules y tokens de diseño.                                                                                               |
-| Calidad               | Pruebas de frontend, Rust y Worker; comprobaciones de paridad de idiomas y documentación; CI para web, share, Worker, Rust y política de dependencias.                                                                  |
+| Empaquetado           | Un flujo de publicación manual genera artefactos AppImage, deb y NSIS sin firmar con pruebas de humo y sumas SHA-256. La firma de código y el actualizador están pendientes.                                            |
+| Calidad               | Pruebas de frontend, Rust y Worker; comprobaciones de paridad de idiomas y documentación; CI para web, share, Worker, Rust, política de dependencias y auditorías de seguridad.                                         |
 
 ## Todavía pendiente
 
-- Instaladores para Windows/Linux, firma de código y actualizador.
+- Firma de código, notarización o firma equivalente por plataforma, actualizador y versión pública.
 - Pruebas de extremo a extremo con Playwright y regresión visual.
 - Incrustar dibujos de Excalidraw dentro de las notas.
 - Vista de grafo.
 - Validación en vivo completa de Google Drive, el despliegue en Cloudflare y TURN.
 - Renombrar/mover notas, vigilancia de cambios externos y pantallas completas de Favoritos/Etiquetas.
 
-Favoritos y Etiquetas aparecen en la barra lateral, pero esas pantallas de colección son marcadores de posición; las etiquetas están disponibles en el panel lateral de la nota.
+El [flujo de publicación](.github/workflows/release.yml) manual genera artefactos de escritorio sin firmar para pruebas y nunca publica una versión en GitHub. Favoritos y Etiquetas aparecen en la barra lateral, pero esas pantallas de colección son marcadores de posición; las etiquetas están disponibles en el panel lateral de la nota.
 
 ## Inicio rápido
 
@@ -158,6 +159,7 @@ En el momento de esta actualización, las suites contienen 367 pruebas de fronte
 - El índice de búsqueda y el manifiesto de Drive pueden contener texto de notas o nombres de archivos. Protege los directorios de configuración y datos de la app como contenido del usuario.
 - Los tokens de Google Drive se guardan en el llavero del sistema operativo, no en un vault. `drive.file` da acceso solo a los archivos que la app crea o que el usuario abre explícitamente con ella.
 - Las claves de sala viajan en el fragmento de la URL (`#...`) y se usan como contraseña de la sala `y-webrtc`. Trata los enlaces de sala como URL de capacidad sensibles.
+- Las auditorías de dependencias de JavaScript y Rust están limpias, y el endurecimiento de seguridad cubre las abortaciones y límites de transferencia de Drive, la validación de enlaces de colaboración y los límites de abuso del Worker.
 - No se incluyen analíticas ni telemetría.
 - Para informar de una vulnerabilidad, sigue [SECURITY.es.md](SECURITY.es.md). No abras una incidencia pública con detalles de explotación.
 

@@ -25,6 +25,7 @@ describe("isValidCollabBaseUrl", () => {
   it.each([
     "https://collab.example.com",
     "http://localhost:8787",
+    "http://127.0.0.1:8787",
     "https://example.com/path/ignored",
     "  https://example.com  ",
   ])("accepts %s", (value) => {
@@ -37,6 +38,9 @@ describe("isValidCollabBaseUrl", () => {
     "collab.example.com",
     "ftp://collab.example.com",
     "mailto:admin@example.com",
+    "http://collab.example.com",
+    "ws://collab.example.com",
+    "wss://collab.example.com",
     "https://",
     "not a url",
     "javascript:alert(1)",

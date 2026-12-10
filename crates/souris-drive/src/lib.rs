@@ -17,14 +17,15 @@ pub mod sync;
 
 pub use drive::{
     parse_retry_after, ChangeList, DriveAbout, DriveChange, DriveClient, DriveEndpoints,
-    DriveError, DriveFile, DriveUser, FileList, FilePatch, RetryPolicy, StartPageToken,
-    StorageQuota, UploadFile, DRIVE_API_BASE, DRIVE_UPLOAD_BASE, FOLDER_MIME_TYPE,
+    DriveError, DriveFile, DriveFileDetails, DriveUser, FileList, FilePatch, RetryPolicy,
+    StartPageToken, StorageQuota, UploadFile, DEFAULT_DOWNLOAD_LIMIT, DRIVE_API_BASE,
+    DRIVE_UPLOAD_BASE, FOLDER_MIME_TYPE,
 };
 pub use manifest::{Manifest, ManifestError, MANIFEST_SCHEMA_VERSION};
 pub use oauth::{
     build_authorize_url, validate_loopback_redirect, OAuthClient, OAuthConfig, OAuthError,
     PkcePair, RefreshTokenForm, TokenExchangeForm, TokenSet, GOOGLE_AUTH_URI,
-    GOOGLE_DRIVE_FILE_SCOPE, GOOGLE_TOKEN_URI,
+    GOOGLE_DRIVE_FILE_SCOPE, GOOGLE_REVOKE_URI, GOOGLE_TOKEN_URI,
 };
 pub use sync::{
     conflict_copy_name, conflict_copy_name_unique, conflict_timestamp, decide,

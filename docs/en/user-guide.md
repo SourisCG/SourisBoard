@@ -172,6 +172,8 @@ Select **Sync now** to run a two-way sync. SourisBoard compares local files with
 
 Sync is manual; there is no background daemon. Files are transferred in memory and limited to 64 MiB each. Git metadata, `.trash`, `.sourisboard`, configured cache paths, `node_modules`, SQLite files, temporary files, `.DS_Store`, and `Thumbs.db` are excluded.
 
+Sync also aborts before changing files when the local scan is incomplete or it would delete many Drive files at once. Files above the transfer limit fail instead of being truncated. Fix folder permissions, the folder selection, or pending conflicts and retry; the Drive workspace explains the reason in each case.
+
 ### Conflicts
 
 Conflicts appear in the Drive workspace with one of these reasons:
@@ -179,6 +181,7 @@ Conflicts appear in the Drive workspace with one of these reasons:
 - Both sides created different content.
 - Both sides modified the file.
 - The remote copy was deleted while the local file changed.
+- The local file changed during sync; its content was saved in a conflict copy instead of being overwritten.
 
 SourisBoard writes a copy named like `note (conflict 2026-12-09 123456).md` in the same folder. Use one of:
 

@@ -172,6 +172,8 @@ Selecciona **Sincronizar ahora** para ejecutar una sincronización bidireccional
 
 La sincronización es manual; no hay un demonio en segundo plano. Los archivos se transfieren en memoria y se limitan a 64 MiB cada uno. Se excluyen los metadatos de Git, `.trash`, `.sourisboard`, las rutas de caché configuradas, `node_modules`, archivos SQLite, archivos temporales, `.DS_Store` y `Thumbs.db`.
 
+La sincronización también se aborta antes de cambiar archivos cuando el escaneo local está incompleto o cuando borraría muchos archivos de Drive a la vez. Los archivos que superan el límite de transferencia fallan en lugar de truncarse. Corrige los permisos de las carpetas, la selección o los conflictos pendientes y vuelve a intentarlo; el espacio de Drive explica el motivo en cada caso.
+
 ### Conflictos
 
 Los conflictos aparecen en el espacio de Drive con uno de estos motivos:
@@ -179,6 +181,7 @@ Los conflictos aparecen en el espacio de Drive con uno de estos motivos:
 - Ambos lados crearon contenido diferente.
 - Ambos lados modificaron el archivo.
 - La copia remota se borró mientras el archivo local cambió.
+- El archivo local cambió durante la sincronización; su contenido se guardó en una copia de conflicto en lugar de sobrescribirse.
 
 SourisBoard escribe una copia con un nombre como `nota (conflict 2026-12-09 123456).md` en la misma carpeta. Usa una de estas opciones:
 

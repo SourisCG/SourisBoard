@@ -18,7 +18,7 @@ SourisBoard es una app de escritorio local-first para notas, dibujos y lienzos. 
 | Búsqueda SQLite FTS5, backlinks y etiquetas                             | Implementado y probado                                   |
 | OAuth de Google Drive, sincronización selectiva y copias de conflicto   | Implementado; validación en vivo pendiente               |
 | Colaboración Yjs/WebRTC, página para compartir y Worker de señalización | Implementado; validación de despliegue en vivo pendiente |
-| Instaladores, firma de código y actualizador                            | No implementado                                          |
+| AppImage/deb/NSIS sin firmar y flujo de publicación manual              | Implementado; firma y actualizador pendientes            |
 | Pruebas de extremo a extremo y visuales con Playwright                  | No implementado                                          |
 | Vista de grafo y Excalidraw dentro de notas                             | No implementado                                          |
 
@@ -108,20 +108,21 @@ El workspace de Cargo contiene `crates/souris-core`, `crates/souris-drive` y `sr
 
 ## Estructura del repositorio
 
-| Ruta                          | Propósito                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------ |
-| `src/`                        | App React, páginas, componentes, i18n, tema, interfaz de Drive, envoltorios de Tauri |
-| `src-tauri/`                  | Host de Tauri, capacidades, comandos Rust, gestor de Drive y OAuth                   |
-| `crates/souris-core/`         | Vault, registro, notas, documentos, Markdown, índice FTS5, utilidades de archivos    |
-| `crates/souris-drive/`        | OAuth, cliente de Drive, modelo de sincronización, manifiesto                        |
-| `packages/collab/`            | Enlaces de sala, presencia, sesión y colaboración de Excalidraw                      |
-| `share/`                      | Página estática de colaboración                                                      |
-| `infra/cloudflare/`           | Worker y Durable Object de señalización                                              |
-| `tests/e2e/`, `tests/visual/` | Reservados para pruebas automáticas de escritorio y visuales                         |
-| `scripts/`                    | `check-i18n.mjs` y `check-docs.mjs`                                                  |
-| `docs/en/`, `docs/es/`        | Documentación bilingüe                                                               |
-| `.github/workflows/ci.yml`    | Trabajos de web, share, Worker, Rust y seguridad                                     |
-| `deny.toml`                   | Política de dependencias de Cargo usada por la CI                                    |
+| Ruta                            | Propósito                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `src/`                          | App React, páginas, componentes, i18n, tema, interfaz de Drive, envoltorios de Tauri |
+| `src-tauri/`                    | Host de Tauri, capacidades, comandos Rust, gestor de Drive y OAuth                   |
+| `crates/souris-core/`           | Vault, registro, notas, documentos, Markdown, índice FTS5, utilidades de archivos    |
+| `crates/souris-drive/`          | OAuth, cliente de Drive, modelo de sincronización, manifiesto                        |
+| `packages/collab/`              | Enlaces de sala, presencia, sesión y colaboración de Excalidraw                      |
+| `share/`                        | Página estática de colaboración                                                      |
+| `infra/cloudflare/`             | Worker y Durable Object de señalización                                              |
+| `tests/e2e/`, `tests/visual/`   | Reservados para pruebas automáticas de escritorio y visuales                         |
+| `scripts/`                      | `check-i18n.mjs` y `check-docs.mjs`                                                  |
+| `docs/en/`, `docs/es/`          | Documentación bilingüe                                                               |
+| `.github/workflows/ci.yml`      | Trabajos de web, share, Worker, Rust y seguridad                                     |
+| `.github/workflows/release.yml` | Empaquetado manual de escritorio sin firmar y comprobaciones de artefactos           |
+| `deny.toml`                     | Política de dependencias de Cargo usada por la CI                                    |
 
 ## Modelo de datos
 
@@ -259,15 +260,18 @@ La app de escritorio o la página para compartir crea un documento Yjs y una ses
 - Rust valida rutas relativas al vault, rechaza escapes y enlaces simbólicos que escapan, y mantiene el estado de la app fuera del vault.
 - El contenido no confiable de las notas solo se analiza para metadatos. Los fragmentos de búsqueda y backlinks se escapan como HTML antes de renderizarse.
 - Drive usa el permiso mínimo `drive.file`, PKCE S256, validación de redirección loopback, validación de estado y tokens en el llavero. No requiere secreto de cliente.
+- La sincronización de Drive se aborta antes de aplicar un plan cuando el escaneo local está incompleto o cuando los borrados remotos superan la protección contra borrados masivos, limita cada transferencia a 64 MiB con un límite agregado por ejecución y conserva los cambios locales detectados durante una descarga como copias de conflicto.
+- Los enlaces de colaboración deben usar HTTPS salvo en desarrollo en localhost, mantener la clave de sala en el fragmento de la URL y coincidir con el host del servidor configurado. Se rechazan las URL inseguras, los enlaces con `?key=` y las invitaciones de otro host.
 - Las claves de colaboración permanecen en el fragmento de la URL. `y-webrtc` deriva el cifrado de señalización de la contraseña de sala; los canales de datos WebRTC están protegidos por DTLS.
 - El Worker limita el tamaño de mensaje, los temas, las conexiones y la tasa de publicación, y no registra cargas ni claves de sala.
+- Las auditorías de dependencias de JavaScript y Rust están limpias para el árbol actual.
 - Las afirmaciones de seguridad completas y la verificación pendiente están en [SECURITY.es.md](../../SECURITY.es.md).
 
 ## Trabajo pendiente
 
 El siguiente trabajo no está completo de forma intencionada:
 
-- Instaladores para Windows/Linux, firma de código, actualizador y comprobaciones de artefactos de publicación.
+- Firma de código, notarización o firma equivalente por plataforma, actualizador y versión pública.
 - Pruebas de extremo a extremo y de regresión visual con Playwright.
 - Vista de grafo.
 - Dibujos de Excalidraw incrustados dentro de notas.

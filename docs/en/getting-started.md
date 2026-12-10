@@ -2,11 +2,11 @@
 
 [README](../../README.md) · **English** · [Español](../es/getting-started.md)
 
-This guide covers running SourisBoard from source and creating your first vault. There is no installer or stable release yet. For a feature-by-feature walkthrough, see the [User guide](user-guide.md).
+This guide covers running SourisBoard from source and creating your first vault. Unsigned AppImage, deb, and NSIS artifacts can be built with the manual [release workflow](../../.github/workflows/release.yml), but there is no signed build or public release yet. For a feature-by-feature walkthrough, see the [User guide](user-guide.md).
 
 ## What you need
 
-SourisBoard is in early development. The desktop host, vaults, notes, drawings, canvases, search, Google Drive, and collaboration are implemented in the repository. Installers, code signing, an updater, and full live validation of the external services are still pending.
+SourisBoard is in early development. The desktop host, vaults, notes, drawings, canvases, search, Google Drive, and collaboration are implemented in the repository. The manual release workflow builds unsigned desktop installers with smoke tests and SHA-256 checksums. Code signing, an updater, a public release, and full live validation of the external services are still pending.
 
 ### Prerequisites
 

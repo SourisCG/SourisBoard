@@ -4,7 +4,7 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 
 **English** · [Español](README.es.md)
 
-> **Status: early development.** The features below are implemented in the repository and covered by automated tests where applicable. There are no installers, signed builds, or automatic updates yet. Do not treat development builds as a production backup or use them for sensitive data without your own backups.
+> **Status: early development.** The features below are implemented in the repository and covered by automated tests where applicable. A manual release workflow can build unsigned AppImage, deb, and NSIS artifacts, but there is no code signing, automatic updater, or public release yet. Do not treat development or unsigned builds as a production backup or use them for sensitive data without your own backups.
 
 ## Features
 
@@ -18,18 +18,19 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 | Collaboration | Yjs documents over WebRTC (`y-webrtc`), room URLs, desktop create/join UI, a static share page, and Cloudflare Worker/Durable Object signaling.                                                                   |
 | Google Drive  | OAuth PKCE loopback flow with the `drive.file` scope, OS keychain token storage, selective two-way sync, conflict copies, and a Drive workspace.                                                                  |
 | Desktop shell | Custom titlebar, Tauri 2 host, Rust command boundary, Radix primitives, CSS Modules, and design tokens.                                                                                                           |
-| Quality       | Frontend, Rust, and Worker tests; i18n and documentation parity checks; CI for web, share, Worker, Rust, and dependency policy.                                                                                   |
+| Packaging     | A manual release workflow builds unsigned AppImage, deb, and NSIS artifacts with smoke tests and SHA-256 checksums. Code signing and updater support are pending.                                                 |
+| Quality       | Frontend, Rust, and Worker tests; i18n and documentation parity checks; CI for web, share, Worker, Rust, dependency policy, and security audits.                                                                  |
 
 ## Not yet done
 
-- Windows/Linux installers, code signing, and an updater.
+- Code signing, notarization or platform-equivalent signing, an updater, and a public release.
 - Playwright end-to-end tests and visual regression tests.
 - Embedding Excalidraw drawings inside notes.
 - A graph view.
 - Full live validation of Google Drive, Cloudflare deployment, and TURN.
 - Note rename/move, file watching for external edits, and completed Favorites/Tags collection screens.
 
-Favorites and Tags appear in the sidebar, but those collection screens are placeholders; tags are available in the note side panel.
+The manual [release workflow](.github/workflows/release.yml) produces unsigned desktop artifacts for testing and never publishes a GitHub Release. Favorites and Tags appear in the sidebar, but those collection screens are placeholders; tags are available in the note side panel.
 
 ## Quick start
 
@@ -158,6 +159,7 @@ At the time of this update, the suites contain 367 passing frontend tests plus 1
 - The search index and Drive manifest can contain note text or file names. Protect the app configuration and data directories like user content.
 - Google Drive tokens are stored in the OS keychain, not in a vault. `drive.file` grants access only to files the app creates or the user explicitly opens with it.
 - Room keys travel in the URL fragment (`#...`) and are used as the `y-webrtc` room password. Treat room links as sensitive capability URLs.
+- JavaScript and Rust dependency audits are clean, and security hardening covers Drive sync aborts and transfer limits, collaboration link validation, and Worker abuse limits.
 - No analytics or telemetry are included.
 - To report a vulnerability, follow [SECURITY.md](SECURITY.md). Do not open a public issue with exploit details.
 

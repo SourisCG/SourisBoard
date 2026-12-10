@@ -15,7 +15,7 @@ El repositorio tiene pruebas automatizadas para el frontend web, el workspace de
 
 El fallo esperado documenta un error conocido del espacio de Drive: tras la carga inicial, una lista de conflictos vacía puede quedarse en estado de carga en lugar de mostrar el mensaje "No hay conflictos".
 
-Las pruebas de extremo a extremo con Playwright y las de regresión visual no están implementadas. Google Drive y la colaboración tienen pruebas unitarias, con HTTP simulado y en memoria, pero la CI no usa una cuenta real de Google, un dominio desplegado en Cloudflare ni TURN.
+Las pruebas de extremo a extremo con Playwright y las de regresión visual no están implementadas. Google Drive y la colaboración tienen pruebas unitarias, con HTTP simulado y en memoria, pero la CI no usa una cuenta real de Google, un dominio desplegado en Cloudflare ni TURN. El flujo de publicación manual aplica pruebas de humo a los artefactos Linux y Windows sin firmar; no forma parte de la CI de pull requests.
 
 ## Estrategia
 

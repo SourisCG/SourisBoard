@@ -36,8 +36,8 @@ const collab = vi.hoisted(() => ({
   getLocalCollabIdentity: vi.fn(),
   createRoom: vi.fn(),
   buildRoomUrl: vi.fn(),
-  normalizeBaseUrl: vi.fn(),
-  parseRoomInput: vi.fn(),
+  parseRoomInputResult: vi.fn(),
+  roomUrlHost: vi.fn(),
   createCollabDoc: vi.fn(),
   createCollabSession: vi.fn(),
   bindExcalidraw: vi.fn(),
@@ -63,8 +63,8 @@ vi.mock("./collabSettings", async (importOriginal) => {
 vi.mock("@souris/collab/room", () => ({
   createRoom: collab.createRoom,
   buildRoomUrl: collab.buildRoomUrl,
-  normalizeBaseUrl: collab.normalizeBaseUrl,
-  parseRoomInput: collab.parseRoomInput,
+  parseRoomInputResult: collab.parseRoomInputResult,
+  roomUrlHost: collab.roomUrlHost,
 }));
 
 vi.mock("@souris/collab/session", () => ({
@@ -126,46 +126,57 @@ function setupDefaults(): void {
     (baseUrl: string, nextRoom: { roomId: string; roomKey: string }) =>
       `${baseUrl}/r/${nextRoom.roomId}#${nextRoom.roomKey}`,
   );
-  collab.normalizeBaseUrl.mockImplementation((value: string) => {
-    if (!/^https?:\/\//i.test(value)) {
-      throw new Error("invalid");
+  collab.roomUrlHost.mockImplementation((value: string) => {
+    try {
+      return new URL(value).host.toLowerCase();
+    } catch {
+      return null;
     }
-    return new URL(value).origin;
   });
-  collab.parseRoomInput.mockImplementation((input: string) => {
-    if (
-      input === "room-id:room-key" ||
-      input === "https://other.example.com/r/room-id#room-key"
-    ) {
-      return room;
+  collab.parseRoomInputResult.mockImplementation((input: string) => {
+    if (input === "room-id:room-key") {
+      return { ok: true, room, baseUrl: null };
     }
-    return null;
+    if (input === "https://other.example.com/r/room-id#room-key") {
+      return { ok: true, room, baseUrl: "https://other.example.com" };
+    }
+    if (
+      input === "https://collab.example.com/r/room-id?utm=1#room-key" ||
+      input === "https://collab.example.com/r/room-id#room-key"
+    ) {
+      return { ok: true, room, baseUrl: "https://collab.example.com" };
+    }
+    if (input === "https://collab.example.com/r/room-id?key=room-key") {
+      return { ok: false, code: "collab_key_in_query" };
+    }
+    if (input === "http://insecure.example.com/r/room-id#room-key") {
+      return { ok: false, code: "collab_insecure_url" };
+    }
+    return { ok: false, code: "collab_invalid_room_input" };
   });
 
   collab.createCollabDoc.mockImplementation(() => ({
     destroy: collab.destroyDoc,
   }));
-  collab.createCollabSession.mockImplementation(
-    (options: CapturedSessionOptions) => {
-      const awareness = createAwareness();
-      collab.options = options;
-      collab.awareness = awareness;
-      return {
-        provider: {},
-        awareness,
-        get status() {
-          return "connected" as const;
-        },
-        get synced() {
-          return false;
-        },
-        onSynced: vi.fn(),
-        onStatus: vi.fn(),
-        onPeers: vi.fn(),
-        destroy: collab.destroySession,
-      };
-    },
-  );
+  collab.createCollabSession.mockImplementation((options: CapturedSessionOptions) => {
+    const awareness = createAwareness();
+    collab.options = options;
+    collab.awareness = awareness;
+    return {
+      provider: {},
+      awareness,
+      get status() {
+        return "connected" as const;
+      },
+      get synced() {
+        return false;
+      },
+      onSynced: vi.fn(),
+      onStatus: vi.fn(),
+      onPeers: vi.fn(),
+      destroy: collab.destroySession,
+    };
+  });
   collab.bindExcalidraw.mockImplementation(() => ({
     collaborators: new Map(),
     onPointerUpdate: collab.pointerUpdate,
@@ -184,8 +195,8 @@ beforeEach(() => {
   collab.getLocalCollabIdentity.mockReset();
   collab.createRoom.mockReset();
   collab.buildRoomUrl.mockReset();
-  collab.normalizeBaseUrl.mockReset();
-  collab.parseRoomInput.mockReset();
+  collab.parseRoomInputResult.mockReset();
+  collab.roomUrlHost.mockReset();
   collab.createCollabDoc.mockReset();
   collab.createCollabSession.mockReset();
   collab.bindExcalidraw.mockReset();
@@ -257,7 +268,7 @@ describe("useDrawingCollab joining rooms", () => {
       await result.current.joinRoom("not-a-room");
     });
     expect(result.current.errorKey).toBe("collab.invalidRoom");
-    expect(collab.parseRoomInput).toHaveBeenCalledWith("not-a-room");
+    expect(collab.parseRoomInputResult).toHaveBeenCalledWith("not-a-room");
     expect(collab.createCollabSession).not.toHaveBeenCalled();
   });
 
@@ -268,7 +279,7 @@ describe("useDrawingCollab joining rooms", () => {
       await result.current.joinRoom("  room-id:room-key  ");
     });
 
-    expect(collab.parseRoomInput).toHaveBeenCalledWith("room-id:room-key");
+    expect(collab.parseRoomInputResult).toHaveBeenCalledWith("room-id:room-key");
     expect(collab.createCollabSession).toHaveBeenCalledTimes(1);
     expect(collab.options).toMatchObject({
       room,
@@ -316,23 +327,49 @@ describe("useDrawingCollab joining rooms", () => {
     ]);
   });
 
-  it("uses the origin of a pasted room URL", async () => {
+  it("rejects a pasted URL whose host differs from the configured server", async () => {
+    const { result } = renderHook(() => useDrawingCollab("doc:1", getApi));
+
+    await act(async () => {
+      await result.current.joinRoom("https://other.example.com/r/room-id#room-key");
+    });
+
+    expect(result.current.errorKey).toBe("collab.hostMismatch");
+    expect(result.current.room).toBeNull();
+    expect(collab.createCollabSession).not.toHaveBeenCalled();
+  });
+
+  it("accepts a pasted URL for the configured host and canonicalizes it", async () => {
     const { result } = renderHook(() => useDrawingCollab("doc:1", getApi));
 
     await act(async () => {
       await result.current.joinRoom(
-        "https://other.example.com/r/room-id#room-key",
+        "https://collab.example.com/r/room-id?utm=1#room-key",
       );
     });
 
-    expect(collab.normalizeBaseUrl).toHaveBeenCalledWith(
-      "https://other.example.com/r/room-id#room-key",
-    );
-    expect(collab.options?.baseUrl).toBe("https://other.example.com");
-    expect(result.current.baseUrl).toBe("https://other.example.com");
+    expect(collab.options?.baseUrl).toBe("https://collab.example.com");
+    expect(result.current.baseUrl).toBe("https://collab.example.com");
     expect(result.current.roomUrl).toBe(
-      "https://other.example.com/r/room-id#room-key",
+      "https://collab.example.com/r/room-id#room-key",
     );
+  });
+
+  it("reports insecure and query-key room URLs with clear errors", async () => {
+    const { result } = renderHook(() => useDrawingCollab("doc:1", getApi));
+
+    await act(async () => {
+      await result.current.joinRoom("http://insecure.example.com/r/room-id#room-key");
+    });
+    expect(result.current.errorKey).toBe("collab.insecureUrl");
+
+    await act(async () => {
+      await result.current.joinRoom(
+        "https://collab.example.com/r/room-id?key=room-key",
+      );
+    });
+    expect(result.current.errorKey).toBe("collab.keyInQuery");
+    expect(collab.createCollabSession).not.toHaveBeenCalled();
   });
 
   it("reports when the editor is not ready", async () => {

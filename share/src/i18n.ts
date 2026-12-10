@@ -31,6 +31,12 @@ const es = {
     "Los enlaces de SourisBoard tienen el formato https://…/r/<sala>#<clave>. Pide un enlace nuevo a quien te invitó.",
   invalidKeyBody:
     "El enlace no incluye la clave de la sala. Sin ella no se puede descifrar la señalización ni unirse al tablero.",
+  invalidQueryKeyTitle: "La clave está en el lugar equivocado",
+  invalidQueryKeyBody:
+    "Por seguridad, la clave de la sala solo se acepta en el fragmento del enlace, después de #. Pide un enlace con el formato https://…/r/<sala>#<clave>.",
+  invalidInsecureTitle: "Conexión no segura",
+  invalidInsecureBody:
+    "Los enlaces de sala deben usar https:// (http:// solo se permite en localhost para desarrollo). Abre el enlace con https://.",
   invalidParseBody:
     "Comprueba que copiaste el enlace completo, incluida la parte que empieza por #. Puede que el enlace esté incompleto o haya caducado.",
   invalidRetry: "Reintentar",
@@ -114,6 +120,12 @@ const en: Dictionary = {
     "SourisBoard links look like https://…/r/<room>#<key>. Ask the person who invited you for a new link.",
   invalidKeyBody:
     "The link does not include the room key. Without it, signaling cannot be decrypted and the board cannot be joined.",
+  invalidQueryKeyTitle: "The room key is in the wrong place",
+  invalidQueryKeyBody:
+    "For security, the room key is only accepted in the URL fragment after #. Ask for a link shaped like https://…/r/<room>#<key>.",
+  invalidInsecureTitle: "Insecure connection",
+  invalidInsecureBody:
+    "Room links must use https:// (http:// is only allowed on localhost for development). Open the link with https://.",
   invalidParseBody:
     "Check that you copied the complete link, including the part after #. The link may be incomplete or expired.",
   invalidRetry: "Try again",

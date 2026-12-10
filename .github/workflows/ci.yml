@@ -211,55 +211,12 @@ jobs:
       # only after the repository owner confirms a personal account or supplies
       # that secret.
 
-  # Tauri bundle/installer jobs stay disabled until the release pipeline is
-  # ready. Bundling is still inactive (bundle.active=false in
-  # src-tauri/tauri.conf.json), no updater signing keys or endpoint are
-  # configured, and NSIS/MSI plus AppImage/deb artifact smoke tests are not
-  # implemented yet. Signing material must be supplied through repository
-  # secrets at release time and must never be committed. The rust job covers
-  # src-tauri fmt/clippy/test because it is a member of the root Cargo
-  # workspace.
-  # tauri-build:
-  #   name: Tauri (Linux)
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - name: Checkout
-  #       uses: actions/checkout@v4
-  #
-  #     - name: Install Tauri Linux system dependencies
-  #       run: |
-  #         sudo apt-get update
-  #         sudo apt-get install -y \
-  #           libwebkit2gtk-4.1-dev \
-  #           libappindicator3-dev \
-  #           librsvg2-dev \
-  #           patchelf \
-  #           libgtk-3-dev \
-  #           libsoup-3.0-dev \
-  #           build-essential \
-  #           curl \
-  #           wget \
-  #           file
-  #
-  #     - name: Setup pnpm
-  #       uses: pnpm/action-setup@v4
-  #       with:
-  #         version: "12"
-  #
-  #     - name: Setup Node.js
-  #       uses: actions/setup-node@v4
-  #       with:
-  #         node-version: 22
-  #         cache: pnpm
-  #
-  #     - name: Install Rust toolchain
-  #       uses: dtolnay/rust-toolchain@stable
-  #
-  #     - name: Cache Rust build artifacts
-  #       uses: Swatinem/rust-cache@v2
-  #
-  #     - name: Install JS dependencies
-  #       run: pnpm install --frozen-lockfile
-  #
-  #     - name: Build Tauri bundles
-  #       run: pnpm tauri build
+  # Desktop packaging is configured in src-tauri/tauri.conf.json
+  # (bundle.active=true, targets appimage/deb/nsis) and lives in the separate
+  # manual .github/workflows/release.yml workflow. That workflow builds
+  # unsigned AppImage/deb/NSIS artifacts, smoke-tests them, writes SHA-256
+  # checksums, and uploads them as workflow artifacts. Release signing,
+  # updater keys, and a public release are deferred to the release owner and
+  # must be supplied through repository secrets or an external signing service;
+  # never commit signing material. The rust job covers src-tauri
+  # fmt/clippy/test because it is a member of the root Cargo workspace.

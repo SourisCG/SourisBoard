@@ -14,7 +14,7 @@ SourisBoard is in early development. The repository contains:
 - Bilingual English/Spanish UI and documentation.
 - Frontend, Rust, Worker, i18n, documentation, and CI checks.
 
-The repository does not yet contain installers, code signing, an updater, Playwright end-to-end tests, visual regression tests, a graph view, or Excalidraw embedding inside notes. Do not present those as available.
+The repository includes a manual release workflow that builds unsigned AppImage, deb, and NSIS artifacts. It does not yet contain code signing, an updater, a public release, Playwright end-to-end tests, visual regression tests, a graph view, or Excalidraw embedding inside notes. Do not present those as available.
 
 ## Prerequisites
 
@@ -60,6 +60,7 @@ The browser shell cannot perform vault, note, drawing, canvas, Drive, or collabo
 | `infra/cloudflare/`           | Signaling Worker, Durable Object, protocol tests                                            |
 | `tests/e2e/`, `tests/visual/` | Reserved for Playwright and visual suites                                                   |
 | `scripts/`                    | `check-i18n.mjs` and `check-docs.mjs`                                                       |
+| `.github/workflows/`          | CI checks and the manual unsigned release packaging workflow                                |
 
 See [Architecture](architecture.md) for the command surface and data model.
 
@@ -142,7 +143,9 @@ If a command is red, report the first error rather than masking it. Do not add n
 - **Rust:** format check, Clippy with warnings denied, and `cargo test --workspace --locked`.
 - **Security:** `pnpm audit --prod --audit-level=high`, RustSec audit, and `cargo-deny` for advisories, bans, licenses, and sources.
 
-Tauri installer, signing, and updater jobs remain disabled. `bundle.active` is `false`, and no signing or updater secrets are configured.
+The JavaScript and Rust dependency audits are clean for the current tree, and security hardening is implemented for Drive sync safeguards, collaboration link validation, and Worker abuse limits.
+
+Desktop packaging is configured but manual. `src-tauri/tauri.conf.json` enables the `appimage`, `deb`, and `nsis` bundles. `.github/workflows/release.yml` checks version consistency, builds unsigned artifacts on Linux and Windows, smoke-tests them, writes SHA-256 checksums, and uploads workflow artifacts. It never creates a GitHub Release. Code signing, notarization, updater keys and an updater endpoint, and a public release remain owner tasks; no signing or updater secrets are configured.
 
 ## Localization
 
@@ -173,7 +176,7 @@ The following configuration is intentional user setup and must not be invented i
 - Cloudflare Pages, Worker, Durable Object, and secrets.
 - Google Cloud OAuth project, consent screen, and desktop client.
 - Optional TURN service and credentials.
-- Windows/Linux code-signing certificates and release keys.
+- Windows/Linux code-signing certificates, updater signing keys, and release keys.
 
 See [Collaboration](collaboration.md) and [Google Drive](google-drive.md). Use placeholders until real values exist. Never commit credentials, tokens, or private keys.
 

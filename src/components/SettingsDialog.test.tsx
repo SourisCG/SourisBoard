@@ -139,30 +139,38 @@ describe("SettingsDialog", () => {
       "https://collab.example.com",
     );
     expect(input).toHaveValue("https://collab.example.com");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Collaboration server saved.",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Collaboration server saved.");
 
     await user.clear(input);
     await user.click(screen.getByRole("button", { name: "Save server" }));
 
     expect(localStorage.getItem("sourisboard.collab.baseUrl")).toBeNull();
     expect(input).toHaveValue("");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Collaboration server saved.",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Collaboration server saved.");
   });
 
   it("prefills the stored collaboration server", () => {
-    localStorage.setItem(
-      "sourisboard.collab.baseUrl",
-      "https://stored.example.com",
-    );
+    localStorage.setItem("sourisboard.collab.baseUrl", "https://stored.example.com");
     renderDialog("system");
 
-    expect(
-      screen.getByRole("textbox", { name: "Collaboration server" }),
-    ).toHaveValue("https://stored.example.com");
+    expect(screen.getByRole("textbox", { name: "Collaboration server" })).toHaveValue(
+      "https://stored.example.com",
+    );
+  });
+
+  it("rejects insecure remote HTTP collaboration servers", async () => {
+    const user = userEvent.setup();
+    renderDialog("system");
+
+    const input = screen.getByRole("textbox", {
+      name: "Collaboration server",
+    });
+    await user.type(input, "http://collab.example.com");
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+
+    expect(localStorage.getItem("sourisboard.collab.baseUrl")).toBeNull();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
   it("rejects an invalid collaboration server without saving it", async () => {
@@ -178,10 +186,8 @@ describe("SettingsDialog", () => {
     expect(localStorage.getItem("sourisboard.collab.baseUrl")).toBeNull();
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Enter a valid http(s) origin, for example https://collab.example.com.",
+      "Enter a valid https origin, for example https://collab.example.com. Plain http:// is only allowed for localhost development.",
     );
-    expect(
-      screen.queryByText("Collaboration server saved."),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Collaboration server saved.")).not.toBeInTheDocument();
   });
 });

@@ -18,7 +18,7 @@ SourisBoard is a local-first desktop app for notes, drawings, and canvases. A va
 | SQLite FTS5 search, backlinks, and tags                    | Implemented and tested                          |
 | Google Drive OAuth, selective sync, and conflict copies    | Implemented; live validation pending            |
 | Yjs/WebRTC collaboration, share page, and signaling Worker | Implemented; live deployment validation pending |
-| Installers, code signing, and updater                      | Not implemented                                 |
+| Unsigned AppImage/deb/NSIS and manual release workflow     | Implemented; signing and updater pending        |
 | Playwright end-to-end and visual tests                     | Not implemented                                 |
 | Graph view and Excalidraw inside notes                     | Not implemented                                 |
 
@@ -108,20 +108,21 @@ The Cargo workspace contains `crates/souris-core`, `crates/souris-drive`, and `s
 
 ## Repository layout
 
-| Path                          | Purpose                                                                     |
-| ----------------------------- | --------------------------------------------------------------------------- |
-| `src/`                        | React app, pages, components, i18n, theme, Drive UI, Tauri wrappers         |
-| `src-tauri/`                  | Tauri host, capabilities, Rust commands, Drive manager and OAuth            |
-| `crates/souris-core/`         | Vault, registry, notes, documents, Markdown, FTS5 index, filesystem helpers |
-| `crates/souris-drive/`        | OAuth, Drive client, sync model, manifest                                   |
-| `packages/collab/`            | Room, presence, session, and Excalidraw collaboration bindings              |
-| `share/`                      | Static collaboration share page                                             |
-| `infra/cloudflare/`           | Signaling Worker and Durable Object                                         |
-| `tests/e2e/`, `tests/visual/` | Reserved for automated desktop and visual tests                             |
-| `scripts/`                    | `check-i18n.mjs` and `check-docs.mjs`                                       |
-| `docs/en/`, `docs/es/`        | Bilingual documentation                                                     |
-| `.github/workflows/ci.yml`    | Web, share, Worker, Rust, and security jobs                                 |
-| `deny.toml`                   | Cargo dependency policy used by CI                                          |
+| Path                            | Purpose                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `src/`                          | React app, pages, components, i18n, theme, Drive UI, Tauri wrappers         |
+| `src-tauri/`                    | Tauri host, capabilities, Rust commands, Drive manager and OAuth            |
+| `crates/souris-core/`           | Vault, registry, notes, documents, Markdown, FTS5 index, filesystem helpers |
+| `crates/souris-drive/`          | OAuth, Drive client, sync model, manifest                                   |
+| `packages/collab/`              | Room, presence, session, and Excalidraw collaboration bindings              |
+| `share/`                        | Static collaboration share page                                             |
+| `infra/cloudflare/`             | Signaling Worker and Durable Object                                         |
+| `tests/e2e/`, `tests/visual/`   | Reserved for automated desktop and visual tests                             |
+| `scripts/`                      | `check-i18n.mjs` and `check-docs.mjs`                                       |
+| `docs/en/`, `docs/es/`          | Bilingual documentation                                                     |
+| `.github/workflows/ci.yml`      | Web, share, Worker, Rust, and security jobs                                 |
+| `.github/workflows/release.yml` | Manual unsigned desktop packaging and artifact checks                       |
+| `deny.toml`                     | Cargo dependency policy used by CI                                          |
 
 ## Data model
 
@@ -259,15 +260,18 @@ The desktop app or share page creates a Yjs document and a `y-webrtc` session wi
 - Rust validates vault-relative paths, rejects escapes and escaping symlinks, and keeps app state outside the vault.
 - Untrusted note content is parsed for metadata only. Search snippets and backlink snippets are HTML-escaped before rendering.
 - Drive uses least-privilege `drive.file`, PKCE S256, loopback redirect validation, state validation, and keychain token storage. Client secrets are not required.
+- Drive sync aborts before applying a plan when the local scan is incomplete or when remote deletions exceed the mass-deletion guard, caps each transfer at 64 MiB with a per-run aggregate limit, and preserves local changes discovered during a download as conflict copies.
+- Collaboration links must use HTTPS except for localhost development, keep the room key in the URL fragment, and match the configured server host. Insecure URLs, `?key=` links, and cross-host invites are rejected.
 - Collaboration keys stay in the URL fragment. `y-webrtc` derives signaling encryption from the room password; WebRTC data channels are protected by DTLS.
 - The Worker limits message size, topics, connections, and publish rate, and does not log payloads or room keys.
+- The JavaScript and Rust dependency audits are clean for the current tree.
 - Full security claims and deferred verification are listed in [SECURITY.md](../../SECURITY.md).
 
 ## Deferred work
 
 The following work is intentionally not complete:
 
-- Windows/Linux installers, code signing, updater, and release artifact checks.
+- Code signing, notarization or platform-equivalent signing, an updater, and a public release.
 - Playwright end-to-end and visual regression tests.
 - Graph view.
 - Excalidraw drawings embedded inside notes.

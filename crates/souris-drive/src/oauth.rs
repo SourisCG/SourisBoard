@@ -18,6 +18,8 @@ use url::Url;
 pub const GOOGLE_AUTH_URI: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 /// Google's OAuth token endpoint.
 pub const GOOGLE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
+/// Google's OAuth token revocation endpoint.
+pub const GOOGLE_REVOKE_URI: &str = "https://oauth2.googleapis.com/revoke";
 /// Google's least-privilege Drive scope for files created or opened by an app.
 pub const GOOGLE_DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 
@@ -536,6 +538,35 @@ impl OAuthClient {
         self.post_token(&form).await
     }
 
+    /// Revokes a refresh (or access) token at Google's revocation endpoint.
+    pub async fn revoke_token(&self, token: &str) -> Result<(), OAuthError> {
+        self.revoke_token_at(token, GOOGLE_REVOKE_URI).await
+    }
+
+    /// Revokes a token at an injected endpoint, primarily for host tests.
+    pub async fn revoke_token_at(&self, token: &str, revoke_uri: &str) -> Result<(), OAuthError> {
+        if token.trim().is_empty() {
+            return Err(OAuthError::InvalidAuthorizationRequest(
+                "token must not be empty".to_owned(),
+            ));
+        }
+        let url = Url::parse(revoke_uri)
+            .map_err(|error| OAuthError::InvalidConfig(format!("revoke_uri: {error}")))?;
+        let response = self
+            .http
+            .post(url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(&[("token", token)])
+            .send()
+            .await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let body = response.bytes().await?;
+        Err(token_endpoint_error(status.as_u16(), &body))
+    }
+
     async fn post_token<T>(&self, form: &T) -> Result<TokenSet, OAuthError>
     where
         T: Serialize + ?Sized,
@@ -868,6 +899,41 @@ mod tests {
         let missing_type = parse_token_response(br#"{"access_token":"a"}"#, now).unwrap();
         assert_eq!(missing_type.token_type, "Bearer");
         assert_eq!(missing_type.expires_at, None);
+    }
+
+    #[tokio::test]
+    async fn revocation_posts_the_token_without_exposing_it_in_errors() {
+        use wiremock::matchers::{body_string_contains, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/revoke"))
+            .and(body_string_contains("token=refresh-secret"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = OAuthClient::new(OAuthConfig::google("client"));
+        client
+            .revoke_token_at("refresh-secret", &format!("{}/revoke", server.uri()))
+            .await
+            .unwrap();
+
+        Mock::given(method("POST"))
+            .and(path("/revoke-fail"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "error": "invalid_token"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let error = client
+            .revoke_token_at("refresh-secret", &format!("{}/revoke-fail", server.uri()))
+            .await
+            .unwrap_err();
+        assert!(!error.to_string().contains("refresh-secret"));
     }
 
     #[test]

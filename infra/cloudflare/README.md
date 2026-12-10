@@ -14,7 +14,7 @@ production both must share a hostname, for example:
 
 | Path                    | Purpose                                                         |
 | ----------------------- | --------------------------------------------------------------- |
-| `src/index.ts`          | Worker routes, room hashing, Durable Object                     |
+| `src/index.ts`          | Worker routes, room hashing, room and registry Durable Objects  |
 | `src/protocol.ts`       | Pure protocol parsing, topic validation, fan-out, rate limits   |
 | `test/protocol.test.ts` | Unit tests that do not need Miniflare                           |
 | `wrangler.toml`         | Worker, Durable Object binding, SQLite migration, route example |
@@ -69,8 +69,10 @@ npx wrangler login
 ```
 
 The `wrangler.toml` file creates the `SIGNAL_ROOMS` Durable Object binding and a
-`SignalRoom` SQLite-backed class with migration tag `v1`. Do not change the
-migration tag after the first deployment; add a new migration for future changes.
+`SignalRoom` SQLite-backed class with migration tag `v1`. It also creates the
+`SIGNAL_REGISTRY` binding and `SignalRegistry` class with migration tag `v2`; the
+registry enforces the global room cap. Do not change an existing migration tag
+after deployment; add a new migration for future changes.
 
 ### Custom domain and Pages routing
 
@@ -153,14 +155,40 @@ Protections:
 - Maximum topics per message and per connection: 8, but only the room topic is
   accepted.
 - Maximum connections per room: 32.
+- Global room cap: 1000 active/recent rooms, tracked by the `SignalRegistry`
+  Durable Object. New rooms beyond the cap receive `503` with `Retry-After`.
 - Publish rate: 240 messages per 10 seconds per connection. Excess publishers
   are closed with code `1008`.
+- Ping rate: 120 messages per 10 seconds per connection. Subscribe and
+  unsubscribe rates: 30 messages per 10 seconds each. Excess control traffic is
+  closed with code `1008`.
+- Idle sockets are closed with code `1001` and reason `idle timeout` after 90
+  seconds without any message. A Durable Object alarm sweeps sockets every 30
+  seconds while a room is connected.
 - Invalid JSON closes with `1003`; binary messages close with `1003`; oversized
-  messages close with `1009`; invalid messages and topics close with `1008`.
+  messages close with `1009`; invalid messages, topics, and rate-limit violations
+  close with `1008`.
 - A Durable Object alarm is scheduled for 12 hours after the last connection
-  activity. If no sockets remain when it fires, the room's storage is deleted and
-  the object becomes stale. If sockets remain, the alarm is rescheduled.
+  activity. If no sockets remain when it fires, the room's registry entry is
+  released and the room's storage is deleted. If sockets remain, the alarm is
+  rescheduled.
 - The Worker does not log signaling payloads, room keys, or per-message data.
+
+### Cloudflare WAF and rate limiting
+
+The Durable Object limits protect a room from a connected client, but the Worker
+still benefits from an edge rule that rejects abusive connection attempts before
+they create Durable Object work. In the Cloudflare dashboard, add a WAF rate
+limiting rule for the Worker route (`/signal/*`) keyed by client IP, for example:
+
+- 20 requests per minute per IP, action **Block** for 10 minutes, or
+- 100 requests per minute per IP, action **Managed Challenge**.
+
+Tune the threshold to your expected room size and keep the rule enabled for
+`/signal/*`. The WAF rule is complementary; do not remove the Durable Object
+limits or rely on WAF alone. Refer to the
+[Cloudflare rate limiting rules documentation](https://developers.cloudflare.com/waf/rate-limiting-rules/)
+for the current dashboard and API syntax.
 
 ## Free-tier limits
 
@@ -199,8 +227,10 @@ networks that block peer-to-peer traffic.
 - **Health check fails**: verify `wrangler deploy`, the custom domain, and DNS.
 - **WebSocket 404**: the route pattern must match the actual hostname and path
   `/signal/*`, and the room ID must be 16-128 URL-safe characters.
-- **WebSocket 503**: the room has reached 32 connections.
-- **WebSocket closes with 1008**: invalid topic, invalid message, or publish rate
-  exceeded.
+- **WebSocket 503**: the room has reached 32 connections, or the global room cap
+  was reached (retry after the `Retry-After` delay).
+- **WebSocket closes with 1001**: the socket was idle for 90 seconds.
+- **WebSocket closes with 1008**: invalid topic, invalid message, or a publish,
+  ping, subscribe, or unsubscribe rate was exceeded.
 - **Signaling works but no peers connect**: direct WebRTC may be blocked by the
   network. TURN is not included.
