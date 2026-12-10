@@ -112,6 +112,7 @@ export function DriveWorkspace() {
     }
     setLoading(true);
     setErrorKey(null);
+    setConflictsLoading(true);
     const [settingsResult, statusResult, selectionResult, conflictsResult] =
       await Promise.allSettled([
         driveApi.getSettings(),
@@ -157,6 +158,7 @@ export function DriveWorkspace() {
     if (firstError !== null) {
       setErrorKey(driveErrorKey(firstError));
     }
+    setConflictsLoading(false);
     setLoading(false);
   }, []);
 

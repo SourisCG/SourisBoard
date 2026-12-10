@@ -2,113 +2,126 @@
 
 [README](../../README.md) · **English** · [Español](../es/roadmap.md)
 
-This roadmap describes the intended order of work. It is not a release promise and contains no dates. Priorities may change as the foundation is validated.
+This roadmap describes the current state and intended next work. It is not a release promise and contains no dates.
 
 ## Status legend
 
-- **Done**: the foundation exists in the repository and is covered by tests or checks where applicable. It is not necessarily shipped to users.
-- **In progress**: active work, not complete.
-- **Planned**: designed at a high level, not implemented.
-- **Deferred**: requires a decision or external setup before implementation.
+- **Implemented:** exists in the repository and has automated coverage where practical. It may still need live validation.
+- **In verification:** implemented, but not validated in the target environment or with real accounts.
+- **Pending:** designed or expected, not implemented.
+- **Deferred:** requires a decision, external account, or release process.
 
-SourisBoard is currently in **Phase 0**. No stable release exists.
+## Implemented
 
-## Phase 0: Foundation (in progress)
+### Foundation and desktop shell
 
-### Done
+- Tauri 2 host and React/TypeScript app shell.
+- Custom titlebar with window controls.
+- CSS Modules, design tokens, Radix primitives, and light/dark themes.
+- English/Spanish UI with language detection and Spanish fallback.
+- Onboarding, notes, drawings, canvases, Drive, and settings screens.
 
-- Product and architecture decisions documented.
-- Bilingual English/Spanish documentation set.
-- Frontend design foundation: tokens, base components, themes, custom titlebar shell, onboarding and workspace screens.
-- English and Spanish UI strings with language detection and Spanish fallback.
-- `souris-core` vault and registry primitives: markers, create/open/detect/move, deterministic atomic writes, external registry, tests.
-- Repository checks for locale parity and documentation pairs.
+### Vaults
 
-### In progress
+- Vault marker, create/open/detect/move, and external registry.
+- Startup restore of the last opened vault.
+- Vault switch, move, remove-from-registry, and close in the sidebar.
+- Corrupt registry preservation.
+- Safe paths, symlink checks, deterministic atomic writes, and verified moves.
+- Recoverable deletion into `.trash/`.
 
-- Frontend entry point and app shell.
-- Tauri 2 host, capabilities, and Rust command bridge.
-- Frontend lint and build stabilization.
-- CI workflow baseline for web and Rust checks.
-- End-to-end vault flow from the UI.
+### Notes
 
-### Exit criteria
+- Milkdown Crepe Markdown editor.
+- Create with optional folder, safe slug filenames, and duplicate suffixes.
+- Autosave with hash conflict detection and reload/overwrite choices.
+- Markdown list, search, backlinks, and tags.
+- SQLite FTS5 index outside the vault, accent-insensitive search, and escaped snippets.
+- Frontmatter, wiki links, Markdown links, aliases, and headings.
 
-- The desktop app launches from source.
-- The frontend and Tauri command boundary are connected.
-- Create, open, and move a vault work end to end.
-- `pnpm build`, `pnpm lint`, `pnpm test`, `cargo test`, and `cargo clippy` are clean for the supported scope.
-- Documentation matches the behavior that exists.
+### Drawings and canvases
 
-## Phase 1: Local vault and notes
+- Excalidraw `.excalidraw` drawings with autosave and conflict detection.
+- React Flow `.canvas.json` boards with note/drawing cards, connections, selection, and delete.
+- Opening linked notes and drawings from a canvas.
+- Shared 64 MiB document limit and JSON validation.
 
-Status: **Planned**
+### Collaboration
 
-- Milkdown-based Markdown editing.
-- Note creation, rename, move, and recoverable deletion.
-- Asset import and reference handling.
-- SQLite FTS5 indexing outside the vault, with rebuild support.
-- Favorites, tags, recents, and multi-vault navigation.
-- Basic vault recovery and registry repair.
-- File watching and external-change handling.
-- Keyboard-first navigation and accessibility review.
+- `@souris/collab` room, presence, Yjs, and `y-webrtc` session package.
+- Excalidraw element, file, pointer, selection, and follow synchronization.
+- Desktop create/join room UI with room link and `roomId:roomKey` code.
+- Static share page with lobby, participants, follow, theme, and language.
+- Cloudflare Worker and Durable Object signaling with protocol tests.
+- Room key kept in the URL fragment and used as the y-webrtc password.
+- Optional extra ICE servers in the session API.
 
-## Phase 2: Drawings and canvases
+### Google Drive
 
-Status: **Planned**
+- OAuth PKCE loopback flow with `drive.file`.
+- OS keychain token storage and refresh.
+- Selective two-way sync for notes, drawings, canvases, and assets.
+- `SourisBoard` app folder in My Drive.
+- Conflict copies and keep-local/keep-remote/keep-both resolution.
+- Conservative deletion propagation and local trash.
+- Drive workspace with connection, quota, selection, sync progress, and conflicts.
 
-- Excalidraw drawing view and `.excalidraw` persistence.
-- React Flow canvas view and `.canvas.json` persistence.
-- Links between notes, drawings, and canvases.
-- Autosave with deterministic atomic writes.
-- Thumbnail and preview strategy without introducing proprietary files.
+### Quality and documentation
 
-## Phase 3: Google Drive sync
+- Frontend, Rust, host, Worker, and property tests.
+- CI for web, share, Worker, Rust, security audits, and cargo-deny.
+- i18n and documentation parity scripts.
+- Bilingual README, user guide, architecture, development, testing, collaboration, Drive, roadmap, contributing, security, and changelog.
 
-Status: **Planned**
+## In verification
 
-- OAuth PKCE desktop flow with the `drive.file` scope.
-- User-selected, bidirectional sync.
-- Sync state outside the vault.
-- Conflict detection and resolution policy.
-- Deletion propagation and recovery.
-- Clear privacy controls and audit-friendly logs without content leakage.
-- Tests against a fake Drive API and manual tests with a personal test account.
+- Google Drive against a real account: consent, token refresh, selective sync, every conflict case, deletion propagation, and keychain behavior on Windows and Linux.
+- Cloudflare Pages, Worker, Durable Object, custom domain, and same-origin `wss://` signaling in a real deployment.
+- TURN behavior on restrictive networks. The API accepts ICE servers, but the desktop UI has no TURN settings.
+- Manual desktop testing on Windows and Linux.
+- Large-vault performance and the 64 MiB per-file transfer limit.
+- Accessibility and localization review of the full desktop and share flows.
 
-## Phase 4: Live collaboration
+## Pending
 
-Status: **Planned**
+### Local workflow
 
-- Yjs document synchronization for Excalidraw scenes.
-- P2P WebRTC rooms with a room ID and room key.
-- Cloudflare Worker/Durable Object signaling on free tiers.
-- Static share page on Cloudflare Pages at `https://<domain>/r/<roomId>#<roomKey>`.
-- Optional TURN for restrictive networks.
-- LAN and manual-code fallbacks.
-- Room-key handling, authorization, and security review before public use.
+- Note rename and move.
+- File watching for external edits, with index updates.
+- Completed Favorites and Tags collection screens.
+- Asset import and reference management UI.
+- Graph view over notes and links.
+- Excalidraw drawings embedded inside notes.
+- Expanded trash browsing and restore.
+- More keyboard navigation and accessibility polish.
 
-## Phase 5: Release readiness
+### Release and validation
 
-Status: **Planned**
-
-- Windows and Linux packaging.
-- Code signing and a reproducible release process.
-- Migration strategy for vault marker, registry, canvas, and index formats.
-- Performance and large-vault testing.
-- Accessibility and localization review.
+- Windows and Linux installers.
+- Code signing and notarization or platform-equivalent signing.
+- Updater and release channels.
+- Reproducible release artifacts and artifact smoke tests.
+- Playwright end-to-end tests for desktop flows.
+- Visual regression tests for themes and layouts.
 - Backup, recovery, and data-loss drills.
-- User documentation, release notes, and support process.
+- Migration strategy for vault marker, registry, canvas, and index formats.
+
+### Collaboration
+
+- Full security review of room keys, authorization, and abuse controls.
+- TURN settings and deployment documentation with scoped, rotatable credentials.
+- LAN or offline fallbacks if they are still desired.
+- Explicit room lifetime and revocation behavior. The share page's "End and remove link" only clears the link in that tab.
 
 ## Deferred external setup
 
-The project owner must provide these before the related phases can ship:
+The project owner or user must provide:
 
-- Production domain for sharing.
-- Cloudflare account, Pages project, Worker, Durable Object namespace, and secrets.
-- Google Cloud project and OAuth desktop client.
+- A production domain for the share page and signaling.
+- A Cloudflare account, Pages project, Worker, Durable Object namespace, and secrets.
+- A Google Cloud project, OAuth consent screen, and Desktop app OAuth client.
 - Optional TURN service and credentials.
-- Windows and Linux code-signing certificates.
-- Decisions on sync conflicts, trash retention, index migrations, and collaboration key handling.
+- Windows/Linux code-signing certificates and release keys.
 
 These values must not be hard-coded or committed. Documentation uses placeholders until real setup exists.
 
@@ -116,5 +129,5 @@ These values must not be hard-coded or committed. Documentation uses placeholder
 
 - Update both language versions together.
 - Record notable changes in both changelogs under `Unreleased`.
-- Do not mark a phase complete until its exit criteria are tested and documented.
-- Keep planned work labeled as planned in user-facing pages.
+- Do not mark an item implemented until the behavior exists and is tested or manually verified in the relevant environment.
+- Keep pending and verification work labeled clearly in user-facing pages.

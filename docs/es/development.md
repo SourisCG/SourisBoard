@@ -2,58 +2,66 @@
 
 [README](../../README.es.md) · [English](../en/development.md) · **Español**
 
-Esta página describe cómo trabajar en el repositorio de SourisBoard. Cubre el estado actual de la Fase 0, las convenciones y las comprobaciones esperadas antes de un pull request.
+Esta página describe cómo trabajar en el repositorio de SourisBoard, las convenciones que seguir y las comprobaciones esperadas antes de un pull request.
 
 ## Estado
 
-La Fase 0 está en curso. El repositorio contiene:
+SourisBoard está en desarrollo temprano. El repositorio contiene:
 
-- Una base de diseño en React y TypeScript con CSS Modules, primitivas de Radix, textos bilingües, temas y pantallas base.
-- Un crate `souris-core` probado con primitivas de vault y registro.
-- Documentación bilingüe y comprobaciones de paridad de i18n y documentación.
+- Un host de Tauri 2 y un shell de React/TypeScript.
+- Ciclo de vida de vaults, notas, dibujos, lienzos, búsqueda local, Google Drive y colaboración.
+- Una página estática para compartir y un servicio de señalización Cloudflare Worker/Durable Object.
+- Interfaz y documentación bilingües inglés/español.
+- Comprobaciones de frontend, Rust, Worker, i18n, documentación y CI.
 
-Todavía no contiene un host de Tauri funcional, el punto de entrada del frontend, los editores de notas/dibujos/lienzos, el índice SQLite, la sincronización con Drive ni la colaboración. No presentes funciones planeadas como disponibles.
+El repositorio todavía no contiene instaladores, firma de código, actualizador, pruebas de extremo a extremo con Playwright, pruebas de regresión visual, vista de grafo ni incrustación de Excalidraw dentro de notas. No presentes esas funciones como disponibles.
 
 ## Requisitos
 
 - Node.js 20 o superior.
 - pnpm.
-- Rust estable para el workspace `souris-core`.
-- Dependencias del sistema para Tauri 2 cuando el host de escritorio esté conectado.
+- Rust estable con `rustfmt` y `clippy`.
+- Dependencias del sistema para compilar Tauri 2: WebView2 y las herramientas de MSVC en Windows, o paquetes de desarrollo de WebKitGTK/GTK en Linux.
 
-Hoy no se necesitan variables de entorno para trabajar en el frontend. Los secretos de OAuth, Cloudflare, TURN o firma de código nunca deben confirmarse en el repositorio.
+No se necesitan variables de entorno para el desarrollo local. Las variables opcionales de compilación como `VITE_COLLAB_BASE_URL` tienen valores predeterminados seguros. Los secretos de OAuth, Cloudflare, TURN o firma de código nunca deben confirmarse.
 
 ## Configuración
 
 ```bash
 pnpm install
+pnpm tauri dev
+```
+
+`pnpm install` resuelve la app raíz y los proyectos del workspace `packages/collab`, `share` e `infra/cloudflare`. `pnpm tauri dev` inicia Vite en el puerto 1420 y abre la app de escritorio.
+
+Para trabajar solo en la interfaz del navegador:
+
+```bash
 pnpm dev
 ```
 
-`pnpm install` instala las dependencias del frontend. `pnpm dev` inicia Vite en el puerto 1420.
-
-El punto de entrada del frontend y la integración con Tauri todavía se están conectando, así que la app completa puede no renderizarse aún.
+El shell del navegador no puede realizar operaciones de vault, notas, dibujos, lienzos, Drive o colaboración que dependen de comandos de Tauri.
 
 ## Mapa del repositorio
 
-| Ruta                          | Trabajo que corresponde aquí                                       |
-| ----------------------------- | ------------------------------------------------------------------ |
-| `src/components/`             | Primitivas compartidas de interfaz y sus CSS Modules               |
-| `src/pages/`                  | Pantallas de bienvenida, espacio de trabajo y UI lab               |
-| `src/lib/`                    | Límite con Tauri, controles de ventana, tema y utilidades pequeñas |
-| `src/i18n/`                   | Configuración de i18next y archivos de idioma inglés/español       |
-| `src/styles/`                 | Tokens de diseño y estilos globales                                |
-| `src/test/`                   | Configuración de Vitest                                            |
-| `src-tauri/`                  | Host de Tauri, capacidades y manejadores Rust                      |
-| `crates/souris-core/`         | Ciclo de vida del vault, registro, utilidades atómicas de archivos |
-| `crates/souris-drive/`        | Sincronización con Drive, cuando se implemente                     |
-| `crates/souris-collab/`       | Colaboración en vivo, cuando se implemente                         |
-| `share/`                      | Página estática para compartir, cuando se implemente               |
-| `infra/cloudflare/`           | Worker y Durable Object de señalización, cuando se implementen     |
-| `tests/e2e/`, `tests/visual/` | Suites de extremo a extremo y visuales, cuando se implementen      |
-| `scripts/`                    | Comprobaciones de i18n y documentación                             |
+| Ruta                          | Trabajo que corresponde aquí                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `src/components/`             | Primitivas compartidas de UI, envoltorios de editores, tarjetas de Drive y sus CSS Modules             |
+| `src/pages/`                  | Bienvenida, notas, dibujos, lienzos, Drive y laboratorio de UI                                         |
+| `src/lib/`                    | Límite de Tauri, clientes de notas/documentos/Drive, tema, ajustes de colaboración, helpers de escenas |
+| `src/i18n/`                   | Configuración de i18next y archivos de idioma inglés/español                                           |
+| `src/styles/`                 | Tokens de diseño y estilos globales                                                                    |
+| `src/test/`                   | Configuración de Vitest                                                                                |
+| `src-tauri/`                  | Host de Tauri, capacidades, comandos, llavero, OAuth loopback, sincronización de Drive                 |
+| `crates/souris-core/`         | Vaults, registro, notas, documentos, Markdown, índice FTS5, utilidades de archivos                     |
+| `crates/souris-drive/`        | OAuth, cliente de Drive, manifiesto, decisiones de sincronización                                      |
+| `packages/collab/`            | Sala, presencia, sesión Yjs/WebRTC, enlace de Excalidraw                                               |
+| `share/`                      | Página estática de colaboración                                                                        |
+| `infra/cloudflare/`           | Worker de señalización, Durable Object, pruebas de protocolo                                           |
+| `tests/e2e/`, `tests/visual/` | Reservados para suites de Playwright y visuales                                                        |
+| `scripts/`                    | `check-i18n.mjs` y `check-docs.mjs`                                                                    |
 
-Consulta [Arquitectura](architecture.md) para el modelo de datos y las responsabilidades de cada componente.
+Consulta [Arquitectura](architecture.md) para la superficie de comandos y el modelo de datos.
 
 ## Convenciones del frontend
 
@@ -61,95 +69,124 @@ Consulta [Arquitectura](architecture.md) para el modelo de datos y las responsab
 - Usa el alias `@/` para importar desde `src/`.
 - Usa CSS Modules puros. No añadas un framework de CSS. Reutiliza los tokens de `src/styles/tokens.css` en lugar de escribir colores, espaciado o tipografía a mano.
 - Usa nombres de clase en camelCase; Stylelint aplica esta convención.
-- Usa primitivas de Radix para diálogos, tooltips, menús y otras capas accesibles. Todo control que solo tenga icono necesita una etiqueta accesible.
-- Mantén los textos visibles en `src/i18n/locales/en.json` y `src/i18n/locales/es.json`. No escribas cadenas visibles directamente en los componentes.
-- Respeta las reglas bilingües del producto: detectar el idioma del sistema y usar español como respaldo.
-- Mantén funcionando los temas claro y oscuro. La preferencia de tema se guarda en local.
-- Usa Poppins para texto de display, Inter para la interfaz y la pila mono existente para código.
+- Usa primitivas de Radix para diálogos, menús desplegables, tooltips y otras capas accesibles. Todo control que solo tenga icono necesita una etiqueta accesible.
+- Mantén los textos visibles en `src/i18n/locales/en.json` y `src/i18n/locales/es.json`. No escribas textos visibles directamente en los componentes.
+- Conserva el comportamiento bilingüe: detecta el idioma del sistema y usa español como respaldo para claves ausentes.
+- Mantén funcionando los temas claro y oscuro. La preferencia de tema se guarda localmente.
+- Usa Poppins para texto de exhibición, Inter para texto de interfaz y la pila mono existente para código.
 - Mantén la barra de título propia compatible con los controles de ventana de Tauri y con el desarrollo en navegador.
-
-Milkdown, Excalidraw y React Flow son integraciones planeadas. No los añadas de forma aislada sin una ruta de integración acordada.
+- Mantén el comportamiento de guardado automático coherente: las notas guardan a los 800 ms, los dibujos y lienzos a los 1000 ms. Los guardados incluyen detección de conflictos y no deben sobrescribir archivos cambiados en silencio.
+- El editor de notas usa Milkdown Crepe; los dibujos usan Excalidraw; los lienzos usan React Flow. Carga de forma diferida los editores pesados cuando sea práctico.
+- La página para compartir es una app separada. No debe obtener acceso a vaults, cuentas, Drive ni analíticas.
 
 ## Convenciones de Rust
 
-- `souris-core` prohíbe el código inseguro.
-- Mantén las escrituras de archivos atómicas mediante `fsutil::atomic_write`.
-- Serializa el registro y el marcador JSON de forma determinista, con un salto de línea final.
+- `souris-core` y `souris-drive` prohíben el código inseguro.
+- Mantén las escrituras de archivos atómicas mediante el helper compartido.
+- Serializa el registro, el marcador y el manifiesto de forma determinista, con un salto de línea final cuando el formato lo espere.
 - Expón códigos de error estables y legibles por máquina en el límite de Tauri.
-- Usa directorios temporales en las pruebas. Las pruebas nunca deben tocar un vault real de usuario.
-- Mantén el estado de la app fuera del vault: registro, índice, puntos de control de sync y credenciales no pertenecen al contenido del usuario.
-- El workspace de Cargo incluye actualmente solo `souris-core`. Añade los crates nuevos explícitamente al workspace.
-- El host de Tauri no está conectado. El contrato de comandos del frontend en `src/lib/tauri.ts` es el límite previsto, pero los manejadores correspondientes todavía deben implementarse.
+- Valida rutas relativas al vault y rechaza rutas absolutas, recorrido del directorio padre, bytes NUL y enlaces simbólicos que escapen del vault.
+- Usa directorios temporales en las pruebas. Las pruebas nunca deben tocar un vault real, el llavero ni una cuenta de Google.
+- Mantén el estado de la app fuera del vault: registro, índice, puntos de control de sincronización y credenciales no pertenecen al contenido del usuario.
+- Mantén explícita la pertenencia al workspace de Cargo. Actualmente incluye `crates/souris-core`, `crates/souris-drive` y `src-tauri`.
+- Las transferencias de Drive se limitan a 64 MiB por archivo y usan el modelo puro de decisiones de `souris-drive::sync`. No añadas sincronización oculta en segundo plano.
+- Nunca registres tokens de acceso, tokens de refresco, claves de sala ni contenido de notas.
 
 ## Reglas de seguridad de datos
 
-- Nunca escribas archivos de usuario directamente desde el webview.
-- Usa reemplazo atómico para documentos completos; no dejes escrituras a medias.
+- Nunca escribas archivos del usuario directamente desde el webview.
+- Usa reemplazo atómico para documentos completos; no dejes escrituras parciales.
 - Mantén la salida serializada determinista para que los diffs de Git reflejen cambios reales.
-- Usa UTF-8 y finales de línea LF en archivos de texto.
-- No escribas índices, cachés, estado de sync, logs ni credenciales dentro de un vault.
-- Los borrados recuperables pertenecen a `.trash/`, no a un borrado permanente inmediato.
+- Usa UTF-8 y saltos de línea LF para las notas.
+- No escribas índices, cachés, estado de sincronización, logs ni credenciales dentro de un vault.
+- El borrado recuperable pertenece a `.trash/`, no a un borrado permanente inmediato.
 - Trata con cuidado los directorios existentes y no vacíos: crear un vault puede añadir archivos a un checkout de Git, pero no debe sobrescribir contenido del usuario.
-- Al mover un vault, conserva el marcador y su ID.
+- Al mover un vault, conserva el marcador y su ID, verifica la copia y solo entonces elimina el origen.
+- Ante un conflicto, conserva ambas versiones. Nunca descartes contenido del usuario para simplificar una sincronización.
 
 ## Comandos
 
-| Comando           | Propósito                                                          | Estado actual                                    |
-| ----------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
-| `pnpm install`    | Instalar dependencias del frontend desde el lockfile.              | Pasa.                                            |
-| `pnpm dev`        | Iniciar Vite en el puerto 1420.                                    | Vite arranca; la app completa no está conectada. |
-| `pnpm build`      | Comprobar tipos y crear la compilación de producción del frontend. | Incompleto durante la Fase 0.                    |
-| `pnpm lint`       | Ejecutar ESLint y Stylelint.                                       | En estabilización.                               |
-| `pnpm test`       | Ejecutar la suite de Vitest una vez.                               | Pasa.                                            |
-| `cargo test`      | Ejecutar las pruebas del workspace de Rust.                        | Las pruebas de `souris-core` pasan.              |
-| `cargo clippy`    | Analizar el workspace de Rust.                                     | Pasa limpio; la CI exige cero advertencias.      |
-| `pnpm i18n:check` | Verificar la paridad de claves entre inglés y español.             | Pasa.                                            |
-| `pnpm docs:check` | Verificar los pares de documentación y los enlaces relativos.      | Pasa cuando ambos idiomas están completos.       |
+Ejecuta desde la raíz del repositorio.
 
-Ejecuta los comandos desde la raíz del repositorio. Si un comando falla, informa del primer error en lugar de ocultarlo. No añadas fallos nuevos.
+| Comando                                                          | Propósito                                                                  | Estado actual                                                     |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `pnpm install`                                                   | Instalar dependencias del workspace desde el archivo de bloqueo.           | Pasa.                                                             |
+| `pnpm dev`                                                       | Iniciar Vite en el puerto 1420 para trabajar en la interfaz del navegador. | Inicia Vite; las funciones de vault necesitan Tauri.              |
+| `pnpm tauri dev`                                                 | Iniciar la app de escritorio.                                              | Requiere las dependencias del sistema para Tauri.                 |
+| `pnpm build`                                                     | Comprobar tipos y crear la compilación de producción del frontend.         | Pasa.                                                             |
+| `pnpm lint`                                                      | Ejecutar ESLint y Stylelint.                                               | Pasa.                                                             |
+| `pnpm typecheck`                                                 | Ejecutar TypeScript sin emitir archivos.                                   | Pasa.                                                             |
+| `pnpm test`                                                      | Ejecutar la suite de Vitest una vez.                                       | Pasa; 367 pruebas y 1 fallo esperado en 34 archivos.              |
+| `pnpm test:watch`                                                | Ejecutar Vitest en modo vigilancia.                                        | Comando de desarrollo.                                            |
+| `pnpm test:coverage`                                             | Ejecutar Vitest con cobertura V8.                                          | Comando de desarrollo.                                            |
+| `cargo test --workspace --locked`                                | Ejecutar todas las pruebas de Rust.                                        | Pasa; 352 pruebas.                                                |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | Lintar el workspace de Rust.                                               | Pasa limpio en la CI.                                             |
+| `cargo fmt --all -- --check`                                     | Comprobar el formato de Rust.                                              | Pasa en la CI.                                                    |
+| `pnpm i18n:check`                                                | Comprobar la paridad de claves inglés/español.                             | Pasa.                                                             |
+| `pnpm docs:check`                                                | Comprobar pares de documentación y enlaces relativos.                      | Pasa cuando ambos idiomas están completos.                        |
+| `pnpm --dir share typecheck`                                     | Comprobar tipos de la página para compartir.                               | Pasa.                                                             |
+| `pnpm --dir share build`                                         | Compilar la página estática.                                               | Escribe `share/dist`; los avisos de chunks grandes son esperados. |
+| `pnpm --dir infra/cloudflare typecheck`                          | Comprobar tipos del Worker.                                                | Pasa.                                                             |
+| `pnpm --dir infra/cloudflare test`                               | Ejecutar las pruebas del protocolo del Worker.                             | Pasa; 22 pruebas.                                                 |
+| `cargo deny check advisories bans licenses sources`              | Ejecutar la política de dependencias si `cargo-deny` está instalado.       | La CI ejecuta la acción equivalente.                              |
+
+Si un comando falla, informa del primer error en lugar de ocultarlo. No añadas fallos nuevos.
+
+## Integración continua
+
+`.github/workflows/ci.yml` se ejecuta en pushes y pull requests:
+
+- **Web** en Ubuntu y Windows: instalar, lint, comprobación de tipos, comprobación de i18n, comprobación de documentación, pruebas y compilación.
+- **Share:** comprobación de tipos y compilación de `share`, y subida de `share/dist`.
+- **Worker:** comprobación de tipos y pruebas de `infra/cloudflare`.
+- **Rust:** comprobación de formato, Clippy con avisos como errores y `cargo test --workspace --locked`.
+- **Seguridad:** `pnpm audit --prod --audit-level=high`, auditoría RustSec y `cargo-deny` para avisos, prohibiciones, licencias y fuentes.
+
+Los trabajos de instaladores, firma y actualizador de Tauri siguen desactivados. `bundle.active` es `false` y no hay secretos de firma ni de actualización configurados.
 
 ## Localización
 
 La app se distribuye en inglés y español. Al añadir interfaz:
 
-1. Añade la clave a `en.json` y a `es.json`.
+1. Añade la clave a `en.json` y `es.json`.
 2. Usa la clave mediante `react-i18next`.
 3. Mantén la estructura de claves alineada en ambos archivos.
 4. Ejecuta `pnpm i18n:check`.
 
-El idioma de respaldo es el español. Si falta una clave, corrige los archivos de idioma en lugar de dejar un texto solo en inglés en la interfaz.
+El idioma de respaldo es español. Si falta una clave, corrige los archivos de idioma en lugar de dejar un texto solo en inglés en la interfaz.
 
 ## Flujo de documentación
 
-- Cada documento de usuario tiene su par en inglés y español con encabezados y enlaces equivalentes.
+- Cada documento para el usuario tiene un par en inglés y español con encabezados y enlaces equivalentes.
 - Actualiza ambos idiomas en el mismo pull request.
-- Mantén los comandos, rutas y términos de producto idénticos entre idiomas.
-- No añadas capturas falsas, insignias de versión ficticias ni afirmaciones de que funciones planeadas están terminadas.
+- Mantén los comandos, rutas y términos del producto idénticos entre idiomas.
+- No añadas capturas falsas, insignias de versión simuladas ni afirmaciones de que funciones pendientes están terminadas.
 - Valida los enlaces relativos y la estructura Markdown antes de abrir un pull request.
 - Ejecuta `pnpm docs:check`.
-- Registra los cambios notables en `CHANGELOG.md` y `CHANGELOG.es.md` dentro de `Unreleased`.
+- Registra los cambios notables en `CHANGELOG.md` y `CHANGELOG.es.md` bajo `Unreleased`.
 
-## Configuración aplazada
+## Configuración manual fuera del repositorio
 
-La siguiente configuración es trabajo futuro deliberado y no debe inventarse en el código ni en la documentación:
+La siguiente configuración es instalación intencionada del usuario y no debe inventarse en código ni en documentación:
 
 - Dominio de producción para enlaces de sala y la página estática.
 - Cloudflare Pages, Worker, Durable Object y secretos.
-- Proyecto de Google Cloud y cliente de escritorio OAuth para PKCE con `drive.file`.
+- Proyecto OAuth de Google Cloud, pantalla de consentimiento y cliente de escritorio.
 - Servicio TURN opcional y credenciales.
-- Firma de código para Windows/Linux y pipeline de publicación.
+- Certificados de firma de código para Windows/Linux y claves de publicación.
 
-Usa marcadores de posición en la documentación hasta que existan valores reales. Nunca confirmes credenciales, tokens ni claves privadas.
+Consulta [Colaboración](collaboration.md) y [Google Drive](google-drive.md). Usa marcadores de posición hasta que existan valores reales. Nunca confirmes credenciales, tokens ni claves privadas.
 
-## Lista de comprobación para pull requests
+## Lista de comprobación del pull request
 
-- El cambio es concreto y no mezcla refactorizaciones no relacionadas.
-- Los textos nuevos de usuario existen en ambos idiomas.
+- El cambio está centrado y no mezcla refactorizaciones no relacionadas.
+- Los textos nuevos existen en ambos idiomas.
 - La documentación existe en ambos idiomas y los enlaces resuelven.
 - Se añaden o actualizan pruebas para cambios de comportamiento.
-- Se han ejecutado `pnpm lint`, `pnpm test` y `pnpm build`, o se explican sus fallos.
-- Se han ejecutado `cargo test` y `cargo clippy` cuando cambia código Rust.
+- Se han ejecutado `pnpm lint`, `pnpm typecheck`, `pnpm test` y `pnpm build`, o se explican sus fallos.
+- Se han ejecutado `cargo test --workspace --locked`, `cargo clippy` y `cargo fmt --all -- --check` cuando cambia código Rust.
+- Los cambios de share y Worker pasan sus comandos de tipos y pruebas.
 - `CHANGELOG.md` y `CHANGELOG.es.md` están actualizados para cambios notables.
-- No se incluyen secretos, contenido personal de vaults ni artefactos de compilación.
+- No se incluyen secretos, contenido personal de vaults, tokens OAuth, claves de sala ni artefactos de compilación.
 
 Consulta [Contribuir](../../CONTRIBUTING.es.md) para el proceso de contribución y [Pruebas](testing.md) para la estrategia de pruebas.

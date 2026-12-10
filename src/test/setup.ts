@@ -1,5 +1,10 @@
 import "@testing-library/jest-dom/vitest";
+import { vi } from "vitest";
 import "@/i18n";
+
+// Coverage instrumentation makes the heaviest orchestration tests slower than
+// the default 5s budget, especially on shared CI runners.
+vi.setConfig({ testTimeout: 20_000 });
 
 // jsdom does not implement matchMedia; the theme utilities and some Radix
 // primitives expect it to exist.

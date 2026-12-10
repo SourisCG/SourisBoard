@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearCollabBaseUrl,
+  COLLAB_BASE_URL_CHANGED_EVENT,
+  COLLAB_BASE_URL_STORAGE_KEY,
+  COLLAB_IDENTITY_STORAGE_KEY,
+  getCollabBaseUrl,
+  getCollabBaseUrlInput,
+  getLocalCollabIdentity,
+  isValidCollabBaseUrl,
+  saveCollabBaseUrl,
+} from "./collabSettings";
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+describe("isValidCollabBaseUrl", () => {
+  it.each([
+    "https://collab.example.com",
+    "http://localhost:8787",
+    "https://example.com/path/ignored",
+    "  https://example.com  ",
+  ])("accepts %s", (value) => {
+    expect(isValidCollabBaseUrl(value)).toBe(true);
+  });
+
+  it.each([
+    "",
+    "   ",
+    "collab.example.com",
+    "ftp://collab.example.com",
+    "mailto:admin@example.com",
+    "https://",
+    "not a url",
+    "javascript:alert(1)",
+  ])("rejects %s", (value) => {
+    expect(isValidCollabBaseUrl(value)).toBe(false);
+  });
+});
+
+describe("collaboration base URL storage", () => {
+  it("saves a normalized origin and dispatches a change event", () => {
+    const listener = vi.fn();
+    window.addEventListener(COLLAB_BASE_URL_CHANGED_EVENT, listener);
+
+    const normalized = saveCollabBaseUrl(
+      "  https://collab.example.com/some/path?x=1#hash  ",
+    );
+
+    expect(normalized).toBe("https://collab.example.com");
+    expect(localStorage.getItem(COLLAB_BASE_URL_STORAGE_KEY)).toBe(
+      "https://collab.example.com",
+    );
+    expect(getCollabBaseUrlInput()).toBe("https://collab.example.com");
+    expect(getCollabBaseUrl()).toBe("https://collab.example.com");
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener(COLLAB_BASE_URL_CHANGED_EVENT, listener);
+  });
+
+  it("returns null for a missing, blank, or invalid configured URL", () => {
+    expect(getCollabBaseUrl()).toBeNull();
+
+    localStorage.setItem(COLLAB_BASE_URL_STORAGE_KEY, "   ");
+    expect(getCollabBaseUrl()).toBeNull();
+
+    localStorage.setItem(COLLAB_BASE_URL_STORAGE_KEY, "ftp://example.com");
+    expect(getCollabBaseUrl()).toBeNull();
+    expect(getCollabBaseUrlInput()).toBe("ftp://example.com");
+  });
+
+  it("clears the stored value and dispatches a change event", () => {
+    saveCollabBaseUrl("https://collab.example.com");
+    const listener = vi.fn();
+    window.addEventListener(COLLAB_BASE_URL_CHANGED_EVENT, listener);
+
+    clearCollabBaseUrl();
+
+    expect(localStorage.getItem(COLLAB_BASE_URL_STORAGE_KEY)).toBeNull();
+    expect(getCollabBaseUrl()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener(COLLAB_BASE_URL_CHANGED_EVENT, listener);
+  });
+
+  it("swallows storage failures", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+
+    expect(getCollabBaseUrlInput()).toBe("");
+    expect(getCollabBaseUrl()).toBeNull();
+    expect(() => saveCollabBaseUrl("https://collab.example.com")).not.toThrow();
+    expect(() => clearCollabBaseUrl()).not.toThrow();
+  });
+});
+
+describe("getLocalCollabIdentity", () => {
+  it("generates, persists, and reuses a guest identity", () => {
+    const first = getLocalCollabIdentity();
+
+    expect(first.id).toBeTruthy();
+    expect(first.name).toMatch(/^Guest \d{4}$/);
+    expect(first.color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(localStorage.getItem(COLLAB_IDENTITY_STORAGE_KEY)).toBeTruthy();
+
+    expect(getLocalCollabIdentity()).toEqual(first);
+  });
+
+  it("loads a stored identity, trimming the name to the allowed length", () => {
+    localStorage.setItem(
+      COLLAB_IDENTITY_STORAGE_KEY,
+      JSON.stringify({
+        id: "user-1",
+        name: `  ${"A".repeat(50)}  `,
+        color: "#123456",
+      }),
+    );
+
+    const identity = getLocalCollabIdentity();
+
+    expect(identity.id).toBe("user-1");
+    expect(identity.name).toBe("A".repeat(40));
+    expect(identity.color).toBe("#123456");
+  });
+
+  it.each([
+    ["invalid JSON", "{nope"],
+    ["missing id", JSON.stringify({ name: "Alice", color: "#123456" })],
+    ["blank name", JSON.stringify({ id: "u", name: "   ", color: "#123456" })],
+    ["missing color", JSON.stringify({ id: "u", name: "Alice" })],
+    ["non-string fields", JSON.stringify({ id: 1, name: 2, color: 3 })],
+  ])("regenerates an identity for %s", (_label, stored) => {
+    localStorage.setItem(COLLAB_IDENTITY_STORAGE_KEY, stored);
+
+    const identity = getLocalCollabIdentity();
+
+    expect(identity.id).not.toBe("u");
+    expect(identity.name).toMatch(/^Guest \d{4}$/);
+    expect(identity.color).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it("still returns an identity when storage is unavailable", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+
+    const identity = getLocalCollabIdentity();
+
+    expect(identity.id).toBeTruthy();
+    expect(identity.name).toMatch(/^Guest \d{4}$/);
+  });
+
+  it("falls back to random bytes when randomUUID is unavailable", () => {
+    vi.stubGlobal("crypto", {
+      getRandomValues: (bytes: Uint8Array) => {
+        bytes.fill(7);
+        return bytes;
+      },
+    });
+
+    const identity = getLocalCollabIdentity();
+
+    expect(identity.id).toBe("07".repeat(16));
+    expect(identity.name).toMatch(/^Guest \d{4}$/);
+  });
+});

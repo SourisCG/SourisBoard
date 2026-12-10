@@ -2,119 +2,132 @@
 
 [README](../../README.md) · **English** · [Español](../es/architecture.md)
 
-This page describes the intended architecture of SourisBoard and separates what exists today from what is still planned.
+This page describes how SourisBoard is built today and which parts are still being validated. It is not a release specification.
 
 ## Purpose
 
-SourisBoard is a local-first desktop app for notes, drawings, and canvases. A vault is a plain folder that can be copied, moved, backed up, or committed to Git. The app may add optional Google Drive sync and peer-to-peer collaboration, but neither is required for local work.
+SourisBoard is a local-first desktop app for notes, drawings, and canvases. A vault is a plain folder that can be copied, moved, backed up, or committed to Git. Google Drive backup and peer-to-peer collaboration are optional and never required for local work.
 
 ## Current status
 
-| Area                             | Status                                   |
-| -------------------------------- | ---------------------------------------- |
-| `souris-core` vault and registry | Implemented with tests                   |
-| React design foundation          | Implemented, not yet runnable end to end |
-| Tauri 2 host and command bridge  | In progress                              |
-| SQLite FTS5 index                | Planned                                  |
-| Drive sync                       | Planned                                  |
-| Live collaboration               | Planned                                  |
-
-Phase 0 is still in progress. The Rust workspace currently contains only `souris-core`; `souris-drive` and `souris-collab` are reserved directories. The Tauri host and frontend entry point are being wired.
+| Area                                                       | Status                                          |
+| ---------------------------------------------------------- | ----------------------------------------------- |
+| Tauri 2 host and React app shell                           | Implemented                                     |
+| Vault lifecycle and registry                               | Implemented and tested                          |
+| Notes, drawings, and canvases                              | Implemented and tested                          |
+| SQLite FTS5 search, backlinks, and tags                    | Implemented and tested                          |
+| Google Drive OAuth, selective sync, and conflict copies    | Implemented; live validation pending            |
+| Yjs/WebRTC collaboration, share page, and signaling Worker | Implemented; live deployment validation pending |
+| Installers, code signing, and updater                      | Not implemented                                 |
+| Playwright end-to-end and visual tests                     | Not implemented                                 |
+| Graph view and Excalidraw inside notes                     | Not implemented                                 |
 
 ## System overview
 
 ```text
-┌────────────────────────────────────────────────────┐
-│ Tauri webview                                      │
-│ React + TypeScript + CSS Modules + Radix           │
-│ Milkdown, Excalidraw, React Flow (planned)         │
-└────────────────────────┬───────────────────────────┘
-                         │ Tauri commands and events
-┌────────────────────────▼───────────────────────────┐
-│ Rust backend                                       │
-│ souris-core   vault, registry, files, index         │
-│ souris-drive  Google Drive sync (planned)          │
-│ souris-collab live collaboration (planned)         │
-└───────────────┬──────────────────────┬─────────────┘
-                │                      │
-      Vault folder              App-managed storage
-      portable user files       registry, index,
-                                sync state, logs
+┌──────────────────────────────────────────────────────────────┐
+│ Tauri webview                                                │
+│ React + TypeScript + CSS Modules + Radix                     │
+│ Notes (Milkdown Crepe), Drawings (Excalidraw),               │
+│ Canvases (React Flow), Drive workspace, Settings             │
+└──────────────────────────┬───────────────────────────────────┘
+                           │ Tauri commands and events
+┌──────────────────────────▼───────────────────────────────────┐
+│ Rust backend                                                 │
+│ souris-core   vaults, notes, documents, markdown, FTS5       │
+│ souris-drive  OAuth PKCE, Drive API client, sync model       │
+│ src-tauri     command handlers, keychain, loopback, sync     │
+└──────────────┬──────────────────────────┬────────────────────┘
+               │                          │
+       Vault folder                App config/data dirs
+       portable user files         registry, index, Drive state
+
+Collaboration:
+  desktop app ─┐
+               ├─ Yjs document over y-webrtc ── WebRTC peers
+  share page ──┘             │
+                             └─ wss://<domain>/signal/<roomId>
+                                  Cloudflare Worker/Durable Object
 ```
 
-The webview owns presentation and local UI state. The Rust backend owns filesystem access, persistence, sync, and collaboration transport. The frontend must not write vault files directly.
+The webview owns presentation and UI state. The Rust backend owns filesystem access, persistence, OAuth, sync, and credential storage. The frontend does not write vault files directly.
 
 ## Components
 
 ### Frontend (`src/`)
 
-- React and TypeScript with strict compiler settings.
+- React 18 and TypeScript with strict compiler settings.
 - Pure CSS Modules plus design tokens; no CSS framework.
-- Radix UI primitives for dialogs, tooltips, and accessible overlay behavior.
-- `src/lib/tauri.ts` wraps the Tauri command boundary and falls back to a clear error when running outside Tauri.
-- `src/i18n` provides English and Spanish strings. The app auto-detects language and falls back to Spanish.
-- `src/styles/tokens.css` defines the violet-accented light and dark themes, spacing, typography, and motion tokens.
-- `src/components` holds shared UI primitives; `src/pages` holds onboarding, workspace, and UI lab screens.
+- Radix UI primitives for dialogs, dropdown menus, and tooltips.
+- `src/lib/tauri.ts` wraps the Tauri command boundary and throws `not_tauri` outside the desktop host.
+- `src/lib/notes.ts`, `documents.ts`, and `drive.ts` expose typed command clients and error mapping.
+- `src/i18n` provides English and Spanish strings, detects the system language, and falls back to Spanish for missing keys.
+- `src/components` holds shared primitives and the Drive cards; `src/pages` holds onboarding, notes, drawings, canvases, Drive, and the UI lab.
+- Milkdown Crepe is loaded lazily for notes. Excalidraw is loaded lazily for drawings. React Flow renders canvases.
+- The custom titlebar calls Tauri window controls and falls back safely in a browser.
 
-Milkdown, Excalidraw, and React Flow are part of the product design but are not integrated into the frontend yet.
+State that belongs to the UI, such as theme, language, collaboration identity, and the collaboration server, is stored in browser local storage. Vault content remains in the vault.
 
 ### Tauri host (`src-tauri/`)
 
-The Tauri 2 host is being wired. It will expose a small command surface to the frontend and keep privileged operations in Rust. The frontend command contract currently includes:
+The host is implemented in `src-tauri/src/lib.rs` and `src-tauri/src/drive/`. It resolves the vault registry and index from the app configuration directory and Drive manifests from the app data directory. It also owns OS keychain access, the OAuth loopback listener, the system browser opener, and Drive sync execution.
 
-- `get_default_vault_path`
-- `list_vaults`
-- `create_vault`
-- `open_vault`
-- `remove_vault`
-- `move_vault`
-- `get_active_vault`
+The frontend command contract is:
 
-These commands are declared in `src/lib/tauri.ts`; matching Tauri handlers are still pending. The host also owns the custom titlebar window controls and, later, secure storage for OAuth credentials.
+| Group        | Commands                                                                                                                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vaults       | `get_default_vault_path`, `list_vaults`, `create_vault`, `open_vault`, `remove_vault`, `move_vault`, `get_active_vault`                                                                                           |
+| Notes        | `list_notes`, `create_note`, `read_note`, `save_note`, `delete_note`                                                                                                                                              |
+| Drawings     | `list_drawings`, `create_drawing`, `read_drawing`, `save_drawing`, `delete_drawing`                                                                                                                               |
+| Canvases     | `list_canvases`, `create_canvas`, `read_canvas`, `save_canvas`, `delete_canvas`                                                                                                                                   |
+| Index        | `search_notes`, `get_backlinks`, `get_tags`                                                                                                                                                                       |
+| Google Drive | `drive_get_settings`, `drive_set_client_id`, `drive_connect`, `drive_disconnect`, `drive_status`, `drive_get_selection`, `drive_set_selection`, `drive_sync_now`, `drive_get_conflicts`, `drive_resolve_conflict` |
+
+Drive commands emit `drive://progress`, `drive://conflict`, `drive://done`, and `drive://error` events. Errors cross the boundary as stable machine-readable codes such as `content_conflict`, `vault_not_found`, and `missing_client_id`.
+
+Tauri capabilities are limited to the main window, dialog open, and the window actions used by the custom titlebar. The content security policy allows local assets, IPC, and `wss:` connections; the development policy also allows local Vite/WebSocket traffic.
 
 ### Rust crates
 
-| Crate           | Responsibility                                                                                    | Status                             |
-| --------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `souris-core`   | Vault marker and lifecycle, registry, atomic file writes, filesystem helpers, future index access | Implemented for vault and registry |
-| `souris-drive`  | OAuth PKCE, Drive API access, selective bidirectional sync, sync state                            | Planned                            |
-| `souris-collab` | Room lifecycle, Yjs document handling, WebRTC signaling client, optional TURN                     | Planned                            |
+| Crate          | Responsibility                                                                                                                   | Status      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `souris-core`  | Vault markers and lifecycle, registry, notes, drawings/canvases, Markdown parsing, path safety, atomic writes, SQLite FTS5 index | Implemented |
+| `souris-drive` | OAuth PKCE helpers, Drive v3 client, manifest, pure three-way sync decisions, conflict naming, tombstones                        | Implemented |
+| `src-tauri`    | Tauri commands, app state, keychain token store, loopback OAuth, Drive sync orchestration                                        | Implemented |
 
-The Cargo workspace at the repository root currently includes only `souris-core`.
+The Cargo workspace contains `crates/souris-core`, `crates/souris-drive`, and `src-tauri`. `souris-core` and `souris-drive` forbid unsafe code.
 
-### Share page and infrastructure
+### Collaboration package, share page, and infrastructure
 
-- `share/` will contain the static collaboration share page deployed to Cloudflare Pages.
-- `infra/cloudflare/` will contain the Cloudflare Worker and Durable Object signaling service.
-- A room URL has the form `https://<domain>/r/<roomId>#<roomKey>`.
-- Signaling is planned to use free Cloudflare Worker/Durable Object tiers. TURN is optional.
-- LAN and manual-code fallbacks are planned for cases where direct connectivity or signaling is unavailable.
-
-The production domain and Cloudflare resources are not configured yet.
+- `packages/collab/` is the `@souris/collab` TypeScript package. It creates room IDs and keys, builds and parses room URLs, creates Yjs documents, starts `y-webrtc` sessions, and binds Excalidraw elements, files, presence, pointers, and follow mode.
+- `share/` is a static React/Vite page deployed to Cloudflare Pages. It validates `/r/<roomId>#<roomKey>`, asks for a display name, and joins the same Yjs room without installing the desktop app.
+- `infra/cloudflare/` is a Worker plus the `SignalRoom` Durable Object. It implements the `y-webrtc` WebSocket signaling protocol, hashes room IDs with SHA-256 for `idFromName`, enforces room and rate limits, and clears idle room storage with alarms.
+- Room links have the form `https://<domain>/r/<roomId>#<roomKey>`. The Worker handles `wss://<domain>/signal/<roomId>` on the same hostname. The key stays in the URL fragment and is never sent to Pages or the Worker.
+- The default ICE configuration uses `stun:stun.cloudflare.com:3478`. The session API accepts additional ICE servers for TURN, but the desktop UI does not expose TURN settings yet.
+- Cloudflare resources, the production domain, and TURN credentials are not configured in the repository. See [Collaboration](collaboration.md).
 
 ## Repository layout
 
-| Path                                  | Purpose                                                        | Status                |
-| ------------------------------------- | -------------------------------------------------------------- | --------------------- |
-| `src/`                                | React frontend, components, pages, i18n, theme, Tauri wrappers | Foundation present    |
-| `src-tauri/`                          | Tauri 2 host, capabilities, icons, Rust command handlers       | Reserved; being wired |
-| `crates/souris-core/`                 | Vault, registry, atomic writes, tests                          | Implemented           |
-| `crates/souris-drive/`                | Google Drive sync crate                                        | Reserved              |
-| `crates/souris-collab/`               | Live collaboration crate                                       | Reserved              |
-| `share/`                              | Static room/share page                                         | Planned               |
-| `infra/cloudflare/`                   | Worker and Durable Object signaling                            | Planned               |
-| `tests/e2e/`                          | End-to-end desktop tests                                       | Reserved              |
-| `tests/visual/`                       | Visual regression tests                                        | Reserved              |
-| `scripts/`                            | Repository checks for i18n and documentation parity            | Present               |
-| `docs/en/`, `docs/es/`                | Bilingual documentation                                        | Present               |
-| `Cargo.toml`                          | Rust workspace manifest                                        | Present; core only    |
-| `package.json`, `pnpm-workspace.yaml` | Frontend scripts and workspace definition                      | Present               |
+| Path                          | Purpose                                                                     |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| `src/`                        | React app, pages, components, i18n, theme, Drive UI, Tauri wrappers         |
+| `src-tauri/`                  | Tauri host, capabilities, Rust commands, Drive manager and OAuth            |
+| `crates/souris-core/`         | Vault, registry, notes, documents, Markdown, FTS5 index, filesystem helpers |
+| `crates/souris-drive/`        | OAuth, Drive client, sync model, manifest                                   |
+| `packages/collab/`            | Room, presence, session, and Excalidraw collaboration bindings              |
+| `share/`                      | Static collaboration share page                                             |
+| `infra/cloudflare/`           | Signaling Worker and Durable Object                                         |
+| `tests/e2e/`, `tests/visual/` | Reserved for automated desktop and visual tests                             |
+| `scripts/`                    | `check-i18n.mjs` and `check-docs.mjs`                                       |
+| `docs/en/`, `docs/es/`        | Bilingual documentation                                                     |
+| `.github/workflows/ci.yml`    | Web, share, Worker, Rust, and security jobs                                 |
+| `deny.toml`                   | Cargo dependency policy used by CI                                          |
 
 ## Data model
 
 ### Vault marker
 
-Every vault contains `.sourisboard/vault.json`. The marker is the source of truth for the vault identity, so a vault can be moved or copied outside the app without losing its identity.
+Every vault contains `.sourisboard/vault.json`.
 
 | Field           | Type   | Notes                                         |
 | --------------- | ------ | --------------------------------------------- |
@@ -122,7 +135,7 @@ Every vault contains `.sourisboard/vault.json`. The marker is the source of trut
 | `name`          | string | Display name, trimmed, at most 120 characters |
 | `formatVersion` | number | Currently `1`                                 |
 
-Validation rejects empty IDs, unsupported format versions, malformed JSON, and names containing path separators or NUL bytes. The marker is written atomically and with a trailing newline.
+Validation rejects invalid IDs, unsupported format versions, malformed JSON, path separators, NUL bytes, and leading/trailing whitespace in the name. The marker is written atomically with a trailing newline. Marker and content directories cannot be symlinks that escape the vault.
 
 ### Vault contents
 
@@ -136,33 +149,69 @@ my-vault/
   .trash/
 ```
 
-- Notes are plain Markdown files.
-- Drawings are Excalidraw scene files.
-- Canvases are SourisBoard JSON documents.
-- Assets hold images and other referenced media.
-- `.trash/` is reserved for recoverable deletions.
+- Notes are UTF-8 Markdown normalized to LF, with an optional YAML frontmatter block.
+- Drawings are JSON Excalidraw scenes.
+- Canvases are JSON objects with `nodes` and `edges`.
+- Assets are referenced media and are not indexed.
+- `.trash/<timestamp>/...` holds deleted notes, drawings, and canvases. The directory is created lazily by the first deletion.
 
-The current core creates `.sourisboard/`, `notes/`, `drawings/`, `canvases/`, and `assets/`. `.trash/` is not created yet. Its retention and restore rules are still to be defined.
+Creating a vault creates `.sourisboard/`, `notes/`, `drawings/`, `canvases/`, and `assets/`. `.trash/` is not created until needed.
+
+### Notes
+
+- New notes are placed in `notes/` or an optional vault-relative folder and start with `# Title`.
+- Titles become slugs: NFKC-normalized, lowercased, Windows-safe, limited to 120 characters, and deduplicated with `-2`, `-3`, and so on.
+- Reads and writes reject absolute paths, `..`, NUL bytes, alternate data stream colons, trailing dots/spaces, non-`.md` note paths, and symlinks that resolve outside the vault.
+- Saves normalize BOM and CRLF/CR to LF. The returned hash is BLAKE3 over normalized text.
+- Save conflicts use the expected content hash. A mismatch returns `content_conflict` and writes nothing.
+- Deletion moves the note to `.trash/<timestamp>/<original-path>`.
+- The note list includes Markdown files anywhere in the vault except hidden directories and symlinks, sorted by path.
+
+Parsed note data includes title, body, frontmatter, links (`[[wiki]]`, Markdown note links, and asset links), tags (`#tag` and frontmatter `tags`), aliases, and headings. Fenced and inline code is ignored.
+
+### Drawings and canvases
+
+- `FileDocumentService` handles both formats with a shared safe-path and atomic-write implementation.
+- Drawings use `drawings/` and `.excalidraw`; canvases use `canvases/` and `.canvas.json`.
+- New drawings contain `{"type":"excalidraw","version":2,"source":"sourisboard","elements":[],"appState":{},"files":{}}`.
+- New canvases contain `{"nodes":[],"edges":[]}`.
+- Content must be valid JSON and at most 64 MiB.
+- Save conflicts use the expected modification time.
+- Deletion moves the file into `.trash/`.
 
 ### Vault registry
 
-The multi-vault registry lives outside the vault in the platform-specific configuration directory, in a file named `vaults.json`.
+The registry lives outside the vault in the app configuration directory, in `vaults.json`.
 
-- Schema version: `1`.
+- Schema version `1`.
 - Records contain `id`, `name`, `path`, `createdAt`, and `lastOpenedAt`.
 - Timestamps are RFC 3339 with milliseconds in UTC.
 - Records are sorted by most recently opened, then name, then ID.
-- Missing registry files are treated as an empty registry.
-- The registry is written atomically and deterministically.
-- A missing or damaged registry is intended to be recoverable by scanning known locations; the automatic recovery flow is not implemented yet.
+- Missing registries are treated as empty.
+- Writes are atomic and deterministic.
+- A corrupt registry is preserved as `vaults.json.corrupt-<timestamp>` before the app starts with an empty registry.
+- The most recently opened vault is restored at startup if it still opens and its index initializes.
 
-### Index and sync state
+### Search index
 
-The SQLite FTS5 index and sync state will live outside the vault in app-managed storage. They are rebuildable state, not user documents.
+The SQLite FTS5 index lives outside the vault at `indexes/<blake3(vault-id)>.sqlite3` in the app configuration directory. The vault ID is hashed before being used as a filename.
 
-- The index will contain note text and must be treated as sensitive local data.
-- Sync checkpoints must never be committed to Git or written into the vault.
-- Exact platform paths and migration rules are not finalized.
+- Schema version `1`.
+- Tables: `notes`, `links`, `tags`, `aliases`, `headings`, and the external-content `notes_fts` table.
+- The tokenizer is `unicode61 remove_diacritics 2`, so search is case- and accent-insensitive.
+- Snippets are HTML-escaped and only SourisBoard-added `<mark>` tags are rendered.
+- The index is rebuilt when it is missing, empty, or contains no notes.
+- Note operations update the index incrementally.
+- External file changes are not watched, so an externally edited note may not be searchable until a rebuild. File watching is pending.
+- On Unix, the index directory is created with `0700` and the database file with `0600` permissions where possible.
+- The index is rebuildable state. Deleting it does not delete user files.
+
+### Drive state
+
+- `drive.json` in the app configuration directory stores the OAuth client ID, account email, root folder ID, quota, last sync time, selection, and unresolved conflicts.
+- `drive/<safe-vault-id>.sqlite3` in the app data directory stores the manifest, base states, and tombstones for one vault.
+- OAuth tokens are stored in the OS keychain under the `sourisboard-drive` service, not in either file.
+- Sync compares MD5 hashes and modification times. It never writes Drive state inside the vault.
 
 ## Write and recovery model
 
@@ -174,71 +223,66 @@ The SQLite FTS5 index and sync state will live outside the vault in app-managed 
 4. Rename it over the destination.
 5. On Unix, sync the parent directory on a best-effort basis.
 
-This prevents partially written vault markers and registry files. The registry is serialized from a sorted copy so identical logical state produces identical bytes.
+This prevents partially written markers, notes, documents, and registry files. Registry and marker JSON are serialized deterministically with a trailing newline.
 
-Vault creation allows an existing non-empty directory, which makes it possible to turn a Git checkout into a vault. An existing vault marker is rejected. Moving a vault preserves the marker and its ID; cross-filesystem moves perform a recursive copy, verify the result, and then remove the source.
-
-Automatic repair, conflict recovery, and trash restoration are planned.
+Vault creation allows an existing non-empty directory, which makes it possible to turn a Git checkout into a vault. An existing marker is rejected. Moving a vault copies content into a private temporary directory, verifies file types and BLAKE3 hashes, syncs it, renames it into place, reopens and validates the destination, and only then removes the source. The marker and ID are never rewritten.
 
 ## Key flows
 
-### Create a vault
+### Create, open, and restore a vault
 
-The app chooses a path, validates the name, creates the marker and content directories, and registers the vault. The current core implements the filesystem part; the Tauri command and UI flow are being wired.
+The UI picks a path, validates the name, creates the marker and content directories, registers the vault, and opens the note, drawing, canvas, and index services. Opening an existing folder validates the marker and format version. Startup restores the most recently opened registry record.
 
-### Open and detect a vault
+### Move, remove, and close a vault
 
-Opening a vault validates the marker and format version. Detection checks for the presence of `.sourisboard/vault.json`. A folder without a marker is not a vault.
+Move validates the destination, copies and verifies the vault, updates the registry path, and activates the new location. Remove deletes only the registry entry and deactivates the vault if it is active. Close deactivates the app state without deleting the registry entry.
 
-### Move a vault
+### Notes
 
-A vault can be moved to a missing path or an empty directory. Moving into itself, onto a file, or onto a non-empty directory is rejected. The registry path is updated after a successful move.
+The frontend lists notes, reads a note and its hash, autosaves with the expected hash, and refreshes search metadata. Creating, saving, and deleting update the index. Search returns ranked hits with escaped snippets. Backlinks resolve wiki links, Markdown links, titles, aliases, and file stems.
 
-### Recover a vault
+### Drawings and canvases
 
-Because the marker is the source of truth, a vault can be re-registered from its folder. Automatic discovery and recovery are planned.
+The frontend lists documents, reads JSON, and autosaves with the expected modification time. Drawings open in Excalidraw; canvases open in React Flow. Canvas nodes store a `type`, `position`, and `data` with a title and vault-relative path. Opening a linked document flushes the canvas first.
 
-### Search
+### Google Drive
 
-Planned: a background indexer writes to a local SQLite FTS5 database outside the vault and serves ranked search results to the frontend. The index must be safe to delete and rebuild.
-
-### Google Drive sync
-
-Planned: OAuth PKCE with the `drive.file` scope, user-selected content, bidirectional sync, and sync state stored outside the vault. Conflict resolution and deletion propagation are not finalized.
+The user saves an OAuth client ID, connects through a loopback PKCE flow, and grants `drive.file`. The host stores tokens in the keychain, finds or creates the `SourisBoard` folder in My Drive, lists the remote tree, computes decisions from local, remote, and base state, and applies uploads, downloads, deletions, and conflict copies. The manifest is updated after the run. Sync is manual and transfers at most 64 MiB per file in memory.
 
 ### Live collaboration
 
-Planned: an Excalidraw scene is synchronized through a Yjs document over WebRTC. Signaling uses a Cloudflare Worker and Durable Object; the static share page is hosted on Cloudflare Pages. The room key is carried in the URL fragment. TURN, LAN, and manual-code fallbacks are optional paths. The full key-handling and authorization design still needs a security review before release.
+The desktop app or share page creates a Yjs document and a `y-webrtc` session with the room key as the password. Signaling goes to the Worker route on the same hostname as the share page. WebRTC peers synchronize Excalidraw elements and files and exchange awareness data. The share page has no vault or Drive access. The Worker stores only room metadata for idle cleanup and never needs the room key.
 
-## Key decisions
+## Security boundaries
 
-- **Local-first, plain-folder vaults.** User content stays in portable files; no proprietary database is required to read it.
-- **Separate app state.** Registry, index, and sync state live outside the vault so the folder remains clean and Git-friendly.
-- **Deterministic atomic writes.** File updates must not leave partial documents or noisy diffs.
-- **Tauri 2 with a Rust backend.** Privileged file and network work stays out of the webview.
-- **React, TypeScript, CSS Modules, Radix.** The UI is custom, accessible, and free of a CSS framework.
-- **Explicit product stack.** Milkdown, Excalidraw, React Flow, SQLite FTS5, WebRTC, and Yjs are planned integrations, not current features.
-- **Bilingual by default.** User-facing strings and documentation are maintained in English and Spanish.
-- **GPL-3.0.** The app and contributions are licensed under GPL-3.0.
+- The webview never writes vault files directly; all file operations cross Tauri commands.
+- Rust validates vault-relative paths, rejects escapes and escaping symlinks, and keeps app state outside the vault.
+- Untrusted note content is parsed for metadata only. Search snippets and backlink snippets are HTML-escaped before rendering.
+- Drive uses least-privilege `drive.file`, PKCE S256, loopback redirect validation, state validation, and keychain token storage. Client secrets are not required.
+- Collaboration keys stay in the URL fragment. `y-webrtc` derives signaling encryption from the room password; WebRTC data channels are protected by DTLS.
+- The Worker limits message size, topics, connections, and publish rate, and does not log payloads or room keys.
+- Full security claims and deferred verification are listed in [SECURITY.md](../../SECURITY.md).
 
-## Deferred decisions and user setup
+## Deferred work
 
-The following items are intentionally deferred and must be configured by the project owner before the related features ship:
+The following work is intentionally not complete:
 
-- Production domain for room links and the static share page.
-- Cloudflare account, Pages project, Worker, Durable Object namespace, and secrets.
-- Google Cloud project, OAuth consent screen, desktop OAuth client, and redirect handling.
-- Optional TURN service and credentials.
-- Windows/Linux code-signing certificates and release pipeline.
-- Sync conflict policy, trash retention, index schema and migration strategy.
-- Collaboration key handling, authorization, and end-to-end security review.
-
-No credentials or production identifiers belong in the repository.
+- Windows/Linux installers, code signing, updater, and release artifact checks.
+- Playwright end-to-end and visual regression tests.
+- Graph view.
+- Excalidraw drawings embedded inside notes.
+- Note rename/move and external file watchers.
+- Favorites and Tags collection screens.
+- Live validation with a real Google account, a deployed Cloudflare domain, and TURN.
+- A dedicated review of collaboration authorization, key handling, and abuse controls.
 
 ## Related documents
 
 - [Getting started](getting-started.md)
+- [User guide](user-guide.md)
 - [Development](development.md)
 - [Testing](testing.md)
+- [Collaboration](collaboration.md)
+- [Google Drive](google-drive.md)
 - [Roadmap](roadmap.md)
 - [Security policy](../../SECURITY.md)

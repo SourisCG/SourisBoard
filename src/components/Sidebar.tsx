@@ -1,11 +1,18 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cloud,
   FolderKanban,
+  FolderOpen,
+  FolderPlus,
   LayoutDashboard,
+  LogOut,
+  MoveRight,
   NotebookPen,
   PenTool,
   Plus,
@@ -13,6 +20,7 @@ import {
   Settings,
   Star,
   Tag,
+  Trash2,
 } from "lucide-react";
 import type { VaultSummary } from "@/lib/tauri";
 import { IconButton } from "./IconButton";
@@ -25,20 +33,46 @@ export type SidebarSection =
 
 export interface SidebarProps {
   vault: VaultSummary;
+  vaults?: VaultSummary[];
+  defaultPath?: string | null;
+  busy?: boolean;
   activeSection?: SidebarSection;
   onNavigate?: (section: SidebarSection) => void;
   onOpenSettings: () => void;
   onNewNote?: () => void;
   onSearch?: () => void;
+  onOpenVault?: (vault: VaultSummary) => void;
+  onCreateDefaultVault?: () => void;
+  onCreateDefault?: () => void;
+  onCreateVault?: () => void;
+  onCreateCustom?: () => void;
+  onOpenFolderAsVault?: () => void;
+  onOpenFolder?: () => void;
+  onMoveVault?: () => void;
+  onRemoveVault?: () => void;
+  onCloseVault?: () => void;
 }
 
 export function Sidebar({
   vault,
+  vaults,
+  defaultPath,
+  busy = false,
   activeSection,
   onNavigate,
   onOpenSettings,
   onNewNote,
   onSearch,
+  onOpenVault,
+  onCreateDefaultVault,
+  onCreateDefault,
+  onCreateVault,
+  onCreateCustom,
+  onOpenFolderAsVault,
+  onOpenFolder,
+  onMoveVault,
+  onRemoveVault,
+  onCloseVault,
 }: SidebarProps) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
@@ -49,6 +83,18 @@ export function Sidebar({
     setInternalActive(section);
     onNavigate?.(section);
   };
+
+  const handleCreateDefault = onCreateDefaultVault ?? onCreateDefault;
+  const handleCreateCustom = onCreateVault ?? onCreateCustom;
+  const handleOpenFolder = onOpenFolderAsVault ?? onOpenFolder;
+
+  const registered =
+    vaults && vaults.length > 0
+      ? vaults.some((item) => item.id === vault.id)
+        ? vaults
+        : [vault, ...vaults]
+      : [vault];
+  const canCreateDefault = defaultPath !== null && Boolean(handleCreateDefault);
 
   const navItems: Array<{
     key: SidebarSection;
@@ -66,18 +112,126 @@ export function Sidebar({
   return (
     <aside className={cx(styles.sidebar, collapsed && styles.collapsed)}>
       <div className={styles.vaultRow}>
-        <button className={styles.vaultButton} type="button" title={vault.path}>
-          <span className={styles.vaultAvatar} aria-hidden="true">
-            {vault.name.slice(0, 1).toUpperCase()}
-          </span>
-          {!collapsed ? (
-            <span className={styles.vaultMeta}>
-              <span className={styles.vaultName}>{vault.name}</span>
-              <span className={styles.vaultPath}>{vault.path}</span>
-            </span>
-          ) : null}
-          {!collapsed ? <ChevronRight className={styles.chevron} /> : null}
-        </button>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <button
+              className={styles.vaultButton}
+              type="button"
+              title={vault.path}
+              aria-label={t("vault.switchWithName", { name: vault.name })}
+              aria-busy={busy || undefined}
+            >
+              <span className={styles.vaultAvatar} aria-hidden="true">
+                {vault.name.slice(0, 1).toUpperCase()}
+              </span>
+              {!collapsed ? (
+                <span className={styles.vaultMeta}>
+                  <span className={styles.vaultName}>{vault.name}</span>
+                  <span className={styles.vaultPath}>{vault.path}</span>
+                </span>
+              ) : null}
+              {!collapsed ? (
+                <ChevronDown className={styles.chevron} aria-hidden="true" />
+              ) : null}
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              className={styles.menu}
+              side="right"
+              align="start"
+              sideOffset={6}
+              collisionPadding={8}
+              aria-label={t("vault.switch")}
+            >
+              <DropdownMenu.Label className={styles.menuLabel}>
+                {t("sidebar.vaults")}
+              </DropdownMenu.Label>
+              <DropdownMenu.RadioGroup value={vault.id} aria-label={t("vault.switch")}>
+                {registered.map((item) => (
+                  <DropdownMenu.RadioItem
+                    key={item.id}
+                    value={item.id}
+                    className={styles.menuItem}
+                    onSelect={() => {
+                      if (item.id !== vault.id) {
+                        onOpenVault?.(item);
+                      }
+                    }}
+                    disabled={busy}
+                  >
+                    <span className={styles.menuIndicator} aria-hidden="true">
+                      <DropdownMenu.ItemIndicator>
+                        <Check />
+                      </DropdownMenu.ItemIndicator>
+                    </span>
+                    <span className={styles.menuVaultAvatar} aria-hidden="true">
+                      {item.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className={styles.menuMeta}>
+                      <span className={styles.menuName}>{item.name}</span>
+                      <span className={styles.menuPath}>{item.path}</span>
+                    </span>
+                  </DropdownMenu.RadioItem>
+                ))}
+              </DropdownMenu.RadioGroup>
+
+              <DropdownMenu.Separator className={styles.menuSeparator} />
+
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                onSelect={handleCreateDefault}
+                disabled={busy || !canCreateDefault}
+              >
+                <FolderPlus aria-hidden="true" />
+                <span>{t("vault.createDefault")}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                onSelect={handleCreateCustom}
+                disabled={busy || !handleCreateCustom}
+              >
+                <FolderPlus aria-hidden="true" />
+                <span>{t("vault.create")}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                onSelect={handleOpenFolder}
+                disabled={busy || !handleOpenFolder}
+              >
+                <FolderOpen aria-hidden="true" />
+                <span>{t("vault.openFolderAsVault")}</span>
+              </DropdownMenu.Item>
+
+              <DropdownMenu.Separator className={styles.menuSeparator} />
+
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                onSelect={onMoveVault}
+                disabled={busy || !onMoveVault}
+              >
+                <MoveRight aria-hidden="true" />
+                <span>{t("vault.move")}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={cx(styles.menuItem, styles.menuItemDanger)}
+                onSelect={onRemoveVault}
+                disabled={busy || !onRemoveVault}
+              >
+                <Trash2 aria-hidden="true" />
+                <span>{t("vault.remove")}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                onSelect={onCloseVault}
+                disabled={busy || !onCloseVault}
+              >
+                <LogOut aria-hidden="true" />
+                <span>{t("vault.close")}</span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </div>
 
       <div className={styles.actions}>

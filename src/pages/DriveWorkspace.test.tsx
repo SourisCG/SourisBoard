@@ -1,0 +1,699 @@
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as DriveModule from "@/lib/drive";
+import type {
+  DriveConflict,
+  DriveConflictResolution,
+  DriveEventHandlers,
+  DriveSelection,
+  DriveSettings,
+  DriveStatus,
+} from "@/lib/drive";
+import type * as TauriModule from "@/lib/tauri";
+import i18n from "@/i18n";
+import { DriveWorkspace } from "./DriveWorkspace";
+
+const tauriState = vi.hoisted(() => ({ isTauri: true }));
+
+const driveMocks = vi.hoisted(() => ({
+  getSettings: vi.fn<() => Promise<DriveSettings>>(),
+  setClientId: vi.fn<(clientId: string) => Promise<void>>(),
+  connect: vi.fn<() => Promise<DriveStatus>>(),
+  disconnect: vi.fn<() => Promise<void>>(),
+  getStatus: vi.fn<() => Promise<DriveStatus>>(),
+  status: vi.fn<() => Promise<DriveStatus>>(),
+  getSelection: vi.fn<() => Promise<DriveSelection>>(),
+  setSelection: vi.fn<(paths: string[]) => Promise<void>>(),
+  syncNow: vi.fn<() => Promise<void>>(),
+  getConflicts: vi.fn<() => Promise<DriveConflict[]>>(),
+  resolveConflict: vi.fn<
+    (path: string, resolution: DriveConflictResolution) => Promise<void>
+  >(),
+  subscribe: vi.fn<(handlers: DriveEventHandlers) => Promise<() => void>>(),
+  handlers: null as DriveEventHandlers | null,
+  unsubscribe: vi.fn(),
+}));
+
+vi.mock("@/lib/tauri", async (importOriginal) => {
+  const actual = await importOriginal<typeof TauriModule>();
+
+  return {
+    ...actual,
+    get isTauri() {
+      return tauriState.isTauri;
+    },
+  };
+});
+
+vi.mock("@/lib/drive", async (importOriginal) => {
+  const actual = await importOriginal<typeof DriveModule>();
+
+  return {
+    ...actual,
+    driveApi: {
+      getSettings: driveMocks.getSettings,
+      setClientId: driveMocks.setClientId,
+      connect: driveMocks.connect,
+      disconnect: driveMocks.disconnect,
+      getStatus: driveMocks.getStatus,
+      status: driveMocks.status,
+      getSelection: driveMocks.getSelection,
+      setSelection: driveMocks.setSelection,
+      syncNow: driveMocks.syncNow,
+      getConflicts: driveMocks.getConflicts,
+      resolveConflict: driveMocks.resolveConflict,
+    },
+    subscribeToDriveEvents: driveMocks.subscribe,
+  };
+});
+
+const connectedStatus: DriveStatus = {
+  connected: true,
+  email: "user@example.com",
+  quotaUsed: 1073741824,
+  quotaTotal: 2147483648,
+  lastSyncAt: "2024-06-15T12:00:00.000Z",
+  syncing: false,
+  error: null,
+};
+
+const disconnectedStatus: DriveStatus = {
+  connected: false,
+  email: null,
+  quotaUsed: null,
+  quotaTotal: null,
+  lastSyncAt: null,
+  syncing: false,
+  error: null,
+};
+
+const conflict: DriveConflict = {
+  path: "notes/alpha.md",
+  conflictPath: "notes/alpha (conflict).md",
+  reason: "both_modified",
+};
+
+function renderWorkspace() {
+  return render(<DriveWorkspace />);
+}
+
+function card(name: string): HTMLElement {
+  const heading = screen.getByRole("heading", { name });
+  const section = heading.closest("section");
+  if (!section) {
+    throw new Error(`Could not find the card for ${name}`);
+  }
+  return section as HTMLElement;
+}
+
+async function waitForEventHandlers(): Promise<DriveEventHandlers> {
+  await waitFor(() => {
+    expect(driveMocks.handlers).not.toBeNull();
+  });
+  if (!driveMocks.handlers) {
+    throw new Error("Drive event handlers were not registered");
+  }
+  return driveMocks.handlers;
+}
+
+beforeEach(async () => {
+  tauriState.isTauri = true;
+  Object.defineProperty(window.navigator, "onLine", {
+    configurable: true,
+    value: true,
+  });
+  localStorage.clear();
+
+  driveMocks.getSettings.mockReset();
+  driveMocks.setClientId.mockReset();
+  driveMocks.connect.mockReset();
+  driveMocks.disconnect.mockReset();
+  driveMocks.getStatus.mockReset();
+  driveMocks.status.mockReset();
+  driveMocks.getSelection.mockReset();
+  driveMocks.setSelection.mockReset();
+  driveMocks.syncNow.mockReset();
+  driveMocks.getConflicts.mockReset();
+  driveMocks.resolveConflict.mockReset();
+  driveMocks.subscribe.mockReset();
+  driveMocks.unsubscribe.mockReset();
+
+  driveMocks.getSettings.mockResolvedValue({ clientId: "client-123" });
+  driveMocks.setClientId.mockResolvedValue(undefined);
+  driveMocks.connect.mockResolvedValue(connectedStatus);
+  driveMocks.disconnect.mockResolvedValue(undefined);
+  driveMocks.getStatus.mockResolvedValue(connectedStatus);
+  driveMocks.status.mockResolvedValue(connectedStatus);
+  driveMocks.getSelection.mockResolvedValue({ paths: ["notes", "drawings"] });
+  driveMocks.setSelection.mockResolvedValue(undefined);
+  driveMocks.syncNow.mockResolvedValue(undefined);
+  driveMocks.getConflicts.mockResolvedValue([]);
+  driveMocks.resolveConflict.mockResolvedValue(undefined);
+  driveMocks.handlers = null;
+  driveMocks.subscribe.mockImplementation(async (handlers) => {
+    driveMocks.handlers = handlers;
+    return driveMocks.unsubscribe;
+  });
+
+  await i18n.changeLanguage("en");
+});
+
+afterEach(async () => {
+  cleanup();
+  Object.defineProperty(window.navigator, "onLine", {
+    configurable: true,
+    value: true,
+  });
+  await i18n.changeLanguage("en");
+  localStorage.clear();
+});
+
+describe("DriveWorkspace", () => {
+  it("shows the desktop-only state outside Tauri without calling the bridge", () => {
+    tauriState.isTauri = false;
+    renderWorkspace();
+
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "Google Drive is available in the desktop app",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Open SourisBoard with Tauri to connect a Google account and sync your vault.",
+      ),
+    ).toBeInTheDocument();
+    expect(driveMocks.getSettings).not.toHaveBeenCalled();
+    expect(driveMocks.getStatus).not.toHaveBeenCalled();
+    expect(driveMocks.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("shows a loading state while Drive settings load", async () => {
+    let resolveSettings: ((value: DriveSettings) => void) | undefined;
+    driveMocks.getSettings.mockReturnValueOnce(
+      new Promise<DriveSettings>((resolve) => {
+        resolveSettings = resolve;
+      }),
+    );
+    renderWorkspace();
+
+    expect(screen.getByText("Loading Drive settings…")).toBeInTheDocument();
+
+    act(() => {
+      resolveSettings?.({ clientId: "client-123" });
+    });
+
+    expect(
+      await screen.findByText("Signed in as user@example.com"),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a connected account, quota, selection, and sync state", async () => {
+    renderWorkspace();
+
+    expect(
+      await screen.findByText("Signed in as user@example.com"),
+    ).toBeInTheDocument();
+
+    const connection = card("Connection");
+    expect(within(connection).getByText("Connected")).toBeInTheDocument();
+    expect(
+      within(connection).getByText("OAuth client configured"),
+    ).toBeInTheDocument();
+    expect(within(connection).getByText("client-123")).toBeInTheDocument();
+    expect(
+      within(connection).getByRole("button", { name: "Change client ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(connection).getByRole("button", { name: "Disconnect" }),
+    ).toBeInTheDocument();
+
+    const storage = card("Storage");
+    expect(
+      within(storage).getByText("1 GB of 2 GB used"),
+    ).toBeInTheDocument();
+    expect(within(storage).getByText("50% used")).toBeInTheDocument();
+    expect(
+      within(storage).getByRole("progressbar", { name: "Storage" }),
+    ).toHaveAttribute("aria-valuenow", "50");
+    expect(within(storage).getByText(/2024/)).toBeInTheDocument();
+
+    const selection = card("Folders to sync");
+    expect(
+      within(selection).getByRole("checkbox", { name: /Notes/ }),
+    ).toBeChecked();
+    expect(
+      within(selection).getByRole("checkbox", { name: /Drawings/ }),
+    ).toBeChecked();
+    expect(
+      within(selection).getByRole("checkbox", { name: /Canvases/ }),
+    ).not.toBeChecked();
+    expect(
+      within(selection).getByRole("checkbox", { name: "All folders" }),
+    ).toBePartiallyChecked();
+
+    const sync = card("Sync");
+    expect(
+      within(sync).getByRole("button", { name: "Sync now" }),
+    ).toBeEnabled();
+    expect(within(sync).getByText("No sync has run yet.")).toBeInTheDocument();
+
+    expect(driveMocks.subscribe).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("sourisboard.drive.clientId")).toBe("client-123");
+  });
+
+  it("saves a trimmed client id, enables connect, and connects", async () => {
+    const user = userEvent.setup();
+    driveMocks.getSettings.mockResolvedValue({ clientId: null });
+    driveMocks.getStatus.mockResolvedValue(disconnectedStatus);
+    driveMocks.getSelection.mockResolvedValue({ paths: [] });
+    renderWorkspace();
+
+    await screen.findByText("No Google account is connected yet.");
+    const connection = card("Connection");
+    const save = within(connection).getByRole("button", {
+      name: "Save client ID",
+    });
+    const connect = within(connection).getByRole("button", {
+      name: "Connect Google Drive",
+    });
+    expect(connect).toBeDisabled();
+
+    await user.click(save);
+    expect(await within(connection).findByRole("alert")).toHaveTextContent(
+      "Enter an OAuth client ID before connecting.",
+    );
+    expect(driveMocks.setClientId).not.toHaveBeenCalled();
+
+    await user.type(
+      within(connection).getByLabelText("OAuth client ID"),
+      "  client-abc  ",
+    );
+    await user.click(save);
+
+    await waitFor(() => {
+      expect(driveMocks.setClientId).toHaveBeenCalledWith("client-abc");
+    });
+    expect(localStorage.getItem("sourisboard.drive.clientId")).toBe("client-abc");
+    expect(
+      await within(connection).findByText("OAuth client configured"),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(connection).getByRole("button", { name: "Connect Google Drive" }),
+    );
+
+    await waitFor(() => {
+      expect(driveMocks.connect).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByText("Signed in as user@example.com"),
+    ).toBeInTheDocument();
+  });
+
+  it("reports a client id save failure without persisting it", async () => {
+    const user = userEvent.setup();
+    driveMocks.getSettings.mockResolvedValue({ clientId: null });
+    driveMocks.getStatus.mockResolvedValue(disconnectedStatus);
+    driveMocks.setClientId.mockRejectedValueOnce("drive_error");
+    renderWorkspace();
+
+    await screen.findByText("No Google account is connected yet.");
+    const connection = card("Connection");
+    await user.type(
+      within(connection).getByLabelText("OAuth client ID"),
+      "client-bad",
+    );
+    await user.click(
+      within(connection).getByRole("button", { name: "Save client ID" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google Drive could not complete the request.",
+    );
+    expect(localStorage.getItem("sourisboard.drive.clientId")).toBeNull();
+  });
+
+  it("reports a connect failure using the mapped error", async () => {
+    const user = userEvent.setup();
+    driveMocks.getStatus
+      .mockResolvedValueOnce(disconnectedStatus)
+      .mockResolvedValue(disconnectedStatus);
+    driveMocks.connect.mockRejectedValueOnce("missing_client_id");
+    renderWorkspace();
+
+    await screen.findByText("No Google account is connected yet.");
+    await user.click(
+      await screen.findByRole("button", { name: "Connect Google Drive" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Add a Google OAuth client ID before connecting.",
+    );
+  });
+
+  it("disconnects and refreshes the status", async () => {
+    const user = userEvent.setup();
+    driveMocks.getStatus
+      .mockResolvedValueOnce(connectedStatus)
+      .mockResolvedValueOnce(disconnectedStatus);
+    renderWorkspace();
+
+    await screen.findByText("Signed in as user@example.com");
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+
+    await waitFor(() => {
+      expect(driveMocks.disconnect).toHaveBeenCalledTimes(1);
+    });
+    expect(driveMocks.getStatus).toHaveBeenCalledTimes(2);
+    expect(
+      await screen.findByRole("button", { name: "Connect Google Drive" }),
+    ).toBeInTheDocument();
+  });
+
+  it("reports a disconnect failure", async () => {
+    const user = userEvent.setup();
+    driveMocks.disconnect.mockRejectedValueOnce("forbidden");
+    renderWorkspace();
+
+    await screen.findByText("Signed in as user@example.com");
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google Drive denied access to this file or folder.",
+    );
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+  });
+
+  it("toggles folder selection and saves it", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await screen.findByText("Signed in as user@example.com");
+    const selection = card("Folders to sync");
+    const save = within(selection).getByRole("button", {
+      name: "Save selection",
+    });
+    expect(save).toBeDisabled();
+    expect(within(selection).getByText("No changes to save.")).toBeInTheDocument();
+
+    await user.click(
+      within(selection).getByRole("checkbox", { name: /Canvases/ }),
+    );
+    expect(save).toBeEnabled();
+
+    await user.click(save);
+
+    await waitFor(() => {
+      expect(driveMocks.setSelection).toHaveBeenCalledWith([
+        "notes",
+        "drawings",
+        "canvases",
+      ]);
+    });
+    expect(
+      await within(selection).findByText("Selection saved."),
+    ).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    const all = within(selection).getByRole("checkbox", {
+      name: "All folders",
+    });
+    await user.click(all);
+
+    expect(
+      within(selection).getByRole("checkbox", { name: /Assets/ }),
+    ).toBeChecked();
+    expect(all).toBeChecked();
+    expect(save).toBeEnabled();
+  });
+
+  it("reports a selection save failure", async () => {
+    const user = userEvent.setup();
+    driveMocks.setSelection.mockRejectedValueOnce("drive_error");
+    renderWorkspace();
+
+    await screen.findByText("Signed in as user@example.com");
+    const selection = card("Folders to sync");
+    await user.click(
+      within(selection).getByRole("checkbox", { name: /Assets/ }),
+    );
+    await user.click(
+      within(selection).getByRole("button", { name: "Save selection" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google Drive could not complete the request.",
+    );
+    expect(
+      within(selection).queryByText("Selection saved."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("starts a sync, renders progress events, and shows the done summary", async () => {
+    const user = userEvent.setup();
+    let resolveSync: (() => void) | undefined;
+    driveMocks.syncNow.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveSync = resolve;
+      }),
+    );
+    renderWorkspace();
+
+    await screen.findByText("Signed in as user@example.com");
+    const sync = card("Sync");
+    expect(
+      within(sync).getByRole("button", { name: "Sync now" }),
+    ).toBeEnabled();
+
+    await user.click(within(sync).getByRole("button", { name: "Sync now" }));
+
+    expect(
+      await within(sync).findByRole("button", { name: "Syncing…" }),
+    ).toBeDisabled();
+    expect(driveMocks.syncNow).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      resolveSync?.();
+    });
+
+    const handlers = await waitForEventHandlers();
+
+    act(() => {
+      handlers.onProgress?.({
+        phase: "uploading",
+        path: "notes/alpha.md",
+        done: 2,
+        total: 4,
+      });
+    });
+
+    expect(within(sync).getByText("Uploading…")).toBeInTheDocument();
+    expect(within(sync).getByText("2 of 4")).toBeInTheDocument();
+    expect(within(sync).getByText("50%")).toBeInTheDocument();
+    expect(within(sync).getByText("notes/alpha.md")).toBeInTheDocument();
+
+    act(() => {
+      handlers.onDone?.({
+        uploaded: 7,
+        downloaded: 5,
+        conflicts: 3,
+        errors: 2,
+      });
+    });
+
+    expect(within(sync).queryByText("notes/alpha.md")).not.toBeInTheDocument();
+    expect(within(sync).getByText("7")).toBeInTheDocument();
+    expect(within(sync).getByText("5")).toBeInTheDocument();
+    expect(within(sync).getByText("3")).toBeInTheDocument();
+    expect(within(sync).getByText("2")).toBeInTheDocument();
+    expect(
+      within(sync).queryByText("No sync has run yet."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders drive errors from the event bridge", async () => {
+    renderWorkspace();
+    await screen.findByText("Signed in as user@example.com");
+    const handlers = await waitForEventHandlers();
+
+    act(() => {
+      handlers.onError?.({ code: "rate_limited", message: "slow down" });
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google Drive is rate limiting requests. Wait a moment and try again.",
+    );
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
+  });
+
+  it("refreshes conflicts when the event bridge reports one", async () => {
+    renderWorkspace();
+    await screen.findByText("Signed in as user@example.com");
+    const handlers = await waitForEventHandlers();
+    const calls = driveMocks.getConflicts.mock.calls.length;
+
+    act(() => {
+      handlers.onConflict?.(conflict);
+    });
+
+    await waitFor(() => {
+      expect(driveMocks.getConflicts.mock.calls.length).toBeGreaterThan(calls);
+    });
+  });
+
+  it.each([
+    ["Keep local", "keepLocal"],
+    ["Keep remote", "keepRemote"],
+    ["Keep both", "keepBoth"],
+  ] as const)(
+    "resolves a conflict with %s",
+    async (label, resolution) => {
+      const user = userEvent.setup();
+      driveMocks.getConflicts
+        .mockResolvedValueOnce([conflict])
+        .mockResolvedValue([]);
+      renderWorkspace();
+
+      expect(await screen.findByText("notes/alpha.md")).toBeInTheDocument();
+      const conflicts = card("Conflicts");
+      expect(
+        within(conflicts).getByText("Both sides modified the file"),
+      ).toBeInTheDocument();
+      expect(
+        within(conflicts).getByText("notes/alpha (conflict).md"),
+      ).toBeInTheDocument();
+
+      await user.click(within(conflicts).getByRole("button", { name: label }));
+
+      await waitFor(() => {
+        expect(driveMocks.resolveConflict).toHaveBeenCalledWith(
+          conflict.path,
+          resolution,
+        );
+      });
+      expect(
+        await within(conflicts).findByText("No conflicts. Everything is in sync."),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("shows a conflict resolution error and keeps the conflict", async () => {
+    const user = userEvent.setup();
+    driveMocks.getConflicts.mockResolvedValue([conflict]);
+    driveMocks.resolveConflict.mockRejectedValueOnce("forbidden");
+    renderWorkspace();
+
+    await screen.findByText("notes/alpha.md");
+    const conflicts = card("Conflicts");
+    await user.click(
+      within(conflicts).getByRole("button", { name: "Keep remote" }),
+    );
+
+    expect(
+      await within(conflicts).findByRole("alert"),
+    ).toHaveTextContent("Google Drive denied access to this file or folder.");
+    expect(within(conflicts).getByText("notes/alpha.md")).toBeInTheDocument();
+  });
+
+  it("shows the offline banner and disables Drive actions", async () => {
+    Object.defineProperty(window.navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    renderWorkspace();
+
+    expect(
+      await screen.findByText(
+        "You are offline. Drive actions will resume when the connection returns.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Disconnect" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeDisabled();
+
+    Object.defineProperty(window.navigator, "onLine", {
+      configurable: true,
+      value: true,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText(
+          "You are offline. Drive actions will resume when the connection returns.",
+        ),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("renders a backend status error inside the connection card", async () => {
+    driveMocks.getStatus.mockResolvedValue({
+      ...connectedStatus,
+      error: "token_expired",
+    });
+    renderWorkspace();
+
+    expect(
+      await screen.findByText(
+        "Your Google session expired. Reconnect Google Drive.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("renders unknown quota and never-synced states", async () => {
+    driveMocks.getStatus.mockResolvedValue({
+      ...connectedStatus,
+      quotaUsed: null,
+      quotaTotal: null,
+      lastSyncAt: null,
+    });
+    renderWorkspace();
+
+    await screen.findByText("Signed in as user@example.com");
+    const storage = card("Storage");
+    expect(within(storage).getByText("Quota unavailable")).toBeInTheDocument();
+    expect(within(storage).getByText("Never")).toBeInTheDocument();
+    expect(
+      within(storage).getByRole("progressbar", { name: "Storage" }),
+    ).not.toHaveAttribute("aria-valuenow");
+  });
+
+  it("shows the no-conflicts empty state after the initial load", async () => {
+    driveMocks.getConflicts.mockResolvedValue([]);
+    renderWorkspace();
+
+    await screen.findByText("Signed in as user@example.com");
+    expect(
+      await screen.findByText("No conflicts. Everything is in sync."),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the Drive workspace in Spanish", async () => {
+    await i18n.changeLanguage("es");
+    renderWorkspace();
+
+    expect(
+      await screen.findByText("Sesión iniciada como user@example.com"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Conexión" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Almacenamiento" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Carpetas para sincronizar" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Sincronización" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Conflictos" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 GB de 2 GB usados")).toBeInTheDocument();
+  });
+});

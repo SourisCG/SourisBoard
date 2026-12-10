@@ -2,18 +2,19 @@
 
 [README](README.es.md) · [English](CONTRIBUTING.md) · **Español**
 
-Gracias por tu interés en SourisBoard. El proyecto está en la Fase 0, así que las contribuciones más valiosas son correcciones concretas, pruebas, documentación y mejoras pequeñas que respeten la arquitectura.
+Gracias por tu interés en SourisBoard. El proyecto está en desarrollo temprano. Las contribuciones más valiosas son correcciones concretas, pruebas, documentación y mejoras pequeñas que respeten la arquitectura.
 
 ## Antes de empezar
 
-- Lee las páginas de [Arquitectura](docs/es/architecture.md) y [Desarrollo](docs/es/development.md).
-- SourisBoard no está lista para uso en producción. No presentes funciones planeadas como terminadas.
+- Lee [Arquitectura](docs/es/architecture.md), [Desarrollo](docs/es/development.md) y [Pruebas](docs/es/testing.md).
+- Lee la [Guía de usuario](docs/es/user-guide.md) para conocer el comportamiento actual.
+- SourisBoard no está lista para uso en producción. No presentes funciones pendientes como terminadas.
 - Para cambios grandes, abre una incidencia primero para acordar el enfoque antes de implementarlo.
 - Sé respetuoso y constructivo en debates y revisiones.
 
 ## Formas de contribuir
 
-- Corregir errores en la base actual del frontend o en `souris-core`.
+- Corregir errores en la app de escritorio, `souris-core`, `souris-drive`, la página para compartir o el Worker.
 - Añadir o mejorar pruebas del comportamiento existente.
 - Mejorar la documentación en inglés y español.
 - Informar de errores reproducibles con detalles del entorno.
@@ -21,16 +22,16 @@ Gracias por tu interés en SourisBoard. El proyecto está en la Fase 0, así que
 
 ## Configuración
 
-Requisitos: Node.js 20 o superior, pnpm y Rust estable. Las dependencias del sistema para Tauri 2 serán necesarias cuando el host de escritorio esté conectado.
+Requisitos: Node.js 20 o superior, pnpm, Rust estable y las dependencias del sistema para Tauri 2. En Linux, la CI instala WebKitGTK, GTK, libsoup y herramientas de compilación.
 
 ```bash
 git clone https://github.com/SourisCG/SourisBoard.git
 cd SourisBoard
 pnpm install
-pnpm dev
+pnpm tauri dev
 ```
 
-El frontend todavía se está conectando a Tauri, así que la app completa puede no arrancar aún. Consulta [Primeros pasos](docs/es/getting-started.md) si un comando falla.
+`pnpm dev` inicia solo el servidor de desarrollo del navegador. Usa `pnpm tauri dev` para las funciones de vault, notas, dibujos, lienzos, Drive y colaboración. Consulta [Primeros pasos](docs/es/getting-started.md) si un comando falla.
 
 ## Convenciones del proyecto
 
@@ -41,15 +42,19 @@ El frontend todavía se está conectando a Tauri, así que la app completa puede
 - Primitivas de Radix para capas accesibles; etiqueta los controles que solo tienen icono.
 - Sin textos visibles escritos directamente. Añade claves a ambos archivos de idioma.
 - Mantén funcionando los temas claro y oscuro.
-- No añadas Milkdown, Excalidraw ni React Flow de forma aislada sin una ruta de integración acordada.
+- Mantén el guardado automático y la detección de conflictos de notas, dibujos y lienzos.
+- Carga de forma diferida los editores pesados cuando sea práctico.
+- La página para compartir es una app separada y no debe obtener acceso a vaults, Drive, cuentas ni analíticas.
 
 ### Rust
 
-- Mantén `souris-core` libre de código inseguro.
+- Mantén `souris-core` y `souris-drive` libres de código inseguro.
 - Usa escrituras atómicas para archivos y serialización determinista.
+- Valida rutas relativas al vault y rechaza escapes y enlaces simbólicos que escapan.
 - Mantén el estado de la app fuera del vault.
-- Añade pruebas con directorios temporales, nunca con datos reales de usuario.
+- Añade pruebas con directorios temporales, nunca con datos reales de usuario ni el llavero del sistema.
 - Añade los crates nuevos explícitamente al workspace de Cargo.
+- Mantén las transferencias de Drive limitadas y manuales; no añadas sincronización oculta en segundo plano.
 
 ### Documentación
 
@@ -57,6 +62,7 @@ El frontend todavía se está conectando a Tauri, así que la app completa puede
 - Actualiza ambos idiomas en el mismo pull request.
 - Usa marcadores de posición para los valores aplazados de dominio, Cloudflare, OAuth, TURN y firma.
 - No añadas capturas falsas ni insignias que impliquen una versión publicada.
+- Ejecuta `pnpm docs:check`.
 
 ## Pruebas y comprobaciones
 
@@ -64,15 +70,26 @@ Ejecuta desde la raíz del repositorio:
 
 ```bash
 pnpm lint
+pnpm typecheck
 pnpm test
 pnpm build
-cargo test
-cargo clippy
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all -- --check
 pnpm i18n:check
 pnpm docs:check
 ```
 
-Estado de la Fase 0: las pruebas de Rust de `souris-core` pasan y Clippy está limpio; la suite de pruebas del frontend pasa. El lint y la compilación del frontend todavía se están estabilizando. No añadas fallos nuevos. Explica cualquier fallo conocido en el pull request.
+Para cambios de share o Worker:
+
+```bash
+pnpm --dir share typecheck
+pnpm --dir share build
+pnpm --dir infra/cloudflare typecheck
+pnpm --dir infra/cloudflare test
+```
+
+Estado actual: las pruebas de frontend, Rust y Worker pasan; lint, comprobación de tipos y compilaciones pasan. No añadas fallos nuevos. Explica cualquier fallo conocido en el pull request.
 
 Añade pruebas para el comportamiento nuevo. Si un cambio todavía no se puede probar, explica por qué y qué verificación manual se hizo. Consulta [Pruebas](docs/es/testing.md).
 
@@ -84,6 +101,10 @@ Añade pruebas para el comportamiento nuevo. Si un cambio todavía no se puede p
 - Actualiza la documentación y los registros de cambios para cambios notables.
 - Nunca incluyas secretos, contenido personal de vaults, tokens OAuth, claves de sala ni credenciales de firma.
 - No confirmes artefactos de compilación, cobertura ni archivos generados de plataforma.
+
+## Configuración manual
+
+Google Drive y la colaboración requieren cuentas externas. Documenta la configuración con marcadores de posición y enlaza a [Google Drive](docs/es/google-drive.md) y [Colaboración](docs/es/collaboration.md). No confirmes IDs de cliente, dominios, credenciales de TURN ni material de firma.
 
 ## Seguridad
 

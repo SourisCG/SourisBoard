@@ -1,0 +1,576 @@
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as DocumentsModule from "@/lib/documents";
+import type { FileDocument, FileSummary } from "@/lib/documents";
+import type { VaultSummary } from "@/lib/tauri";
+import i18n from "@/i18n";
+import { DrawingsWorkspace } from "./DrawingsWorkspace";
+
+interface FakeEditorProps {
+  title: string;
+  initialData: { elements?: unknown[] };
+  extras: Record<string, unknown>;
+  theme: string;
+  langCode: string;
+  isCollaborating?: boolean;
+  onPointerUpdate?: unknown;
+  onUserFollow?: unknown;
+  onChangeContent: (content: string) => void;
+  onApiReady: (api: unknown) => void;
+}
+
+const editorMock = vi.hoisted(() => ({
+  latest: null as FakeEditorProps | null,
+  renderCount: 0,
+}));
+
+const docsMock = vi.hoisted(() => ({
+  listDrawings: vi.fn<() => Promise<FileSummary[]>>(),
+  createDrawing: vi.fn<(title: string) => Promise<FileDocument>>(),
+  readDrawing: vi.fn<(path: string) => Promise<FileDocument>>(),
+  saveDrawing: vi.fn<
+    (path: string, content: string, expectedMtime: number | null) => Promise<{
+      mtime: number;
+    }>
+  >(),
+  deleteDrawing: vi.fn<(path: string) => Promise<void>>(),
+}));
+
+vi.mock("@/lib/documents", async (importOriginal) => {
+  const actual = await importOriginal<typeof DocumentsModule>();
+
+  return {
+    ...actual,
+    drawingsApi: docsMock,
+  };
+});
+
+vi.mock("@/components/DrawingEditor", async () => {
+  const React = await import("react");
+
+  function FakeDrawingEditor(props: FakeEditorProps) {
+    editorMock.latest = props;
+    editorMock.renderCount += 1;
+
+    return React.createElement("div", {
+      "data-testid": "fake-drawing-editor",
+      "data-title": props.title,
+      "data-theme": props.theme,
+      "data-lang": props.langCode,
+      "data-collaborating": String(Boolean(props.isCollaborating)),
+      "data-elements": String((props.initialData.elements ?? []).length),
+      "data-extras": JSON.stringify(props.extras),
+    });
+  }
+
+  return { __esModule: true, default: FakeDrawingEditor };
+});
+
+const vault: VaultSummary = {
+  id: "vault-1",
+  name: "Product notes",
+  path: "/home/souris/Vaults/Product",
+  lastOpenedAt: "2026-01-15T10:00:00.000Z",
+};
+
+const alphaScene = {
+  type: "excalidraw",
+  version: 2,
+  source: "sourisboard",
+  elements: [
+    { id: "rect-1", type: "rectangle", x: 10, y: 20 },
+    { id: "text-1", type: "text", x: 30, y: 40 },
+  ],
+  appState: { viewBackgroundColor: "#ffffff" },
+  files: {},
+  customMeta: { board: "alpha" },
+};
+
+const betaScene = {
+  ...alphaScene,
+  elements: [{ id: "ellipse-1", type: "ellipse", x: 0, y: 0 }],
+  customMeta: { board: "beta" },
+};
+
+const alpha: FileDocument = {
+  path: "drawings/alpha.excalidraw",
+  title: "Alpha",
+  content: JSON.stringify(alphaScene),
+  mtime: 10,
+};
+
+const beta: FileDocument = {
+  path: "drawings/beta.excalidraw",
+  title: "Beta",
+  content: JSON.stringify(betaScene),
+  mtime: 20,
+};
+
+const alphaSummary: FileSummary = {
+  path: alpha.path,
+  title: alpha.title,
+  mtime: alpha.mtime,
+};
+
+const betaSummary: FileSummary = {
+  path: beta.path,
+  title: beta.title,
+  mtime: beta.mtime,
+};
+
+const created: FileDocument = {
+  path: "drawings/sketch.excalidraw",
+  title: "Sketch",
+  content: JSON.stringify({
+    type: "excalidraw",
+    version: 2,
+    source: "sourisboard",
+    elements: [],
+    appState: {},
+    files: {},
+  }),
+  mtime: 30,
+};
+
+function renderWorkspace() {
+  return render(<DrawingsWorkspace vault={vault} />);
+}
+
+function listPanel(): HTMLElement {
+  return screen.getByRole("complementary", { name: "Drawings" });
+}
+
+async function openDrawing(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+): Promise<void> {
+  const list = await screen.findByRole("list", { name: "Drawings" });
+  await user.click(within(list).getByRole("button", { name: new RegExp(title) }));
+  await screen.findByRole("heading", { level: 2, name: title });
+  await screen.findByTestId("fake-drawing-editor");
+}
+
+function emitEditorChange(content: string): void {
+  act(() => {
+    editorMock.latest?.onChangeContent(content);
+  });
+}
+
+function editedScene(elementId: string): string {
+  return JSON.stringify({
+    ...alphaScene,
+    elements: [...alphaScene.elements, { id: elementId, type: "diamond" }],
+  });
+}
+
+beforeEach(async () => {
+  editorMock.latest = null;
+  editorMock.renderCount = 0;
+  docsMock.listDrawings.mockReset();
+  docsMock.createDrawing.mockReset();
+  docsMock.readDrawing.mockReset();
+  docsMock.saveDrawing.mockReset();
+  docsMock.deleteDrawing.mockReset();
+
+  docsMock.listDrawings.mockResolvedValue([alphaSummary, betaSummary]);
+  docsMock.readDrawing.mockImplementation(async (path) =>
+    path === beta.path ? beta : alpha,
+  );
+  docsMock.saveDrawing.mockResolvedValue({ mtime: 11 });
+  docsMock.createDrawing.mockResolvedValue(created);
+  docsMock.deleteDrawing.mockResolvedValue(undefined);
+
+  localStorage.clear();
+  await i18n.changeLanguage("en");
+});
+
+afterEach(async () => {
+  cleanup();
+  await i18n.changeLanguage("en");
+  localStorage.clear();
+});
+
+describe("DrawingsWorkspace", () => {
+  it("shows the loading state and then the drawing list", async () => {
+    let resolveList: ((value: FileSummary[]) => void) | undefined;
+    docsMock.listDrawings.mockReturnValueOnce(
+      new Promise<FileSummary[]>((resolve) => {
+        resolveList = resolve;
+      }),
+    );
+
+    renderWorkspace();
+
+    expect(screen.getByText("Loading drawings…")).toBeInTheDocument();
+
+    act(() => {
+      resolveList?.([alphaSummary, betaSummary]);
+    });
+
+    const list = await screen.findByRole("list", { name: "Drawings" });
+    expect(within(list).getByRole("button", { name: /Alpha/ })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /Beta/ })).toBeInTheDocument();
+    expect(screen.getByText("2 drawings")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Select a drawing" }),
+    ).toBeInTheDocument();
+    expect(docsMock.listDrawings).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the empty-vault state when there are no drawings", async () => {
+    docsMock.listDrawings.mockResolvedValueOnce([]);
+    renderWorkspace();
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "No drawings yet" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Create your first drawing to start sketching."),
+    ).toHaveLength(2);
+    expect(screen.getByText("0 drawings")).toBeInTheDocument();
+  });
+
+  it("shows a list error and retries", async () => {
+    const user = userEvent.setup();
+    docsMock.listDrawings.mockRejectedValueOnce("io_error");
+    renderWorkspace();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The note could not be read or written.");
+
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+
+    const list = await screen.findByRole("list", { name: "Drawings" });
+    expect(within(list).getByRole("button", { name: /Alpha/ })).toBeInTheDocument();
+    expect(docsMock.listDrawings).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens a drawing, preserving the scene and unknown metadata", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openDrawing(user, "Alpha");
+
+    expect(docsMock.readDrawing).toHaveBeenCalledWith(alpha.path);
+    expect(screen.getByTestId("fake-drawing-editor")).toHaveAttribute(
+      "data-title",
+      "Alpha",
+    );
+    expect(screen.getByTestId("fake-drawing-editor")).toHaveAttribute(
+      "data-elements",
+      "2",
+    );
+    expect(screen.getByTestId("fake-drawing-editor")).toHaveAttribute(
+      "data-extras",
+      JSON.stringify({ customMeta: { board: "alpha" } }),
+    );
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(
+      within(listPanel()).getByRole("button", { name: /Alpha/ }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("recovers from invalid document content with retry", async () => {
+    const user = userEvent.setup();
+    docsMock.readDrawing.mockResolvedValueOnce({
+      ...alpha,
+      content: "{not valid json",
+    });
+    renderWorkspace();
+
+    const list = await screen.findByRole("list", { name: "Drawings" });
+    await user.click(within(list).getByRole("button", { name: /Alpha/ }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not open drawing");
+    expect(alert).toHaveTextContent("The file content is not valid.");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Alpha" }),
+    ).toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByTestId("fake-drawing-editor")).toHaveAttribute(
+      "data-elements",
+      "2",
+    );
+    expect(docsMock.readDrawing).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates a drawing from the dialog and opens it", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await screen.findByRole("list", { name: "Drawings" });
+    await user.click(
+      within(listPanel()).getByRole("button", { name: "New drawing" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Create drawing" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create drawing" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Enter a title for the drawing.",
+    );
+
+    await user.type(within(dialog).getByLabelText("Title"), "Sketch");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create drawing" }),
+    );
+
+    await waitFor(() => {
+      expect(docsMock.createDrawing).toHaveBeenCalledWith("Sketch");
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Sketch" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId("fake-drawing-editor")).toHaveAttribute(
+      "data-elements",
+      "0",
+    );
+    expect(
+      within(listPanel()).getByRole("button", { name: /Sketch/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a creation error and stays open", async () => {
+    const user = userEvent.setup();
+    docsMock.createDrawing.mockRejectedValueOnce("invalid_name");
+    renderWorkspace();
+
+    await screen.findByRole("list", { name: "Drawings" });
+    await user.click(
+      within(listPanel()).getByRole("button", { name: "New drawing" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Create drawing" });
+    await user.type(within(dialog).getByLabelText("Title"), "Bad/name");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create drawing" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "That name is not valid for a note.",
+    );
+    expect(screen.getByRole("dialog", { name: "Create drawing" })).toBeInTheDocument();
+  });
+
+  it("autosaves edits after the debounce", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+
+    const content = editedScene("diamond-1");
+    emitEditorChange(content);
+
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(docsMock.saveDrawing).not.toHaveBeenCalled();
+
+    await waitFor(
+      () => {
+        expect(docsMock.saveDrawing).toHaveBeenCalledWith(
+          alpha.path,
+          content,
+          alpha.mtime,
+        );
+      },
+      { timeout: 2500 },
+    );
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("shows a content conflict, blocks switching, and overwrites on request", async () => {
+    const user = userEvent.setup();
+    docsMock.saveDrawing.mockRejectedValueOnce("content_conflict");
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+
+    const content = editedScene("conflict-diamond");
+    emitEditorChange(content);
+    await user.click(screen.getByRole("button", { name: "Save drawing" }));
+
+    expect(
+      await screen.findByText("Content conflict", {}, { timeout: 2500 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Overwrite" })).toBeInTheDocument();
+
+    const list = screen.getByRole("list", { name: "Drawings" });
+    await user.click(within(list).getByRole("button", { name: /Beta/ }));
+    expect(
+      await screen.findByText(
+        "Couldn’t switch to “Beta” because the current file has a content conflict. Use Reload or Overwrite, then try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(docsMock.readDrawing).not.toHaveBeenCalledWith(beta.path);
+
+    docsMock.saveDrawing.mockResolvedValueOnce({ mtime: 13 });
+    await user.click(screen.getByRole("button", { name: "Overwrite" }));
+
+    await waitFor(() => {
+      expect(docsMock.saveDrawing).toHaveBeenLastCalledWith(
+        alpha.path,
+        content,
+        null,
+      );
+    });
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("reloads the disk version after a conflict", async () => {
+    const user = userEvent.setup();
+    docsMock.saveDrawing.mockRejectedValueOnce("content_conflict");
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+
+    emitEditorChange(editedScene("local-diamond"));
+    await user.click(screen.getByRole("button", { name: "Save drawing" }));
+    await screen.findByText("Content conflict", {}, { timeout: 2500 });
+
+    docsMock.readDrawing.mockResolvedValueOnce({
+      ...alpha,
+      content: JSON.stringify({
+        ...alphaScene,
+        elements: [{ id: "disk-only", type: "rectangle" }],
+      }),
+      mtime: 14,
+    });
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("fake-drawing-editor")).toHaveAttribute(
+        "data-elements",
+        "1",
+      );
+    });
+    expect(screen.queryByText("Content conflict")).not.toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("flushes pending edits before switching drawings", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+
+    const content = editedScene("flush-diamond");
+    emitEditorChange(content);
+
+    const list = screen.getByRole("list", { name: "Drawings" });
+    await user.click(within(list).getByRole("button", { name: /Beta/ }));
+
+    await waitFor(() => {
+      expect(docsMock.saveDrawing).toHaveBeenCalledWith(
+        alpha.path,
+        content,
+        alpha.mtime,
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Beta" }),
+    ).toBeInTheDocument();
+    expect(docsMock.readDrawing).toHaveBeenCalledWith(beta.path);
+
+    const saveOrder = docsMock.saveDrawing.mock.invocationCallOrder[0];
+    const betaReadIndex = docsMock.readDrawing.mock.calls.findIndex(
+      ([path]) => path === beta.path,
+    );
+    expect(saveOrder).toBeLessThan(
+      docsMock.readDrawing.mock.invocationCallOrder[betaReadIndex] ??
+        Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("saves pending edits and deletes the drawing after confirmation", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+
+    const content = editedScene("delete-diamond");
+    emitEditorChange(content);
+    await user.click(screen.getByRole("button", { name: "Delete drawing" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete drawing?",
+    });
+    expect(dialog).toHaveAccessibleDescription(
+      "“Alpha” will be permanently deleted from your vault.",
+    );
+    expect(
+      within(dialog).getByText(
+        "There are unsaved changes. They will be saved before the file is deleted.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Delete drawing" }));
+
+    await waitFor(() => {
+      expect(docsMock.saveDrawing).toHaveBeenCalledWith(
+        alpha.path,
+        content,
+        alpha.mtime,
+      );
+    });
+    await waitFor(() => {
+      expect(docsMock.deleteDrawing).toHaveBeenCalledWith(alpha.path);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("button", { name: /Alpha/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Select a drawing" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the drawing and shows the mapped error when deletion fails", async () => {
+    const user = userEvent.setup();
+    docsMock.deleteDrawing.mockRejectedValueOnce("permission_denied");
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+
+    await user.click(screen.getByRole("button", { name: "Delete drawing" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete drawing?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Delete drawing" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "You do not have permission to access that folder.",
+    );
+    expect(screen.getByRole("dialog", { name: "Delete drawing?" })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(
+      within(listPanel()).getByRole("button", { name: /Alpha/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the drawings workspace in Spanish", async () => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage("es");
+    renderWorkspace();
+
+    const panel = await screen.findByRole("complementary", { name: "Dibujos" });
+    expect(
+      within(panel).getByRole("button", { name: "Nuevo dibujo" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("2 dibujos")).toBeInTheDocument();
+
+    const list = screen.getByRole("list", { name: "Dibujos" });
+    await user.click(within(list).getByRole("button", { name: /Alpha/ }));
+
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Editor de dibujo" }),
+    ).toBeInTheDocument();
+  });
+});

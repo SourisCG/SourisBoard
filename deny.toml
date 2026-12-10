@@ -1,18 +1,17 @@
 # cargo-deny configuration for SourisBoard.
 #
-# This file is intentionally checked in so dependency policy is reviewable, but
-# no cargo-deny CI job is enabled yet. Run locally with:
-#   cargo deny check
-# or with a prebuilt binary if cargo-deny is not installed.
+# CI runs this policy gate in .github/workflows/ci.yml:
+#   cargo deny check advisories bans licenses sources
+# The current Cargo.lock is advisory-clean. Keep it that way; if an advisory
+# must be accepted temporarily, add it to [advisories].ignore with an explicit
+# reason and a tracking issue. Run locally with:
+#   cargo deny check advisories bans licenses sources
 
 [advisories]
-# Fail on RustSec advisories for crates in Cargo.lock. If an advisory must be
-# accepted temporarily, add it here with an explicit reason and a tracking
-# issue, e.g. { id = "RUSTSEC-0000-0000", reason = "..." }.
-#
-# Current known findings that must be fixed before enabling cargo-deny in CI:
-# - RUSTSEC-2026-0459: bundled SQLite CVE via rusqlite 0.32/libsqlite3-sys 0.30
-# - RUSTSEC-2026-0543: chrono is unmaintained
+# Fail on RustSec advisories for crates in Cargo.lock. Keep this list empty for
+# now because the current tree has no known advisories. If one must be accepted
+# temporarily, add it here with an explicit reason and a tracking issue, e.g.
+# { id = "RUSTSEC-0000-0000", reason = "..." }.
 ignore = []
 # Surface yanked crates without failing the build.
 yanked = "warn"

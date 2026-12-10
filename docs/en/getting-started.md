@@ -2,119 +2,170 @@
 
 [README](../../README.md) · **English** · [Español](../es/getting-started.md)
 
-This guide covers running SourisBoard from source during Phase 0. There is no installer or stable release yet.
+This guide covers running SourisBoard from source and creating your first vault. There is no installer or stable release yet. For a feature-by-feature walkthrough, see the [User guide](user-guide.md).
 
-## Before you start
+## What you need
 
-SourisBoard is under active construction. The frontend design foundation and the `souris-core` vault primitives exist, but the Tauri host and the full app shell are still being wired. Expect incomplete behavior and failing checks while the foundation is assembled.
+SourisBoard is in early development. The desktop host, vaults, notes, drawings, canvases, search, Google Drive, and collaboration are implemented in the repository. Installers, code signing, an updater, and full live validation of the external services are still pending.
 
 ### Prerequisites
 
-| Requirement                 | Why                                                                                                   |
-| --------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Windows 10/11 or Linux      | Current target platforms                                                                              |
-| Git                         | Clone the repository                                                                                  |
-| Node.js 20 or newer         | Required by `package.json`                                                                            |
-| pnpm                        | Package manager used by the repository                                                                |
-| Rust stable                 | Required for the Rust workspace and, later, the Tauri host                                            |
-| Tauri 2 system dependencies | Required once the desktop host is wired: WebView2 on Windows, WebKitGTK and related packages on Linux |
+| Requirement                 | Why                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------- |
+| Windows 10/11 or Linux      | Current development platforms                                                         |
+| Git                         | Clone the repository                                                                  |
+| Node.js 20 or newer         | Required by `package.json`; CI uses Node.js 22                                        |
+| pnpm                        | Package manager used by the repository and CI                                         |
+| Rust stable                 | Required for the Tauri host, `souris-core`, and `souris-drive`                        |
+| Tauri 2 system dependencies | WebView2 and MSVC build tools on Windows; WebKitGTK/GTK development packages on Linux |
 
-No environment variables are required for frontend development today. OAuth, Cloudflare, TURN, and signing credentials are not needed until their features are implemented.
+On Debian/Ubuntu, the CI installs these packages for a Linux build:
 
-## Get the repository
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  libwebkit2gtk-4.1-dev \
+  libappindicator3-dev \
+  librsvg2-dev \
+  patchelf \
+  libgtk-3-dev \
+  libsoup-3.0-dev \
+  build-essential \
+  curl \
+  wget \
+  file
+```
+
+See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for current platform instructions. No environment variables are required for local use. Google Drive, Cloudflare, and TURN credentials are only needed when you configure those optional features.
+
+## Clone and install
 
 ```bash
 git clone https://github.com/SourisCG/SourisBoard.git
 cd SourisBoard
-```
-
-Expected: the repository is cloned and the shell is inside the project root. Run all commands from the repository root unless a section says otherwise.
-
-## Install dependencies
-
-```bash
 pnpm install
 ```
 
-Expected: pnpm installs the frontend dependencies from `pnpm-lock.yaml` and exits with code 0.
+Expected: pnpm installs the root app plus the `packages/collab`, `share`, and `infra/cloudflare` workspace projects from the lockfile and exits with code 0.
 
-## Run the development server
-
-```bash
-pnpm dev
-```
-
-Expected: Vite starts on `http://localhost:1420/`. The port is fixed by `vite.config.ts`.
-
-During Phase 0, the development server can start before the app shell is complete. If the page is blank or the frontend entry point is missing, the desktop UI is not wired yet.
-
-## Build the frontend
+## Run the desktop app
 
 ```bash
-pnpm build
+pnpm tauri dev
 ```
 
-Expected once wiring is complete: TypeScript type-checking passes and Vite writes the production build to `dist/`.
+Expected: Tauri starts the Vite dev server on `http://localhost:1420/` and opens the SourisBoard window. The first Rust compile can take several minutes.
 
-During Phase 0, the command can stop at the TypeScript check while the entry point, Node type definitions, and integration files are still being added. Treat the exact error as current work in progress, not as a released behavior.
+The custom titlebar uses Tauri window controls, so minimize, maximize, restore, and close need the desktop window. If you only need to work on shared React components, `pnpm dev` starts Vite in a browser, but vault and file features return `not_tauri`.
+
+## Create your first vault
+
+The first-run screen offers:
+
+1. **Create default vault** — creates `SourisBoard` under your Documents folder, or under your home folder if Documents is unavailable.
+2. **Create vault** — choose a folder. SourisBoard creates the folder if needed.
+3. **Open folder as vault** — open an existing vault by selecting its root folder.
+
+Creating a vault writes `.sourisboard/vault.json` and the content directories `notes/`, `drawings/`, `canvases/`, and `assets/`. An existing non-empty folder is allowed, so a Git checkout can become a vault; a folder that already contains a vault marker is opened instead of overwritten.
+
+After a vault is open, use the vault menu at the top of the sidebar to switch vaults, create another vault, open a folder as a vault, move the current vault, remove it from the registry, or close it. Removing a vault only removes the registry entry; it does not delete your files. Moving a vault preserves its marker and ID.
+
+The last opened vault is restored on the next launch. The vault registry lives outside the vault in the app configuration directory, in `vaults.json`.
+
+## Create your first content
+
+### Note
+
+1. Select **Notes** in the sidebar.
+2. Select **New note**.
+3. Enter a title and, optionally, a vault-relative folder such as `notes/projects`.
+4. Start writing in the editor.
+
+New notes are created as `# Title` Markdown files. If a title already exists, SourisBoard adds `-2`, `-3`, and so on. The editor saves automatically after a short pause; `Ctrl+S`/`Cmd+S` saves immediately. Use `Ctrl+N`/`Cmd+N` for a new note and `Ctrl+P`/`Cmd+P` or `Ctrl+K`/`Cmd+K` to focus search.
+
+Search runs after you type at least two characters. The side panel shows backlinks and tags for the open note.
+
+### Drawing
+
+1. Select **Drawings** in the sidebar.
+2. Select **New drawing**.
+3. Enter a title and create the `.excalidraw` scene.
+
+Changes save automatically. Use the collaboration button in the drawing header to create or join a live room. Room setup is described in [Collaboration](collaboration.md).
+
+### Canvas
+
+1. Select **Canvases** in the sidebar.
+2. Select **New canvas**.
+3. Open the card palette, add notes or drawings, and connect cards by dragging between handles.
+4. Double-click a card to open the linked note or drawing.
+
+Canvas changes save automatically. Switching sections flushes unsaved note, drawing, or canvas changes first.
+
+## Optional features
+
+- [Live collaboration](collaboration.md): configure a domain, Cloudflare Pages, and the signaling Worker.
+- [Google Drive](google-drive.md): create a Google Cloud OAuth desktop client and connect a Drive account.
+
+Both features are implemented, but they are not validated against live production accounts or deployments in CI. Test with non-critical data first.
 
 ## Run the checks
 
 ```bash
 pnpm lint
+pnpm typecheck
 pnpm test
-cargo test
-cargo clippy
+pnpm build
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+pnpm i18n:check
+pnpm docs:check
 ```
 
-Expected once Phase 0 is stable:
+Expected: ESLint, Stylelint, TypeScript, Vitest, the Rust workspace tests, Clippy, locale parity, and documentation parity all pass. The current suites contain 367 passing frontend tests plus 1 expected failure, 352 Rust tests, and 22 Worker protocol tests. See [Testing](testing.md) for details.
 
-- `pnpm lint` exits with code 0 after ESLint and Stylelint pass.
-- `pnpm test` runs the Vitest suite and exits with code 0.
-- `cargo test` runs the Rust workspace tests and exits with code 0.
-- `cargo clippy` completes without warnings.
+Additional builds:
 
-Current baseline: the Rust tests for `souris-core` pass, Clippy is clean, and the frontend test suite passes. Frontend lint and build are still being stabilized. See [Testing](testing.md) for details and troubleshooting.
-
-## Create your first vault (planned)
-
-The intended first-run flow is:
-
-1. Launch SourisBoard.
-2. Create the default vault, create one in a custom folder, or open an existing folder.
-3. SourisBoard writes `.sourisboard/vault.json` and the content directories.
-4. The vault is added to the multi-vault registry and appears in recent vaults.
-
-The vault core exists, but this flow is not available end to end until the Tauri commands and frontend entry point are wired. Do not create production data with the current build.
+```bash
+pnpm --dir share build
+pnpm --dir infra/cloudflare typecheck
+pnpm --dir infra/cloudflare test
+```
 
 ## Where data lives
 
-- User content lives inside the vault folder: notes, drawings, canvases, and assets.
-- The SQLite search index and synchronization state will live outside the vault in app-managed storage.
-- The multi-vault registry lives outside the vault in the platform configuration directory, in `vaults.json`.
-- The exact platform paths are not finalized and will be documented when the host is wired.
+- **Vault:** notes, drawings, canvases, assets, `.sourisboard/vault.json`, and `.trash/`.
+- **App configuration directory:** `vaults.json` (registry), `indexes/<hash>.sqlite3` (one FTS5 index per vault), and `drive.json` (Drive settings and unresolved conflicts).
+- **App data directory:** `drive/<vault-id>.sqlite3` (Drive sync manifest and base state).
+- **OS keychain:** Google Drive access and refresh tokens, under the `sourisboard-drive` service.
+- **Browser local storage:** theme, language, collaboration identity, collaboration server, and a cached copy of the Drive client ID.
 
-Because the vault is plain files, you can move or copy it with normal file tools. The marker is the source of truth for the vault identity.
+The exact platform directories are resolved by Tauri for the `com.sourisboard.desktop` application identifier. They are outside the vault and must be protected like user content.
 
 ## Troubleshooting
 
-| Symptom                                               | Likely cause                                                            | Action                                                                                                |
-| ----------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `pnpm: command not found`                             | pnpm is not installed or not on `PATH`.                                 | Install pnpm and reopen the shell.                                                                    |
-| Node version is rejected                              | Node.js is older than 20.                                               | Install Node.js 20 or newer.                                                                          |
-| `Port 1420 is already in use`                         | Another dev server is running.                                          | Stop the other process or dev server, then run `pnpm dev` again.                                      |
-| Vite starts but the UI is blank                       | The frontend entry point or app shell is not wired yet.                 | Confirm you are on the latest Phase 0 commit; this is expected until integration lands.               |
-| `pnpm build` fails in TypeScript                      | Incomplete Phase 0 configuration or entry files.                        | Read the first error, check the current branch, and do not assume the build is supported yet.         |
-| `pnpm lint` fails                                     | The frontend lint baseline is being stabilized.                         | Run the command from the repository root and use the output as a worklist; see [Testing](testing.md). |
-| `cargo test` or `cargo clippy` cannot find a manifest | You are not in the repository root.                                     | Change to the repository root, where `Cargo.toml` lives.                                              |
-| A vault action returns `not_tauri`                    | The frontend is running in a browser instead of the Tauri desktop host. | Use the desktop shell once it is wired; browser-only development cannot perform vault operations.     |
-| Permission denied when opening a vault                | The selected folder is not readable or writable by your user.           | Choose a folder you own or fix its permissions.                                                       |
+| Symptom                                      | Likely cause                                                                         | Action                                                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `pnpm: command not found`                    | pnpm is not installed or not on `PATH`.                                              | Install pnpm and reopen the shell.                                                               |
+| Node version is rejected                     | Node.js is older than 20.                                                            | Install Node.js 20 or newer.                                                                     |
+| `Port 1420 is already in use`                | Another Vite or Tauri dev server is running.                                         | Stop the other process, then run `pnpm tauri dev` again.                                         |
+| Tauri build fails on Linux                   | WebKitGTK, GTK, or libsoup development packages are missing.                         | Install the packages listed above or follow the Tauri prerequisites.                             |
+| Tauri build fails on Windows                 | WebView2 or MSVC build tools are missing.                                            | Install the Visual Studio C++ build tools and WebView2 runtime.                                  |
+| The browser shows `not_tauri`                | You used `pnpm dev` without the Tauri host.                                          | Run `pnpm tauri dev` for vault and file features.                                                |
+| `pnpm tauri dev` opens no window             | The Rust build failed or the frontend did not start.                                 | Read the first error in the terminal; run `pnpm build` and `cargo check --workspace` separately. |
+| Vault creation is rejected                   | The folder contains an existing marker or is not a directory.                        | Use **Open folder as vault** for an existing vault, or choose another folder.                    |
+| Move target is rejected                      | The destination is the same folder, inside the vault, a file, or a non-empty folder. | Choose a missing path or an empty directory.                                                     |
+| A note or drawing reports `content_conflict` | The file changed on disk after it was opened.                                        | Use **Reload** to load the disk version or **Overwrite** to keep the editor version.             |
+| Google Drive says a client ID is missing     | No OAuth client ID is saved.                                                         | Follow [Google Drive setup](google-drive.md).                                                    |
+| Collaboration says the server is not set     | No collaboration base URL is configured.                                             | Set it in **Settings**, as described in [Collaboration](collaboration.md).                       |
+| Signaling is offline                         | The Worker route, domain, or network is unavailable.                                 | Check `https://<domain>/healthz` and the Worker route.                                           |
+| `pnpm docs:check` reports a broken link      | A relative path or language pair is wrong.                                           | Fix the link or add the matching file in the other language.                                     |
 
-If a check fails, include the full command, the first error, your OS, and the Node/Rust versions when asking for help. Never paste OAuth tokens, room keys, or personal vault contents.
+Never paste OAuth tokens, room keys, client secrets, or personal vault contents into an issue.
 
 ## Next steps
 
-- Read the [Architecture](architecture.md) overview.
+- Read the [User guide](user-guide.md) for day-to-day behavior.
+- Read [Architecture](architecture.md) for the system design.
 - Follow the [Development](development.md) workflow.
-- Review the [Testing](testing.md) strategy and current baseline.
-- Check the [Roadmap](roadmap.md) for what is planned.
+- Review [Testing](testing.md) and the [Roadmap](roadmap.md).

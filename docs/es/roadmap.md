@@ -2,119 +2,132 @@
 
 [README](../../README.es.md) · [English](../en/roadmap.md) · **Español**
 
-Esta hoja de ruta describe el orden previsto del trabajo. No es una promesa de publicación y no contiene fechas. Las prioridades pueden cambiar a medida que se valida la base.
+Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una promesa de publicación y no contiene fechas.
 
 ## Leyenda de estados
 
-- **Hecho**: la base existe en el repositorio y está cubierta por pruebas o comprobaciones cuando corresponde. No significa necesariamente que se haya publicado a usuarios.
-- **En curso**: trabajo activo, no terminado.
-- **Planeado**: diseñado a alto nivel, sin implementar.
-- **Aplazado**: requiere una decisión o configuración externa antes de implementarse.
+- **Implementado:** existe en el repositorio y tiene cobertura automatizada cuando es práctico. Aún puede necesitar validación en vivo.
+- **En verificación:** implementado, pero no validado en el entorno objetivo o con cuentas reales.
+- **Pendiente:** diseñado o esperado, no implementado.
+- **Aplazado:** requiere una decisión, una cuenta externa o un proceso de publicación.
 
-SourisBoard está actualmente en la **Fase 0**. No existe una versión estable.
+## Implementado
 
-## Fase 0: Base (en curso)
+### Base y entorno de escritorio
 
-### Hecho
+- Host de Tauri 2 y shell de React/TypeScript.
+- Barra de título propia con controles de ventana.
+- CSS Modules, tokens de diseño, primitivas de Radix y temas claro/oscuro.
+- Interfaz inglés/español con detección de idioma y respaldo en español.
+- Pantallas de bienvenida, notas, dibujos, lienzos, Drive y ajustes.
 
-- Decisiones de producto y arquitectura documentadas.
-- Conjunto de documentación bilingüe inglés/español.
-- Base de diseño del frontend: tokens, componentes básicos, temas, barra de título propia, pantallas de bienvenida y espacio de trabajo.
-- Textos de interfaz en inglés y español con detección de idioma y respaldo en español.
-- Primitivas de vault y registro en `souris-core`: marcadores, crear/abrir/detectar/mover, escrituras atómicas deterministas, registro externo y pruebas.
-- Comprobaciones del repositorio para paridad de idiomas y pares de documentación.
+### Vaults
 
-### En curso
+- Marcador de vault, crear/abrir/detectar/mover y registro externo.
+- Restauración al iniciar del último vault abierto.
+- Cambio, movimiento, eliminación del registro y cierre de vaults en la barra lateral.
+- Conservación de registros dañados.
+- Rutas seguras, comprobaciones de enlaces simbólicos, escrituras atómicas deterministas y movimientos verificados.
+- Borrado recuperable en `.trash/`.
 
-- Punto de entrada y app completa del frontend.
-- Host de Tauri 2, capacidades y puente de comandos Rust.
-- Estabilización de lint y compilación del frontend.
-- Base del flujo de CI para comprobaciones web y de Rust.
-- Flujo de vault de extremo a extremo desde la interfaz.
+### Notas
 
-### Criterios de salida
+- Editor Markdown Milkdown Crepe.
+- Crear con carpeta opcional, nombres slug seguros y sufijos para duplicados.
+- Guardado automático con detección de conflictos por hash y opciones de recargar/sobrescribir.
+- Lista de Markdown, búsqueda, backlinks y etiquetas.
+- Índice SQLite FTS5 fuera del vault, búsqueda insensible a acentos y fragmentos escapados.
+- Frontmatter, enlaces wiki, enlaces Markdown, alias y encabezados.
 
-- La app de escritorio arranca desde el código fuente.
-- El frontend y el límite de comandos de Tauri están conectados.
-- Crear, abrir y mover un vault funcionan de extremo a extremo.
-- `pnpm build`, `pnpm lint`, `pnpm test`, `cargo test` y `cargo clippy` están limpios para el alcance soportado.
-- La documentación coincide con el comportamiento existente.
+### Dibujos y lienzos
 
-## Fase 1: Vault local y notas
+- Dibujos `.excalidraw` con Excalidraw, guardado automático y detección de conflictos.
+- Tableros `.canvas.json` con React Flow, tarjetas de notas/dibujos, conexiones, selección y borrado.
+- Apertura de notas y dibujos enlazados desde un lienzo.
+- Límite compartido de 64 MiB por documento y validación JSON.
 
-Estado: **Planeado**
+### Colaboración
 
-- Edición de Markdown con Milkdown.
-- Crear, renombrar, mover y borrar de forma recuperable notas.
-- Importación de assets y manejo de referencias.
-- Indexación SQLite FTS5 fuera del vault, con reconstrucción.
-- Favoritos, etiquetas, recientes y navegación entre múltiples vaults.
-- Recuperación básica de vaults y reparación del registro.
-- Observación de archivos y manejo de cambios externos.
-- Navegación con teclado y revisión de accesibilidad.
+- Paquete `@souris/collab` de salas, presencia, Yjs y sesión `y-webrtc`.
+- Sincronización de elementos, archivos, punteros, selección y seguimiento de Excalidraw.
+- Interfaz de escritorio para crear/unirse a salas con enlace y código `roomId:roomKey`.
+- Página estática para compartir con lobby, participantes, seguimiento, tema e idioma.
+- Señalización con Cloudflare Worker y Durable Object con pruebas de protocolo.
+- Clave de sala en el fragmento de la URL usada como contraseña de y-webrtc.
+- Servidores ICE adicionales opcionales en la API de sesión.
 
-## Fase 2: Dibujos y lienzos
+### Google Drive
 
-Estado: **Planeado**
+- Flujo OAuth PKCE loopback con `drive.file`.
+- Tokens en el llavero del sistema operativo y refresco.
+- Sincronización bidireccional selectiva de notas, dibujos, lienzos y assets.
+- Carpeta `SourisBoard` en Mi unidad.
+- Copias de conflicto y resolución conservar-local/conservar-remoto/conservar-ambos.
+- Propagación conservadora de borrados y papelera local.
+- Espacio de Drive con conexión, cuota, selección, progreso de sincronización y conflictos.
 
-- Vista de dibujo con Excalidraw y persistencia `.excalidraw`.
-- Vista de lienzo con React Flow y persistencia `.canvas.json`.
-- Enlaces entre notas, dibujos y lienzos.
-- Autoguardado con escrituras atómicas deterministas.
-- Estrategia de miniaturas y vistas previas sin introducir archivos propietarios.
+### Calidad y documentación
 
-## Fase 3: Sincronización con Google Drive
+- Pruebas de frontend, Rust, host, Worker y propiedades.
+- CI para web, share, Worker, Rust, auditorías de seguridad y cargo-deny.
+- Scripts de paridad de idiomas y documentación.
+- README, guía de usuario, arquitectura, desarrollo, pruebas, colaboración, Drive, hoja de ruta, contribución, seguridad y registro de cambios bilingües.
 
-Estado: **Planeado**
+## En verificación
 
-- Flujo OAuth PKCE de escritorio con el permiso `drive.file`.
-- Sincronización bidireccional elegida por el usuario.
-- Estado de sincronización fuera del vault.
-- Detección de conflictos y política de resolución.
-- Propagación de borrados y recuperación.
-- Controles de privacidad claros y logs auditables sin filtrar contenido.
-- Pruebas contra una API de Drive falsa y pruebas manuales con una cuenta personal de prueba.
+- Google Drive con una cuenta real: consentimiento, refresco de tokens, sincronización selectiva, cada caso de conflicto, propagación de borrados y comportamiento del llavero en Windows y Linux.
+- Cloudflare Pages, Worker, Durable Object, dominio propio y señalización `wss://` del mismo origen en un despliegue real.
+- Comportamiento de TURN en redes restrictivas. La API acepta servidores ICE, pero la interfaz de escritorio no tiene ajustes de TURN.
+- Pruebas manuales de escritorio en Windows y Linux.
+- Rendimiento con vaults grandes y el límite de 64 MiB por archivo.
+- Revisión de accesibilidad y localización de todos los flujos de escritorio y de la página para compartir.
 
-## Fase 4: Colaboración en vivo
+## Pendiente
 
-Estado: **Planeado**
+### Flujo local
 
-- Sincronización de documentos Yjs para escenas de Excalidraw.
-- Salas P2P WebRTC con ID de sala y clave de sala.
-- Señalización con Cloudflare Worker/Durable Object en planes gratuitos.
-- Página estática para compartir en Cloudflare Pages en `https://<domain>/r/<roomId>#<roomKey>`.
-- TURN opcional para redes restrictivas.
-- Respaldos por LAN y por código manual.
-- Manejo de claves de sala, autorización y revisión de seguridad antes del uso público.
+- Renombrar y mover notas.
+- Vigilancia de cambios externos con actualización del índice.
+- Pantallas completas de Favoritos y Etiquetas.
+- Interfaz de importación de assets y gestión de referencias.
+- Vista de grafo de notas y enlaces.
+- Dibujos de Excalidraw incrustados dentro de notas.
+- Navegación y restauración ampliadas de la papelera.
+- Más navegación por teclado y pulido de accesibilidad.
 
-## Fase 5: Preparación de la publicación
+### Publicación y validación
 
-Estado: **Planeado**
-
-- Empaquetado para Windows y Linux.
-- Firma de código y proceso de publicación reproducible.
-- Estrategia de migración para los formatos de marcador, registro, lienzo e índice.
-- Pruebas de rendimiento y de vaults grandes.
-- Revisión de accesibilidad y localización.
+- Instaladores para Windows y Linux.
+- Firma de código y notarización o firma equivalente por plataforma.
+- Actualizador y canales de publicación.
+- Artefactos de publicación reproducibles y pruebas de humo de artefactos.
+- Pruebas de extremo a extremo con Playwright para flujos de escritorio.
+- Pruebas de regresión visual para temas y diseños.
 - Simulacros de copia de seguridad, recuperación y pérdida de datos.
-- Documentación de usuario, notas de versión y proceso de soporte.
+- Estrategia de migración para el marcador del vault, el registro, los lienzos y el índice.
+
+### Colaboración
+
+- Revisión de seguridad completa de claves de sala, autorización y controles de abuso.
+- Ajustes de TURN y documentación de despliegue con credenciales limitadas y rotables.
+- Alternativas por LAN o sin conexión si siguen siendo deseables.
+- Comportamiento explícito de duración y revocación de salas. "Finalizar y borrar enlace" en la página para compartir solo borra el enlace de esa pestaña.
 
 ## Configuración externa aplazada
 
-La persona responsable del proyecto debe proporcionar lo siguiente antes de publicar las fases correspondientes:
+La persona responsable del proyecto o el usuario deben proporcionar:
 
-- Dominio de producción para compartir.
-- Cuenta de Cloudflare, proyecto de Pages, Worker, namespace de Durable Object y secretos.
-- Proyecto de Google Cloud y cliente OAuth de escritorio.
+- Un dominio de producción para la página para compartir y la señalización.
+- Una cuenta de Cloudflare, proyecto de Pages, Worker, namespace de Durable Object y secretos.
+- Un proyecto de Google Cloud, pantalla de consentimiento OAuth y cliente OAuth de aplicación de escritorio.
 - Servicio TURN opcional y credenciales.
-- Certificados de firma de código para Windows y Linux.
-- Decisiones sobre conflictos de sincronización, retención de la papelera, migraciones del índice y manejo de claves de colaboración.
+- Certificados de firma de código para Windows/Linux y claves de publicación.
 
-Estos valores no deben escribirse directamente en el código ni confirmarse en el repositorio. La documentación usa marcadores de posición hasta que exista una configuración real.
+Estos valores no deben codificarse ni confirmarse. La documentación usa marcadores de posición hasta que exista una configuración real.
 
 ## Cómo cambia esta hoja de ruta
 
-- Actualiza ambas versiones de idioma a la vez.
-- Registra los cambios notables en ambos registros de cambios dentro de `Unreleased`.
-- No marques una fase como completada hasta que sus criterios de salida estén probados y documentados.
-- Mantén el trabajo planeado etiquetado como planeado en las páginas de usuario.
+- Actualiza ambas versiones de idioma juntas.
+- Registra los cambios notables en ambos registros de cambios bajo `Unreleased`.
+- No marques un elemento como implementado hasta que el comportamiento exista y esté probado o verificado manualmente en el entorno correspondiente.
+- Mantén el trabajo pendiente y en verificación etiquetado con claridad en las páginas para el usuario.

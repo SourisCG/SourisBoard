@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -33,6 +40,7 @@ import { NoteSidePanel } from "@/components/NoteSidePanel";
 import { CreateNoteDialog } from "@/components/CreateNoteDialog";
 import { DeleteNoteDialog } from "@/components/DeleteNoteDialog";
 import { cx } from "@/lib/cx";
+import type { DocumentWorkspaceHandle } from "./DrawingsWorkspace";
 import styles from "./Workspace.module.css";
 
 const AUTOSAVE_DELAY = 800;
@@ -50,12 +58,20 @@ export interface WorkspaceProps {
   openNoteRequest?: OpenDocumentRequest | null;
 }
 
-export function Workspace(props: WorkspaceProps) {
-  if (!isTauri) {
-    return <BrowserWorkspace {...props} />;
-  }
-  return <NotesWorkspace key={props.vault.id} {...props} />;
-}
+export const Workspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
+  function Workspace(props, ref) {
+    if (!isTauri) {
+      return <BrowserWorkspace {...props} />;
+    }
+    return (
+      <NotesWorkspace
+        key={`${props.vault.id}:${props.vault.path}`}
+        ref={ref}
+        {...props}
+      />
+    );
+  },
+);
 
 function BrowserWorkspace({ vault, onNewNote, onNewDrawing }: WorkspaceProps) {
   const { t } = useTranslation();
@@ -109,842 +125,856 @@ function BrowserWorkspace({ vault, onNewNote, onNewDrawing }: WorkspaceProps) {
   );
 }
 
-function NotesWorkspace({
-  vault,
-  newNoteRequest,
-  searchRequest,
-  openNoteRequest,
-}: WorkspaceProps) {
-  const { t } = useTranslation();
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const activeNoteRef = useRef<NoteFile | null>(null);
-  const activeTitleRef = useRef("");
-  const draftRef = useRef("");
-  const savedContentRef = useRef("");
-  const savedHashRef = useRef<string | null>(null);
-  const dirtyRef = useRef(false);
-  const saveTimerRef = useRef<number | null>(null);
-  const savePromiseRef = useRef<Promise<boolean> | null>(null);
-  const enqueueSaveRef = useRef<(force: boolean) => Promise<boolean>>(async () => true);
-  const lastSaveErrorRef = useRef<unknown>(null);
-  const deletingRef = useRef(false);
-  const loadTokenRef = useRef(0);
+const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
+  function NotesWorkspace(
+    { vault, newNoteRequest, searchRequest, openNoteRequest },
+    ref,
+  ) {
+    const { t } = useTranslation();
+    const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const activeNoteRef = useRef<NoteFile | null>(null);
+    const activeTitleRef = useRef("");
+    const draftRef = useRef("");
+    const savedContentRef = useRef("");
+    const savedHashRef = useRef<string | null>(null);
+    const dirtyRef = useRef(false);
+    const saveTimerRef = useRef<number | null>(null);
+    const savePromiseRef = useRef<Promise<boolean> | null>(null);
+    const enqueueSaveRef = useRef<(force: boolean) => Promise<boolean>>(
+      async () => true,
+    );
+    const lastSaveErrorRef = useRef<unknown>(null);
+    const deletingRef = useRef(false);
+    const loadTokenRef = useRef(0);
 
-  const [notes, setNotes] = useState<NoteSummary[]>([]);
-  const [notesLoading, setNotesLoading] = useState(true);
-  const [notesError, setNotesError] = useState<string | null>(null);
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const [activeNote, setActiveNote] = useState<NoteFile | null>(null);
-  const [activeTitle, setActiveTitle] = useState("");
-  const [noteLoading, setNoteLoading] = useState(false);
-  const [noteError, setNoteError] = useState<string | null>(null);
-  const [editorNonce, setEditorNonce] = useState(0);
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [backlinks, setBacklinks] = useState<Backlink[]>([]);
-  const [backlinksLoading, setBacklinksLoading] = useState(false);
-  const [backlinksError, setBacklinksError] = useState<string | null>(null);
-  const [backlinksNonce, setBacklinksNonce] = useState(0);
-  const [tags, setTags] = useState<TagCount[]>([]);
-  const [tagsLoading, setTagsLoading] = useState(true);
-  const [tagsError, setTagsError] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [listPanelOpen, setListPanelOpen] = useState(false);
-  const [backlinksOpen, setBacklinksOpen] = useState(true);
-  const [blockedSwitch, setBlockedSwitch] = useState<{
-    title: string;
-    errorKey: string | null;
-  } | null>(null);
+    const [notes, setNotes] = useState<NoteSummary[]>([]);
+    const [notesLoading, setNotesLoading] = useState(true);
+    const [notesError, setNotesError] = useState<string | null>(null);
+    const [selectedPath, setSelectedPath] = useState<string | null>(null);
+    const [activeNote, setActiveNote] = useState<NoteFile | null>(null);
+    const [activeTitle, setActiveTitle] = useState("");
+    const [noteLoading, setNoteLoading] = useState(false);
+    const [noteError, setNoteError] = useState<string | null>(null);
+    const [editorNonce, setEditorNonce] = useState(0);
+    const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+    const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
+    const [query, setQuery] = useState("");
+    const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
+    const [searchLoading, setSearchLoading] = useState(false);
+    const [searchError, setSearchError] = useState<string | null>(null);
+    const [backlinks, setBacklinks] = useState<Backlink[]>([]);
+    const [backlinksLoading, setBacklinksLoading] = useState(false);
+    const [backlinksError, setBacklinksError] = useState<string | null>(null);
+    const [backlinksNonce, setBacklinksNonce] = useState(0);
+    const [tags, setTags] = useState<TagCount[]>([]);
+    const [tagsLoading, setTagsLoading] = useState(true);
+    const [tagsError, setTagsError] = useState<string | null>(null);
+    const [createOpen, setCreateOpen] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [listPanelOpen, setListPanelOpen] = useState(false);
+    const [backlinksOpen, setBacklinksOpen] = useState(true);
+    const [blockedSwitch, setBlockedSwitch] = useState<{
+      title: string;
+      errorKey: string | null;
+    } | null>(null);
 
-  useEffect(() => {
-    if (window.matchMedia("(max-width: 900px)").matches) {
-      setBacklinksOpen(false);
-    }
-  }, []);
+    useEffect(() => {
+      if (window.matchMedia("(max-width: 900px)").matches) {
+        setBacklinksOpen(false);
+      }
+    }, []);
 
-  const clearSaveTimer = useCallback(() => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-  }, []);
+    const clearSaveTimer = useCallback(() => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    }, []);
 
-  const loadNotes = useCallback(async () => {
-    setNotesLoading(true);
-    setNotesError(null);
-    try {
-      const list = await notesApi.listNotes();
-      setNotes(list);
-    } catch (cause) {
-      const key = noteErrorKey(cause);
-      setNotesError(key === "notTauri" ? null : key);
-    } finally {
-      setNotesLoading(false);
-    }
-  }, []);
+    const loadNotes = useCallback(async () => {
+      setNotesLoading(true);
+      setNotesError(null);
+      try {
+        const list = await notesApi.listNotes();
+        setNotes(list);
+      } catch (cause) {
+        const key = noteErrorKey(cause);
+        setNotesError(key === "notTauri" ? null : key);
+      } finally {
+        setNotesLoading(false);
+      }
+    }, []);
 
-  const refreshTags = useCallback(async () => {
-    setTagsLoading(true);
-    setTagsError(null);
-    try {
-      const list = await notesApi.getTags();
-      setTags(list);
-    } catch (cause) {
-      const key = noteErrorKey(cause);
-      setTagsError(key === "notTauri" ? null : key);
-    } finally {
-      setTagsLoading(false);
-    }
-  }, []);
+    const refreshTags = useCallback(async () => {
+      setTagsLoading(true);
+      setTagsError(null);
+      try {
+        const list = await notesApi.getTags();
+        setTags(list);
+      } catch (cause) {
+        const key = noteErrorKey(cause);
+        setTagsError(key === "notTauri" ? null : key);
+      } finally {
+        setTagsLoading(false);
+      }
+    }, []);
 
-  useEffect(() => {
-    void loadNotes();
-    void refreshTags();
-  }, [loadNotes, refreshTags]);
+    useEffect(() => {
+      void loadNotes();
+      void refreshTags();
+    }, [loadNotes, refreshTags]);
 
-  useEffect(() => {
-    if (!selectedPath) {
-      setBacklinks([]);
+    useEffect(() => {
+      if (!selectedPath) {
+        setBacklinks([]);
+        setBacklinksError(null);
+        setBacklinksLoading(false);
+        return;
+      }
+      let cancelled = false;
+      setBacklinksLoading(true);
       setBacklinksError(null);
-      setBacklinksLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setBacklinksLoading(true);
-    setBacklinksError(null);
-    void notesApi
-      .getBacklinks(selectedPath)
-      .then((list) => {
-        if (!cancelled) {
-          setBacklinks(list);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) {
-          setBacklinksError(noteErrorKey(cause));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setBacklinksLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedPath, backlinksNonce]);
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setSearchResults(null);
-      setSearchLoading(false);
-      setSearchError(null);
-      return;
-    }
-
-    let cancelled = false;
-    setSearchResults(null);
-    setSearchLoading(true);
-    setSearchError(null);
-
-    const timer = window.setTimeout(() => {
       void notesApi
-        .searchNotes(trimmed, SEARCH_LIMIT)
-        .then((hits) => {
+        .getBacklinks(selectedPath)
+        .then((list) => {
           if (!cancelled) {
-            setSearchResults(hits);
+            setBacklinks(list);
           }
         })
         .catch((cause: unknown) => {
           if (!cancelled) {
-            setSearchError(noteErrorKey(cause));
+            setBacklinksError(noteErrorKey(cause));
           }
         })
         .finally(() => {
           if (!cancelled) {
-            setSearchLoading(false);
+            setBacklinksLoading(false);
           }
         });
-    }, SEARCH_DELAY);
+      return () => {
+        cancelled = true;
+      };
+    }, [selectedPath, backlinksNonce]);
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [query]);
-
-  const applyNote = useCallback(
-    (note: NoteFile, title?: string) => {
-      clearSaveTimer();
-      loadTokenRef.current += 1;
-      const resolvedTitle =
-        note.title?.trim() ||
-        title?.trim() ||
-        activeTitleRef.current ||
-        t("notes.untitled");
-      activeNoteRef.current = note;
-      activeTitleRef.current = resolvedTitle;
-      draftRef.current = note.content;
-      savedContentRef.current = note.content;
-      savedHashRef.current = note.hash;
-      dirtyRef.current = false;
-      lastSaveErrorRef.current = null;
-      setActiveNote(note);
-      setActiveTitle(resolvedTitle);
-      setSelectedPath(note.path);
-      setNoteLoading(false);
-      setNoteError(null);
-      setSaveStatus("saved");
-      setSaveErrorKey(null);
-      setBlockedSwitch(null);
-      setEditorNonce((value) => value + 1);
-    },
-    [clearSaveTimer, t],
-  );
-
-  const runSave = useCallback(
-    async (force: boolean): Promise<boolean> => {
-      const note = activeNoteRef.current;
-      if (!note) {
-        return true;
+    useEffect(() => {
+      const trimmed = query.trim();
+      if (trimmed.length < 2) {
+        setSearchResults(null);
+        setSearchLoading(false);
+        setSearchError(null);
+        return;
       }
-      const content = draftRef.current;
-      const expectedHash = force ? null : savedHashRef.current;
 
-      setSaveStatus("saving");
-      setSaveErrorKey(null);
+      let cancelled = false;
+      setSearchResults(null);
+      setSearchLoading(true);
+      setSearchError(null);
 
-      try {
-        const result = await notesApi.saveNote(note.path, content, expectedHash);
-        if (activeNoteRef.current?.path !== note.path) {
+      const timer = window.setTimeout(() => {
+        void notesApi
+          .searchNotes(trimmed, SEARCH_LIMIT)
+          .then((hits) => {
+            if (!cancelled) {
+              setSearchResults(hits);
+            }
+          })
+          .catch((cause: unknown) => {
+            if (!cancelled) {
+              setSearchError(noteErrorKey(cause));
+            }
+          })
+          .finally(() => {
+            if (!cancelled) {
+              setSearchLoading(false);
+            }
+          });
+      }, SEARCH_DELAY);
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+      };
+    }, [query]);
+
+    const applyNote = useCallback(
+      (note: NoteFile, title?: string) => {
+        clearSaveTimer();
+        loadTokenRef.current += 1;
+        const resolvedTitle =
+          note.title?.trim() ||
+          title?.trim() ||
+          activeTitleRef.current ||
+          t("notes.untitled");
+        activeNoteRef.current = note;
+        activeTitleRef.current = resolvedTitle;
+        draftRef.current = note.content;
+        savedContentRef.current = note.content;
+        savedHashRef.current = note.hash;
+        dirtyRef.current = false;
+        lastSaveErrorRef.current = null;
+        setActiveNote(note);
+        setActiveTitle(resolvedTitle);
+        setSelectedPath(note.path);
+        setNoteLoading(false);
+        setNoteError(null);
+        setSaveStatus("saved");
+        setSaveErrorKey(null);
+        setBlockedSwitch(null);
+        setEditorNonce((value) => value + 1);
+      },
+      [clearSaveTimer, t],
+    );
+
+    const runSave = useCallback(
+      async (force: boolean): Promise<boolean> => {
+        const note = activeNoteRef.current;
+        if (!note) {
+          return true;
+        }
+        const content = draftRef.current;
+        const expectedHash = force ? null : savedHashRef.current;
+
+        setSaveStatus("saving");
+        setSaveErrorKey(null);
+
+        try {
+          const result = await notesApi.saveNote(note.path, content, expectedHash);
+          if (activeNoteRef.current?.path !== note.path) {
+            return true;
+          }
+
+          lastSaveErrorRef.current = null;
+          savedContentRef.current = content;
+          savedHashRef.current = result.hash;
+          setNotes((current) =>
+            current.map((item) =>
+              item.path === note.path ? { ...item, mtime: result.mtime } : item,
+            ),
+          );
+
+          if (draftRef.current === content) {
+            dirtyRef.current = false;
+            setSaveStatus("saved");
+          } else {
+            dirtyRef.current = true;
+            setSaveStatus("unsaved");
+            clearSaveTimer();
+            saveTimerRef.current = window.setTimeout(() => {
+              saveTimerRef.current = null;
+              void enqueueSaveRef.current(false);
+            }, AUTOSAVE_DELAY);
+          }
+
+          setBlockedSwitch(null);
+          void refreshTags();
+          setBacklinksNonce((value) => value + 1);
+          return true;
+        } catch (cause) {
+          lastSaveErrorRef.current = cause;
+          const key = noteErrorKey(cause);
+          if (activeNoteRef.current?.path === note.path) {
+            setSaveErrorKey(key);
+            setSaveStatus(key === "contentConflict" ? "conflict" : "error");
+          }
+          return false;
+        }
+      },
+      [clearSaveTimer, refreshTags],
+    );
+
+    const enqueueSave = useCallback(
+      async (force: boolean): Promise<boolean> => {
+        clearSaveTimer();
+        const path = activeNoteRef.current?.path;
+        if (!path) {
+          return true;
+        }
+        if (deletingRef.current) {
           return true;
         }
 
-        lastSaveErrorRef.current = null;
-        savedContentRef.current = content;
-        savedHashRef.current = result.hash;
-        setNotes((current) =>
-          current.map((item) =>
-            item.path === note.path ? { ...item, mtime: result.mtime } : item,
-          ),
-        );
-
-        if (draftRef.current === content) {
-          dirtyRef.current = false;
-          setSaveStatus("saved");
-        } else {
-          dirtyRef.current = true;
-          setSaveStatus("unsaved");
-          clearSaveTimer();
-          saveTimerRef.current = window.setTimeout(() => {
-            saveTimerRef.current = null;
-            void enqueueSaveRef.current(false);
-          }, AUTOSAVE_DELAY);
-        }
-
-        setBlockedSwitch(null);
-        void refreshTags();
-        setBacklinksNonce((value) => value + 1);
-        return true;
-      } catch (cause) {
-        lastSaveErrorRef.current = cause;
-        const key = noteErrorKey(cause);
-        if (activeNoteRef.current?.path === note.path) {
-          setSaveErrorKey(key);
-          setSaveStatus(key === "contentConflict" ? "conflict" : "error");
-        }
-        return false;
-      }
-    },
-    [clearSaveTimer, refreshTags],
-  );
-
-  const enqueueSave = useCallback(
-    async (force: boolean): Promise<boolean> => {
-      clearSaveTimer();
-      const path = activeNoteRef.current?.path;
-      if (!path) {
-        return true;
-      }
-      if (deletingRef.current) {
-        return true;
-      }
-
-      while (savePromiseRef.current) {
-        const pendingSaved = await savePromiseRef.current;
-        if (!pendingSaved) {
-          return false;
-        }
-      }
-
-      if (activeNoteRef.current?.path !== path || deletingRef.current) {
-        return true;
-      }
-
-      let shouldForce = force;
-      while (
-        activeNoteRef.current?.path === path &&
-        (dirtyRef.current || shouldForce)
-      ) {
-        clearSaveTimer();
-        const promise = runSave(shouldForce);
-        shouldForce = false;
-        savePromiseRef.current = promise;
-        let saved = false;
-        try {
-          saved = await promise;
-        } finally {
-          if (savePromiseRef.current === promise) {
-            savePromiseRef.current = null;
+        while (savePromiseRef.current) {
+          const pendingSaved = await savePromiseRef.current;
+          if (!pendingSaved) {
+            return false;
           }
         }
-        if (!saved) {
-          return false;
+
+        if (activeNoteRef.current?.path !== path || deletingRef.current) {
+          return true;
         }
-      }
 
-      return true;
-    },
-    [clearSaveTimer, runSave],
-  );
+        let shouldForce = force;
+        while (
+          activeNoteRef.current?.path === path &&
+          (dirtyRef.current || shouldForce)
+        ) {
+          clearSaveTimer();
+          const promise = runSave(shouldForce);
+          shouldForce = false;
+          savePromiseRef.current = promise;
+          let saved = false;
+          try {
+            saved = await promise;
+          } finally {
+            if (savePromiseRef.current === promise) {
+              savePromiseRef.current = null;
+            }
+          }
+          if (!saved) {
+            return false;
+          }
+        }
 
-  useEffect(() => {
-    enqueueSaveRef.current = enqueueSave;
-  }, [enqueueSave]);
+        return true;
+      },
+      [clearSaveTimer, runSave],
+    );
 
-  const scheduleAutosaveIfDirty = useCallback(() => {
-    if (!dirtyRef.current) {
-      return;
-    }
-    clearSaveTimer();
-    saveTimerRef.current = window.setTimeout(() => {
-      saveTimerRef.current = null;
-      void enqueueSaveRef.current(false);
-    }, AUTOSAVE_DELAY);
-  }, [clearSaveTimer]);
+    useEffect(() => {
+      enqueueSaveRef.current = enqueueSave;
+    }, [enqueueSave]);
 
-  useEffect(() => {
-    return () => {
-      clearSaveTimer();
-      void enqueueSaveRef.current(false);
-    };
-  }, [clearSaveTimer]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        flush: () => enqueueSave(false),
+      }),
+      [enqueueSave],
+    );
 
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirtyRef.current && !savePromiseRef.current) {
+    const scheduleAutosaveIfDirty = useCallback(() => {
+      if (!dirtyRef.current) {
         return;
       }
-      event.preventDefault();
-      event.returnValue = "";
-      void enqueueSaveRef.current(false);
-    };
+      clearSaveTimer();
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void enqueueSaveRef.current(false);
+      }, AUTOSAVE_DELAY);
+    }, [clearSaveTimer]);
 
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, []);
+    useEffect(() => {
+      return () => {
+        clearSaveTimer();
+        void enqueueSaveRef.current(false);
+      };
+    }, [clearSaveTimer]);
 
-  useEffect(() => {
-    if (!isTauri) {
-      return;
-    }
-
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-
-    void (async () => {
-      try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        if (disposed) {
+    useEffect(() => {
+      const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+        if (!dirtyRef.current && !savePromiseRef.current) {
           return;
         }
-        const stop = await getCurrentWindow().onCloseRequested(async (event) => {
-          const saved = await enqueueSaveRef.current(false);
-          if (!saved) {
-            event.preventDefault();
+        event.preventDefault();
+        event.returnValue = "";
+        void enqueueSaveRef.current(false);
+      };
+
+      window.addEventListener("beforeunload", handleBeforeUnload);
+      return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+    }, []);
+
+    useEffect(() => {
+      if (!isTauri) {
+        return;
+      }
+
+      let disposed = false;
+      let unlisten: (() => void) | undefined;
+
+      void (async () => {
+        try {
+          const { getCurrentWindow } = await import("@tauri-apps/api/window");
+          if (disposed) {
+            return;
           }
-        });
-        if (disposed) {
-          stop();
-        } else {
-          unlisten = stop;
+          const stop = await getCurrentWindow().onCloseRequested(async (event) => {
+            const saved = await enqueueSaveRef.current(false);
+            if (!saved) {
+              event.preventDefault();
+            }
+          });
+          if (disposed) {
+            stop();
+          } else {
+            unlisten = stop;
+          }
+        } catch {
+          return;
         }
-      } catch {
-        return;
-      }
-    })();
+      })();
 
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
+    }, []);
 
-  const handleEditorChange = useCallback(
-    (markdown: string) => {
-      draftRef.current = markdown;
-      const dirty = markdown !== savedContentRef.current;
-      dirtyRef.current = dirty;
-      if (dirty) {
-        setSaveStatus("unsaved");
-        setSaveErrorKey(null);
-        scheduleAutosaveIfDirty();
-      } else {
-        clearSaveTimer();
-        setSaveStatus("saved");
-        setSaveErrorKey(null);
-      }
-    },
-    [clearSaveTimer, scheduleAutosaveIfDirty],
-  );
+    const handleEditorChange = useCallback(
+      (markdown: string) => {
+        draftRef.current = markdown;
+        const dirty = markdown !== savedContentRef.current;
+        dirtyRef.current = dirty;
+        if (dirty) {
+          setSaveStatus("unsaved");
+          setSaveErrorKey(null);
+          scheduleAutosaveIfDirty();
+        } else {
+          clearSaveTimer();
+          setSaveStatus("saved");
+          setSaveErrorKey(null);
+        }
+      },
+      [clearSaveTimer, scheduleAutosaveIfDirty],
+    );
 
-  const selectNote = useCallback(
-    async (path: string, title: string) => {
-      setListPanelOpen(false);
-      if (activeNoteRef.current?.path === path) {
-        return;
-      }
-      if (saveStatus === "conflict" || saveStatus === "error") {
-        setBlockedSwitch({
-          title,
-          errorKey:
-            saveStatus === "conflict"
-              ? "contentConflict"
-              : (saveErrorKey ??
-                (lastSaveErrorRef.current
-                  ? noteErrorKey(lastSaveErrorRef.current)
-                  : null)),
-        });
-        return;
-      }
-      if (dirtyRef.current || savePromiseRef.current) {
-        const saved = await enqueueSave(false);
-        if (!saved) {
+    const selectNote = useCallback(
+      async (path: string, title: string) => {
+        setListPanelOpen(false);
+        if (activeNoteRef.current?.path === path) {
+          return;
+        }
+        if (saveStatus === "conflict" || saveStatus === "error") {
           setBlockedSwitch({
             title,
-            errorKey: lastSaveErrorRef.current
-              ? noteErrorKey(lastSaveErrorRef.current)
-              : null,
+            errorKey:
+              saveStatus === "conflict"
+                ? "contentConflict"
+                : (saveErrorKey ??
+                  (lastSaveErrorRef.current
+                    ? noteErrorKey(lastSaveErrorRef.current)
+                    : null)),
           });
           return;
         }
-      }
-      setBlockedSwitch(null);
+        if (dirtyRef.current || savePromiseRef.current) {
+          const saved = await enqueueSave(false);
+          if (!saved) {
+            setBlockedSwitch({
+              title,
+              errorKey: lastSaveErrorRef.current
+                ? noteErrorKey(lastSaveErrorRef.current)
+                : null,
+            });
+            return;
+          }
+        }
+        setBlockedSwitch(null);
 
-      const token = ++loadTokenRef.current;
-      activeTitleRef.current = title;
-      setActiveTitle(title);
-      setSelectedPath(path);
-      setActiveNote(null);
+        const token = ++loadTokenRef.current;
+        activeTitleRef.current = title;
+        setActiveTitle(title);
+        setSelectedPath(path);
+        setActiveNote(null);
+        activeNoteRef.current = null;
+        setNoteLoading(true);
+        setNoteError(null);
+        setSaveStatus("idle");
+        setSaveErrorKey(null);
+
+        try {
+          const note = await notesApi.readNote(path);
+          if (token !== loadTokenRef.current) {
+            return;
+          }
+          applyNote(note, title);
+        } catch (cause) {
+          if (token === loadTokenRef.current) {
+            setNoteError(noteErrorKey(cause));
+            setNoteLoading(false);
+          }
+        }
+      },
+      [applyNote, enqueueSave, saveErrorKey, saveStatus],
+    );
+
+    const requestCreate = useCallback(async () => {
+      if (dirtyRef.current || savePromiseRef.current) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          return;
+        }
+      }
+      setCreateOpen(true);
+    }, [enqueueSave]);
+
+    const handledOpenRequestRef = useRef(0);
+    useEffect(() => {
+      if (!openNoteRequest || openNoteRequest.nonce === handledOpenRequestRef.current) {
+        return;
+      }
+      handledOpenRequestRef.current = openNoteRequest.nonce;
+      void selectNote(openNoteRequest.path, openNoteRequest.title);
+    }, [openNoteRequest, selectNote]);
+
+    const handleCreate = useCallback(
+      async (title: string, folder: string | null) => {
+        const created = await notesApi.createNote(folder, title);
+        const resolvedTitle = created.title?.trim() || title;
+        const summary: NoteSummary = {
+          path: created.path,
+          title: resolvedTitle,
+          mtime: created.mtime,
+        };
+        setNotes((current) =>
+          [...current.filter((item) => item.path !== summary.path), summary].sort(
+            (left, right) => left.path.localeCompare(right.path),
+          ),
+        );
+        applyNote(created, resolvedTitle);
+        setListPanelOpen(false);
+        void refreshTags();
+      },
+      [applyNote, refreshTags],
+    );
+
+    const handleDelete = useCallback(async () => {
+      const note = activeNoteRef.current;
+      if (!note) {
+        return;
+      }
+      if (saveStatus === "conflict" || saveStatus === "error") {
+        throw (
+          lastSaveErrorRef.current ??
+          new Error(saveStatus === "conflict" ? "content_conflict" : "io_error")
+        );
+      }
+
+      const saved = await enqueueSave(false);
+      if (!saved) {
+        throw lastSaveErrorRef.current ?? new Error("io_error");
+      }
+      if (activeNoteRef.current?.path !== note.path) {
+        return;
+      }
+
+      deletingRef.current = true;
+      try {
+        await notesApi.deleteNote(note.path);
+      } finally {
+        deletingRef.current = false;
+      }
+
+      loadTokenRef.current += 1;
+      dirtyRef.current = false;
+      lastSaveErrorRef.current = null;
       activeNoteRef.current = null;
-      setNoteLoading(true);
-      setNoteError(null);
+      savedHashRef.current = null;
+      savedContentRef.current = "";
+      draftRef.current = "";
+      activeTitleRef.current = "";
+      setNotes((current) => current.filter((item) => item.path !== note.path));
+      setActiveNote(null);
+      setActiveTitle("");
+      setSelectedPath(null);
       setSaveStatus("idle");
       setSaveErrorKey(null);
+      setBlockedSwitch(null);
+      setBacklinksNonce((value) => value + 1);
+      void refreshTags();
+    }, [enqueueSave, refreshTags, saveStatus]);
 
+    const handleManualSave = useCallback(() => {
+      void enqueueSave(false);
+    }, [enqueueSave]);
+
+    const handleOverwrite = useCallback(() => {
+      void enqueueSave(true);
+    }, [enqueueSave]);
+
+    const handleReload = useCallback(async () => {
+      const note = activeNoteRef.current;
+      if (!note) {
+        return;
+      }
+      clearSaveTimer();
+      const token = ++loadTokenRef.current;
+      setNoteLoading(true);
       try {
-        const note = await notesApi.readNote(path);
+        const fresh = await notesApi.readNote(note.path);
         if (token !== loadTokenRef.current) {
           return;
         }
-        applyNote(note, title);
+        applyNote(fresh);
       } catch (cause) {
         if (token === loadTokenRef.current) {
           setNoteError(noteErrorKey(cause));
+        }
+      } finally {
+        if (token === loadTokenRef.current) {
           setNoteLoading(false);
         }
       }
-    },
-    [applyNote, enqueueSave, saveErrorKey, saveStatus],
-  );
+    }, [applyNote, clearSaveTimer]);
 
-  const requestCreate = useCallback(async () => {
-    if (dirtyRef.current || savePromiseRef.current) {
-      const saved = await enqueueSave(false);
-      if (!saved) {
-        return;
+    const focusSearch = useCallback(() => {
+      setListPanelOpen(true);
+      const input = searchInputRef.current;
+      if (input) {
+        input.focus();
+        input.select();
       }
-    }
-    setCreateOpen(true);
-  }, [enqueueSave]);
+    }, []);
 
-  const handledOpenRequestRef = useRef(0);
-  useEffect(() => {
-    if (!openNoteRequest || openNoteRequest.nonce === handledOpenRequestRef.current) {
-      return;
-    }
-    handledOpenRequestRef.current = openNoteRequest.nonce;
-    void selectNote(openNoteRequest.path, openNoteRequest.title);
-  }, [openNoteRequest, selectNote]);
-
-  const handleCreate = useCallback(
-    async (title: string, folder: string | null) => {
-      const created = await notesApi.createNote(folder, title);
-      const resolvedTitle = created.title?.trim() || title;
-      const summary: NoteSummary = {
-        path: created.path,
-        title: resolvedTitle,
-        mtime: created.mtime,
-      };
-      setNotes((current) =>
-        [...current.filter((item) => item.path !== summary.path), summary].sort(
-          (left, right) => left.path.localeCompare(right.path),
-        ),
-      );
-      applyNote(created, resolvedTitle);
-      setListPanelOpen(false);
-      void refreshTags();
-    },
-    [applyNote, refreshTags],
-  );
-
-  const handleDelete = useCallback(async () => {
-    const note = activeNoteRef.current;
-    if (!note) {
-      return;
-    }
-    if (saveStatus === "conflict" || saveStatus === "error") {
-      throw (
-        lastSaveErrorRef.current ??
-        new Error(saveStatus === "conflict" ? "content_conflict" : "io_error")
-      );
-    }
-
-    const saved = await enqueueSave(false);
-    if (!saved) {
-      throw lastSaveErrorRef.current ?? new Error("io_error");
-    }
-    if (activeNoteRef.current?.path !== note.path) {
-      return;
-    }
-
-    deletingRef.current = true;
-    try {
-      await notesApi.deleteNote(note.path);
-    } finally {
-      deletingRef.current = false;
-    }
-
-    loadTokenRef.current += 1;
-    dirtyRef.current = false;
-    lastSaveErrorRef.current = null;
-    activeNoteRef.current = null;
-    savedHashRef.current = null;
-    savedContentRef.current = "";
-    draftRef.current = "";
-    activeTitleRef.current = "";
-    setNotes((current) => current.filter((item) => item.path !== note.path));
-    setActiveNote(null);
-    setActiveTitle("");
-    setSelectedPath(null);
-    setSaveStatus("idle");
-    setSaveErrorKey(null);
-    setBlockedSwitch(null);
-    setBacklinksNonce((value) => value + 1);
-    void refreshTags();
-  }, [enqueueSave, refreshTags, saveStatus]);
-
-  const handleManualSave = useCallback(() => {
-    void enqueueSave(false);
-  }, [enqueueSave]);
-
-  const handleOverwrite = useCallback(() => {
-    void enqueueSave(true);
-  }, [enqueueSave]);
-
-  const handleReload = useCallback(async () => {
-    const note = activeNoteRef.current;
-    if (!note) {
-      return;
-    }
-    clearSaveTimer();
-    const token = ++loadTokenRef.current;
-    setNoteLoading(true);
-    try {
-      const fresh = await notesApi.readNote(note.path);
-      if (token !== loadTokenRef.current) {
-        return;
-      }
-      applyNote(fresh);
-    } catch (cause) {
-      if (token === loadTokenRef.current) {
-        setNoteError(noteErrorKey(cause));
-      }
-    } finally {
-      if (token === loadTokenRef.current) {
-        setNoteLoading(false);
-      }
-    }
-  }, [applyNote, clearSaveTimer]);
-
-  const focusSearch = useCallback(() => {
-    setListPanelOpen(true);
-    const input = searchInputRef.current;
-    if (input) {
-      input.focus();
-      input.select();
-    }
-  }, []);
-
-  const previousNewRequest = useRef(newNoteRequest ?? 0);
-  useEffect(() => {
-    const next = newNoteRequest ?? 0;
-    if (next !== previousNewRequest.current) {
-      previousNewRequest.current = next;
-      void requestCreate();
-    }
-  }, [newNoteRequest, requestCreate]);
-
-  const previousSearchRequest = useRef(searchRequest ?? 0);
-  useEffect(() => {
-    const next = searchRequest ?? 0;
-    if (next !== previousSearchRequest.current) {
-      previousSearchRequest.current = next;
-      focusSearch();
-    }
-  }, [searchRequest, focusSearch]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const modifier = event.metaKey || event.ctrlKey;
-      if (!modifier || event.altKey) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      if (key === "s") {
-        event.preventDefault();
-        void enqueueSave(false);
-      } else if (key === "n") {
-        event.preventDefault();
+    const previousNewRequest = useRef(newNoteRequest ?? 0);
+    useEffect(() => {
+      const next = newNoteRequest ?? 0;
+      if (next !== previousNewRequest.current) {
+        previousNewRequest.current = next;
         void requestCreate();
-      } else if (key === "p" || key === "k") {
-        event.preventDefault();
+      }
+    }, [newNoteRequest, requestCreate]);
+
+    const previousSearchRequest = useRef(searchRequest ?? 0);
+    useEffect(() => {
+      const next = searchRequest ?? 0;
+      if (next !== previousSearchRequest.current) {
+        previousSearchRequest.current = next;
         focusSearch();
       }
-    };
+    }, [searchRequest, focusSearch]);
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enqueueSave, focusSearch, requestCreate]);
+    useEffect(() => {
+      const onKeyDown = (event: KeyboardEvent) => {
+        const modifier = event.metaKey || event.ctrlKey;
+        if (!modifier || event.altKey) {
+          return;
+        }
+        const key = event.key.toLowerCase();
+        if (key === "s") {
+          event.preventDefault();
+          void enqueueSave(false);
+        } else if (key === "n") {
+          event.preventDefault();
+          void requestCreate();
+        } else if (key === "p" || key === "k") {
+          event.preventDefault();
+          focusSearch();
+        }
+      };
 
-  const retryTags = useCallback(() => {
-    void refreshTags();
-  }, [refreshTags]);
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }, [enqueueSave, focusSearch, requestCreate]);
 
-  const retryBacklinks = useCallback(() => {
-    setBacklinksNonce((value) => value + 1);
-  }, []);
+    const retryTags = useCallback(() => {
+      void refreshTags();
+    }, [refreshTags]);
 
-  return (
-    <main className={styles.workspace}>
-      <header className={styles.topbar}>
-        <div className={styles.listToggle}>
-          <IconButton
-            label={t("notes.showList")}
-            icon={<PanelLeft aria-hidden="true" />}
-            size="sm"
-            aria-pressed={listPanelOpen}
-            onClick={() => setListPanelOpen((value) => !value)}
+    const retryBacklinks = useCallback(() => {
+      setBacklinksNonce((value) => value + 1);
+    }, []);
+
+    return (
+      <main className={styles.workspace}>
+        <header className={styles.topbar}>
+          <div className={styles.listToggle}>
+            <IconButton
+              label={t("notes.showList")}
+              icon={<PanelLeft aria-hidden="true" />}
+              size="sm"
+              aria-pressed={listPanelOpen}
+              onClick={() => setListPanelOpen((value) => !value)}
+            />
+          </div>
+          <div className={styles.topbarHeading}>
+            <h1>{vault.name}</h1>
+            <p>{vault.path}</p>
+          </div>
+          <span className={styles.localBadge}>
+            <FolderGit2 aria-hidden="true" />
+            {t("vault.gitFriendly")}
+          </span>
+        </header>
+
+        <div className={styles.body}>
+          <button
+            type="button"
+            className={cx(styles.backdrop, listPanelOpen && styles.backdropVisible)}
+            aria-label={t("notes.closeList")}
+            tabIndex={listPanelOpen ? 0 : -1}
+            onClick={() => setListPanelOpen(false)}
           />
-        </div>
-        <div className={styles.topbarHeading}>
-          <h1>{vault.name}</h1>
-          <p>{vault.path}</p>
-        </div>
-        <span className={styles.localBadge}>
-          <FolderGit2 aria-hidden="true" />
-          {t("vault.gitFriendly")}
-        </span>
-      </header>
+          <NoteListPanel
+            notes={notes}
+            loading={notesLoading}
+            errorKey={notesError}
+            selectedPath={selectedPath}
+            query={query}
+            onQueryChange={setQuery}
+            searchResults={searchResults}
+            searchLoading={searchLoading}
+            searchErrorKey={searchError}
+            onSelectNote={(path, title) => {
+              void selectNote(path, title);
+            }}
+            onNewNote={() => {
+              void requestCreate();
+            }}
+            onRetry={() => {
+              void loadNotes();
+            }}
+            onClearSearch={() => setQuery("")}
+            searchInputRef={searchInputRef}
+            open={listPanelOpen}
+          />
 
-      <div className={styles.body}>
-        <button
-          type="button"
-          className={cx(styles.backdrop, listPanelOpen && styles.backdropVisible)}
-          aria-label={t("notes.closeList")}
-          tabIndex={listPanelOpen ? 0 : -1}
-          onClick={() => setListPanelOpen(false)}
-        />
-        <NoteListPanel
-          notes={notes}
-          loading={notesLoading}
-          errorKey={notesError}
-          selectedPath={selectedPath}
-          query={query}
-          onQueryChange={setQuery}
-          searchResults={searchResults}
-          searchLoading={searchLoading}
-          searchErrorKey={searchError}
-          onSelectNote={(path, title) => {
-            void selectNote(path, title);
-          }}
-          onNewNote={() => {
-            void requestCreate();
-          }}
-          onRetry={() => {
-            void loadNotes();
-          }}
-          onClearSearch={() => setQuery("")}
-          searchInputRef={searchInputRef}
-          open={listPanelOpen}
-        />
-
-        <section className={styles.editorPane} aria-label={t("notes.editorLabel")}>
-          {blockedSwitch && activeNote ? (
-            <div className={styles.switchNotice} role="status">
-              <AlertTriangle aria-hidden="true" />
-              <span>
-                {t(
-                  blockedSwitch.errorKey === "contentConflict"
-                    ? "notes.switchBlockedConflict"
-                    : "notes.switchBlocked",
-                  { title: blockedSwitch.title },
-                )}
-              </span>
-            </div>
-          ) : null}
-          {activeNote ? (
-            <>
-              <header className={styles.noteHeader}>
-                <div className={styles.noteHeading}>
-                  <h2>{activeTitle || t("notes.untitled")}</h2>
-                  <span className={styles.notePath} title={activeNote.path}>
-                    {activeNote.path}
-                  </span>
-                </div>
-                <div className={styles.noteActions}>
-                  <SaveIndicator
-                    status={saveStatus}
-                    errorKey={saveErrorKey}
-                    onReload={() => {
-                      void handleReload();
-                    }}
-                    onOverwrite={handleOverwrite}
-                  />
-                  <IconButton
-                    label={t("notes.save")}
-                    icon={<Save aria-hidden="true" />}
-                    size="sm"
-                    onClick={handleManualSave}
-                    disabled={saveStatus === "saving"}
-                  />
-                  <IconButton
-                    label={t("notes.backlinksToggle")}
-                    icon={<PanelRight aria-hidden="true" />}
-                    size="sm"
-                    aria-pressed={backlinksOpen}
-                    onClick={() => setBacklinksOpen((value) => !value)}
-                  />
-                  <IconButton
-                    label={t("notes.delete")}
-                    icon={<Trash2 aria-hidden="true" />}
-                    size="sm"
-                    tone="danger"
-                    onClick={() => setDeleteOpen(true)}
-                  />
-                </div>
-              </header>
-
-              <div className={styles.contentRow}>
-                <div className={styles.editorScroll}>
-                  <div className={styles.editorContainer}>
-                    <NoteEditor
-                      key={`${activeNote.path}:${editorNonce}`}
-                      defaultValue={activeNote.content}
-                      label={t("notes.editorLabel")}
-                      onChange={handleEditorChange}
+          <section className={styles.editorPane} aria-label={t("notes.editorLabel")}>
+            {blockedSwitch && activeNote ? (
+              <div className={styles.switchNotice} role="status">
+                <AlertTriangle aria-hidden="true" />
+                <span>
+                  {t(
+                    blockedSwitch.errorKey === "contentConflict"
+                      ? "notes.switchBlockedConflict"
+                      : "notes.switchBlocked",
+                    { title: blockedSwitch.title },
+                  )}
+                </span>
+              </div>
+            ) : null}
+            {activeNote ? (
+              <>
+                <header className={styles.noteHeader}>
+                  <div className={styles.noteHeading}>
+                    <h2>{activeTitle || t("notes.untitled")}</h2>
+                    <span className={styles.notePath} title={activeNote.path}>
+                      {activeNote.path}
+                    </span>
+                  </div>
+                  <div className={styles.noteActions}>
+                    <SaveIndicator
+                      status={saveStatus}
+                      errorKey={saveErrorKey}
+                      onReload={() => {
+                        void handleReload();
+                      }}
+                      onOverwrite={handleOverwrite}
+                    />
+                    <IconButton
+                      label={t("notes.save")}
+                      icon={<Save aria-hidden="true" />}
+                      size="sm"
+                      onClick={handleManualSave}
+                      disabled={saveStatus === "saving"}
+                    />
+                    <IconButton
+                      label={t("notes.backlinksToggle")}
+                      icon={<PanelRight aria-hidden="true" />}
+                      size="sm"
+                      aria-pressed={backlinksOpen}
+                      onClick={() => setBacklinksOpen((value) => !value)}
+                    />
+                    <IconButton
+                      label={t("notes.delete")}
+                      icon={<Trash2 aria-hidden="true" />}
+                      size="sm"
+                      tone="danger"
+                      onClick={() => setDeleteOpen(true)}
                     />
                   </div>
+                </header>
+
+                <div className={styles.contentRow}>
+                  <div className={styles.editorScroll}>
+                    <div className={styles.editorContainer}>
+                      <NoteEditor
+                        key={`${activeNote.path}:${editorNonce}`}
+                        defaultValue={activeNote.content}
+                        label={t("notes.editorLabel")}
+                        onChange={handleEditorChange}
+                      />
+                    </div>
+                  </div>
+                  {backlinksOpen ? (
+                    <NoteSidePanel
+                      backlinks={backlinks}
+                      backlinksLoading={backlinksLoading}
+                      backlinksErrorKey={backlinksError}
+                      tags={tags}
+                      tagsLoading={tagsLoading}
+                      tagsErrorKey={tagsError}
+                      onOpenNote={(path, title) => {
+                        void selectNote(path, title);
+                      }}
+                      onRetryBacklinks={retryBacklinks}
+                      onRetryTags={retryTags}
+                      onClose={() => setBacklinksOpen(false)}
+                    />
+                  ) : null}
                 </div>
-                {backlinksOpen ? (
-                  <NoteSidePanel
-                    backlinks={backlinks}
-                    backlinksLoading={backlinksLoading}
-                    backlinksErrorKey={backlinksError}
-                    tags={tags}
-                    tagsLoading={tagsLoading}
-                    tagsErrorKey={tagsError}
-                    onOpenNote={(path, title) => {
-                      void selectNote(path, title);
-                    }}
-                    onRetryBacklinks={retryBacklinks}
-                    onRetryTags={retryTags}
-                    onClose={() => setBacklinksOpen(false)}
-                  />
-                ) : null}
+              </>
+            ) : noteLoading ? (
+              <div className={styles.noteState} role="status">
+                <LoaderCircle className={styles.spinner} aria-hidden="true" />
+                <span>{t("notes.loadingNote")}</span>
               </div>
-            </>
-          ) : noteLoading ? (
-            <div className={styles.noteState} role="status">
-              <LoaderCircle className={styles.spinner} aria-hidden="true" />
-              <span>{t("notes.loadingNote")}</span>
-            </div>
-          ) : noteError ? (
-            <div className={styles.noteState} role="alert">
-              <AlertTriangle aria-hidden="true" />
-              <strong>{t("notes.noteLoadError")}</strong>
-              <span>{t(`errors.${noteError}`)}</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  if (selectedPath) {
-                    void selectNote(selectedPath, activeTitle);
-                  }
-                }}
-              >
-                {t("common.retry")}
-              </Button>
-            </div>
-          ) : (
-            <section className={styles.hero} aria-labelledby="empty-title">
-              <div className={styles.heroGlow} aria-hidden="true" />
-              <span className={styles.heroIcon}>
-                <Sparkles aria-hidden="true" />
-              </span>
-              <h2 id="empty-title">
-                {notes.length === 0 ? t("vault.emptyTitle") : t("notes.selectTitle")}
-              </h2>
-              <p>{notes.length === 0 ? t("vault.emptyBody") : t("notes.selectBody")}</p>
-              <div className={styles.actions}>
+            ) : noteError ? (
+              <div className={styles.noteState} role="alert">
+                <AlertTriangle aria-hidden="true" />
+                <strong>{t("notes.noteLoadError")}</strong>
+                <span>{t(`errors.${noteError}`)}</span>
                 <Button
-                  icon={<FileText aria-hidden="true" />}
+                  variant="secondary"
+                  size="sm"
                   onClick={() => {
-                    void requestCreate();
+                    if (selectedPath) {
+                      void selectNote(selectedPath, activeTitle);
+                    }
                   }}
                 >
-                  {t("vault.newNote")}
+                  {t("common.retry")}
                 </Button>
               </div>
-            </section>
-          )}
-        </section>
-      </div>
+            ) : (
+              <section className={styles.hero} aria-labelledby="empty-title">
+                <div className={styles.heroGlow} aria-hidden="true" />
+                <span className={styles.heroIcon}>
+                  <Sparkles aria-hidden="true" />
+                </span>
+                <h2 id="empty-title">
+                  {notes.length === 0 ? t("vault.emptyTitle") : t("notes.selectTitle")}
+                </h2>
+                <p>
+                  {notes.length === 0 ? t("vault.emptyBody") : t("notes.selectBody")}
+                </p>
+                <div className={styles.actions}>
+                  <Button
+                    icon={<FileText aria-hidden="true" />}
+                    onClick={() => {
+                      void requestCreate();
+                    }}
+                  >
+                    {t("vault.newNote")}
+                  </Button>
+                </div>
+              </section>
+            )}
+          </section>
+        </div>
 
-      <CreateNoteDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        onCreate={handleCreate}
-      />
-      <DeleteNoteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        noteTitle={activeTitle}
-        unsavedChanges={
-          saveStatus === "unsaved" || saveStatus === "saving" || saveStatus === "error"
-        }
-        conflict={saveStatus === "conflict"}
-        onConfirm={handleDelete}
-      />
-    </main>
-  );
-}
+        <CreateNoteDialog
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          onCreate={handleCreate}
+        />
+        <DeleteNoteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          noteTitle={activeTitle}
+          unsavedChanges={
+            saveStatus === "unsaved" ||
+            saveStatus === "saving" ||
+            saveStatus === "error"
+          }
+          conflict={saveStatus === "conflict"}
+          onConfirm={handleDelete}
+        />
+      </main>
+    );
+  },
+);
 
 interface SaveIndicatorProps {
   status: SaveStatus;

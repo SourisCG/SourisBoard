@@ -2,125 +2,172 @@
 
 [README](../../README.es.md) · [English](../en/testing.md) · **Español**
 
-Esta página describe la estrategia de pruebas, los comandos exactos, los resultados esperados y el estado actual de la Fase 0.
+Esta página describe la estrategia de pruebas, los comandos exactos, los resultados esperados y lo que todavía se valida manualmente.
 
 ## Estado
 
-Las pruebas de Rust de `souris-core` y la suite de componentes del frontend pasan. La configuración de lint y compilación del frontend todavía se está estabilizando. Un flujo de CI ejecuta las comprobaciones web y de Rust en pushes y pull requests, pero puede estar en rojo hasta que termine la estabilización de lint y compilación.
+El repositorio tiene pruebas automatizadas para el frontend web, el workspace de Rust y el protocolo del Cloudflare Worker. En el momento de esta actualización:
+
+- `pnpm test`: pasan 367 pruebas y 1 prueba está marcada como fallo esperado, en 34 archivos.
+- `cargo test --workspace --locked`: pasan 352 pruebas.
+- `pnpm --dir infra/cloudflare test`: pasan 22 pruebas del protocolo del Worker.
+- `pnpm --dir share build` produce la página estática para compartir.
+
+El fallo esperado documenta un error conocido del espacio de Drive: tras la carga inicial, una lista de conflictos vacía puede quedarse en estado de carga en lugar de mostrar el mensaje "No hay conflictos".
+
+Las pruebas de extremo a extremo con Playwright y las de regresión visual no están implementadas. Google Drive y la colaboración tienen pruebas unitarias, con HTTP simulado y en memoria, pero la CI no usa una cuenta real de Google, un dominio desplegado en Cloudflare ni TURN.
 
 ## Estrategia
 
-| Capa                              | Herramientas                                  | Alcance                                                         | Estado             |
-| --------------------------------- | --------------------------------------------- | --------------------------------------------------------------- | ------------------ |
-| Unidad y componentes del frontend | Vitest, jsdom, Testing Library, jest-dom      | Tema, i18n, estados de componentes, comportamiento de pantallas | Presente y pasando |
-| Unidad e integración de Rust      | `cargo test`, `tempfile`, `insta`, `proptest` | Vault, registro, escrituras atómicas, serialización             | Presente y pasando |
-| Comprobaciones estáticas          | TypeScript, ESLint, Stylelint                 | Tipos, estilo de código, convenciones CSS                       | En estabilización  |
-| Documentación                     | `pnpm i18n:check`, `pnpm docs:check`          | Paridad de idiomas, pares de documentos, enlaces relativos      | Presente           |
-| Extremo a extremo                 | Reservado en `tests/e2e/`                     | Flujos de escritorio y operaciones de archivos                  | Planeado           |
-| Regresión visual                  | Reservado en `tests/visual/`                  | Estabilidad de temas y diseño                                   | Planeado           |
-| Escritorio manual                 | Windows y Linux                               | Webview, permisos, barra de título, comportamiento sin conexión | Planeado           |
+| Capa                             | Herramientas                                              | Alcance                                                                                                                                                           |
+| -------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unidad y componentes de frontend | Vitest, jsdom, Testing Library, jest-dom                  | Tema, i18n, envoltorios de editores, diálogos, comportamiento de vault y espacios de trabajo, interfaz de Drive, helpers de escenas, ajustes de colaboración      |
+| Unidad e integración de Rust     | `cargo test`, `tempfile`, `insta`, `proptest`, `wiremock` | Vaults, registro, notas, documentos, rutas, escrituras atómicas, Markdown, FTS5, OAuth, HTTP de Drive, decisiones de sincronización, manifiestos, lógica del host |
+| Protocolo del Worker             | Vitest                                                    | Análisis de mensajes, temas, suscripciones, fan-out, límites de tasa, IDs de sala                                                                                 |
+| Comprobaciones estáticas         | TypeScript, ESLint, Stylelint, rustfmt, Clippy            | Tipos, estilo de código, convenciones CSS, lints de Rust                                                                                                          |
+| Comprobaciones de documentación  | `pnpm i18n:check`, `pnpm docs:check`                      | Paridad de idiomas, pares, enlaces relativos                                                                                                                      |
+| Comprobaciones de compilación    | Vite, Tauri, build de share, typecheck del Worker         | Frontend de producción, página para compartir, tipos del Worker                                                                                                   |
+| Extremo a extremo                | Reservado en `tests/e2e/`                                 | Flujos de escritorio y operaciones reales de archivos                                                                                                             |
+| Regresión visual                 | Reservado en `tests/visual/`                              | Estabilidad de tema y diseño                                                                                                                                      |
+| Validación manual en vivo        | Windows, Linux, Google Drive, Cloudflare, TURN            | Consentimiento OAuth, sincronización real, señalización desplegada, redes restrictivas                                                                            |
 
 ## Comandos y resultados esperados
 
 Ejecuta todos los comandos desde la raíz del repositorio.
 
-| Comando           | Resultado esperado                                                      | Estado actual de Fase 0                                                                     |
-| ----------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `pnpm test`       | La suite de Vitest pasa y termina con código 0.                         | Pasa.                                                                                       |
-| `cargo test`      | Las pruebas del workspace de Rust pasan y terminan con código 0.        | Pasan las pruebas de vault, registro, sistema de archivos y serialización de `souris-core`. |
-| `pnpm lint`       | ESLint y Stylelint pasan sin errores.                                   | En estabilización; corrige problemas nuevos en lugar de añadirlos.                          |
-| `pnpm build`      | TypeScript pasa y Vite escribe `dist/`.                                 | Incompleto hasta que se conecten el punto de entrada y la integración del frontend.         |
-| `cargo clippy`    | Clippy termina sin advertencias.                                        | Pasa limpio; la CI falla ante cualquier advertencia.                                        |
-| `pnpm i18n:check` | Las claves de inglés y español coinciden y tienen valores no vacíos.    | Pasa.                                                                                       |
-| `pnpm docs:check` | Existen los pares raíz y de `docs/`, y los enlaces relativos resuelven. | Pasa cuando ambos idiomas están completos.                                                  |
+| Comando                                                          | Resultado esperado                                                     | Estado actual                                        |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- |
+| `pnpm test`                                                      | La suite de Vitest pasa y termina con código 0.                        | Pasa; 367 pruebas y 1 fallo esperado en 34 archivos. |
+| `pnpm test:watch`                                                | Vitest sigue en marcha y repite las pruebas afectadas.                 | Comando de desarrollo.                               |
+| `pnpm test:coverage`                                             | Vitest escribe cobertura V8.                                           | Comando de desarrollo.                               |
+| `cargo test --workspace --locked`                                | Todas las pruebas de Rust pasan y terminan con código 0.               | Pasa; 352 pruebas.                                   |
+| `pnpm lint`                                                      | ESLint y Stylelint pasan sin errores.                                  | Pasa.                                                |
+| `pnpm typecheck`                                                 | TypeScript pasa sin errores.                                           | Pasa.                                                |
+| `pnpm build`                                                     | TypeScript pasa y Vite escribe `dist/`.                                | Pasa.                                                |
+| `cargo fmt --all -- --check`                                     | El formato de Rust está limpio.                                        | Pasa en la CI.                                       |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | Clippy termina sin avisos.                                             | Pasa en la CI.                                       |
+| `pnpm i18n:check`                                                | Las claves inglés/español coinciden y los valores no están vacíos.     | Pasa.                                                |
+| `pnpm docs:check`                                                | Los pares raíz y de `docs/` existen y los enlaces relativos resuelven. | Pasa cuando ambos idiomas están completos.           |
+| `pnpm --dir share typecheck`                                     | TypeScript de la página para compartir pasa.                           | Pasa.                                                |
+| `pnpm --dir share build`                                         | TypeScript pasa y Vite escribe `share/dist`.                           | Pasa; los avisos de chunks grandes son esperados.    |
+| `pnpm --dir infra/cloudflare typecheck`                          | TypeScript del Worker pasa.                                            | Pasa.                                                |
+| `pnpm --dir infra/cloudflare test`                               | Las pruebas del protocolo del Worker pasan.                            | Pasa; 22 pruebas.                                    |
 
-Una comprobación en rojo no es motivo para ignorarla. Registra el primer error, confirma si es una carencia conocida de la Fase 0 y evita introducir fallos nuevos.
+Un check rojo no es motivo para ignorarlo. Registra el primer error y evita introducir fallos nuevos.
 
 ## Pruebas de Rust
 
-Las pruebas de Rust cubren el núcleo implementado:
+El workspace de Rust cubre el backend implementado.
+
+### `souris-core`
 
 - Crear un vault escribe el marcador y las carpetas de contenido.
-- Los IDs de vault son UUID v4 y se conservan al mover.
-- Los nombres se limpian, se limitan en longitud y se validan.
+- Los IDs de vault son UUID v4 y sobreviven a un movimiento.
+- Los nombres se recortan, limitan y validan.
 - Se permiten directorios existentes no vacíos y checkouts de Git.
-- Se rechazan vaults existentes, archivos como raíz, marcadores malformados y versiones de formato no soportadas.
-- Mover un vault conserva el contenido, rechaza destinos inseguros y verifica copias entre sistemas de archivos.
-- Los archivos de registro cargan, guardan, ordenan de forma determinista y rechazan JSON malformado.
-- Las escrituras atómicas crean directorios padre, sobrescriben archivos completos, conservan bytes y no dejan archivos temporales.
-- Las pruebas de serialización y de propiedades protegen la salida estable.
+- Se rechazan vaults existentes, archivos como raíz, marcadores malformados, versiones no soportadas y marcadores simbólicos.
+- Mover un vault copia contenido, verifica hashes, rechaza destinos inseguros y conserva el ID del marcador.
+- Los archivos de registro cargan, guardan, ordenan de forma determinista y rechazan JSON malformado o IDs inválidos.
+- Las escrituras atómicas crean directorios padre, sobrescriben archivos completos, conservan bytes y no dejan temporales.
+- Las notas crean slugs seguros, admiten carpetas, normalizan saltos de línea, listan de forma determinista, detectan conflictos de hash y se mueven a la papelera.
+- Se rechazan recorrido de rutas, rutas absolutas, rutas de unidad de Windows, puntos/espacios finales y enlaces simbólicos que escapan.
+- Los dibujos y lienzos validan JSON y extensiones, aplican el límite de 64 MiB, detectan conflictos de mtime, listan los más recientes primero y borran a la papelera.
+- El análisis Markdown cubre frontmatter, encabezados, enlaces wiki, enlaces Markdown, etiquetas, alias, bloques de código y frontmatter malformado.
+- La indexación FTS5 cubre reconstrucción, actualización incremental, borrado, búsqueda insensible a acentos, fragmentos escapados, backlinks, etiquetas, alias y datos de grafo.
+- Las pruebas de propiedades protegen la serialización estable y la normalización de rutas.
 
-Las pruebas usan directorios `tempfile` y nunca tocan un vault real de usuario.
+### `souris-drive`
+
+- La generación PKCE coincide con el vector de prueba RFC 7636.
+- Las URL de autorización incluyen acceso offline, consentimiento, estado y PKCE S256.
+- La validación de redirección loopback solo acepta `127.0.0.1` o `localhost` con puerto explícito y rechaza fragmentos, userinfo, HTTPS y otros hosts.
+- Se cubren el análisis de tokens, la fusión tras refresco, el margen de expiración y la redacción de secretos.
+- Las pruebas HTTP de Drive usan `wiremock` para listar, subir, actualizar, descargar, cambios, papelera, reintentos y errores.
+- Las decisiones de sincronización cubren solo local, solo remoto, idéntico, cambios en un lado, conflictos en ambos, borrados, archivos remotos en papelera y respaldo por marcas de tiempo.
+- Los nombres de conflicto son portables, limitados, saneados y únicos.
+- Las pruebas de manifiesto y serialización usan instantáneas de `insta`.
+
+### `src-tauri`
+
+- Los helpers de comandos de vault, notas, dibujos, lienzos, búsqueda y backlinks se prueban con directorios temporales.
+- El inicio restaura el último vault abierto y reconstruye un índice ausente.
+- Un registro dañado se conserva antes de que la app empiece vacía.
+- Se cubren ajustes de Drive, fusión de tokens, OAuth loopback, validación de selección y flujos de sincronización en memoria.
+- Las pruebas de sincronización de Drive confirman que Git, caché, índice y papelera nunca se suben.
+
+Las pruebas usan directorios temporales y nunca tocan un vault real ni el llavero.
 
 ## Pruebas del frontend
 
-La suite del frontend usa Vitest con jsdom y Testing Library. Está pensada para cubrir:
+La suite del frontend usa Vitest con jsdom y Testing Library. Cubre:
 
 - Resolución y persistencia del tema.
-- Paridad de claves de idioma y comportamiento de respaldo.
-- Estados de componentes, etiquetas accesibles, teclado y estados deshabilitado/cargando.
-- Comportamiento de las pantallas de bienvenida y espacio de trabajo con props sintéticas.
-- Errores del límite de Tauri cuando se ejecuta fuera del host de escritorio.
+- Paridad de claves de idioma y comportamiento del idioma.
+- Renderizado de botones, inputs, diálogos, tooltips, botones de icono y fragmentos.
+- Comportamiento de la barra de título y la barra lateral, incluidos los menús de vault.
+- Bienvenida, espacio de notas, lista de notas, editor, panel lateral, diálogos de crear/borrar y estados de guardado.
+- Espacios de trabajo de dibujos y lienzos.
+- Ajustes de colaboración, análisis de salas, construcción de URL y estados del diálogo de colaboración.
+- Mapeo de la API de Drive, claves de error, helpers de selección, formato de bytes/fechas e interfaz del espacio de Drive.
+- Análisis y serialización de escenas de dibujos y lienzos.
+- Errores del límite de Tauri fuera del host de escritorio.
 
-Mockea la API de Tauri en lugar de invocar comandos reales en las pruebas de componentes. No dependas de la red, de archivos reales ni del directorio home del usuario.
+Simula la API de Tauri en lugar de invocar comandos reales en las pruebas de componentes. No dependas de la red, archivos reales, el llavero ni la carpeta personal del usuario.
 
-## Qué probar al añadir funciones
+## Pruebas del Worker
 
-### Ciclo de vida del vault
+`infra/cloudflare/test/protocol.test.ts` prueba la capa pura del protocolo sin Miniflare ni un Durable Object en vivo:
 
-Cubre crear, abrir, detectar, mover y recuperar. Incluye errores de permisos, rutas ausentes, destinos de movimiento no vacíos, nombres inválidos y corrupción del marcador. Verifica la ruta del registro y el vault activo después de cada operación.
+- Validación de IDs de sala y extracción de rutas.
+- Análisis JSON y códigos de cierre para mensajes inválidos, binarios y demasiado grandes.
+- La validación de temas limita publicar y suscribirse al tema propio de la sala.
+- Las actualizaciones de suscripción aplican el límite de temas.
+- El fan-out incluye solo a los clientes suscritos.
+- El límite de publicación usa una ventana fija.
+- Los IDs de sala se extraen de las rutas de señalización.
 
-### Escrituras y serialización
+Un despliegue en vivo todavía necesita una comprobación manual de la ruta del Worker, el enlace del Durable Object, la actualización WebSocket, el enrutado de Pages y el dominio propio.
 
-Verifica bytes deterministas, reemplazo atómico, saltos de línea finales y conservación de archivos no relacionados. Comprueba que los índices, cachés y estado de sync nunca aparecen dentro del vault.
+## Comprobaciones de la página para compartir
 
-### Búsqueda
+`share` no tiene suite de pruebas unitarias. La CI ejecuta TypeScript y una compilación de producción, y sube `share/dist`. El análisis de salas de la página no tiene cobertura de Playwright todavía; haz comprobaciones manuales con dos navegadores después de cambiar algo.
 
-Indexa un vault temporal, reconstruye desde cero, borra y vuelve a indexar, y consulta contenido Unicode. Verifica que borrar el índice no elimina archivos del usuario.
+## Comprobaciones manuales aún necesarias
 
-### Sincronización con Drive
-
-Usa una API de Drive falsa y tokens sintéticos. Cubre subida/descarga selectiva, borrado remoto, conflictos, sincronización interrumpida y refresco de tokens. Nunca uses credenciales reales en las pruebas.
-
-### Colaboración
-
-Prueba la convergencia de documentos Yjs con independencia de WebRTC. Cubre reconexión, actualizaciones duplicadas, mensajes malformados y manejo de claves de sala. Hacen falta pruebas manuales con dos pares para el comportamiento real de WebRTC y TURN.
-
-### Editores y lienzos
-
-Pruebas de ida y vuelta para Markdown, escenas de Excalidraw y JSON de lienzos. Cubre escapado, documentos grandes y archivos creados por versiones anteriores.
+- Crear, abrir, cambiar, mover, quitar y cerrar un vault en Windows y Linux.
+- Confirmar que el marcador y las carpetas de contenido se crean en la ubicación esperada.
+- Confirmar que los errores de permisos producen mensajes útiles.
+- Cambiar temas e idiomas.
+- Minimizar, maximizar, restaurar y cerrar desde la barra de título propia.
+- Trabajar sin conexión y confirmar que las funciones locales siguen funcionando.
+- Crear y editar notas, dibujos y lienzos con guardado automático y manejo de conflictos.
+- Conectar una cuenta real de Google, conceder `drive.file`, subir, descargar, borrar y resolver cada tipo de conflicto.
+- Desplegar el Worker y Pages en un dominio propio; unirse desde escritorio y navegador; comprobar reconexiones y limpieza por inactividad.
+- Probar redes restrictivas con y sin TURN.
+- Verificar archivos grandes y el límite de transferencia de 64 MiB.
+- Verificar que las funciones de red opcionales están inactivas hasta activarlas explícitamente.
 
 ## Datos de prueba y privacidad
 
 - Usa directorios temporales y nombres sintéticos.
-- Nunca copies un vault real al repositorio ni a un fixture de pruebas.
-- Nunca confirmes tokens OAuth, claves de sala, notas personales ni datos de producción.
-- No hagas que las pruebas dependan del directorio home de una persona.
-- Limpia los recursos temporales incluso cuando una prueba falla.
-- Redacta secretos en la salida de errores y en las capturas.
-
-## Comprobaciones manuales de escritorio
-
-Cuando el host de Tauri esté conectado, verifica:
-
-- Crear, abrir, detectar, mover y recuperar un vault en Windows y Linux.
-- Confirmar que el marcador y las carpetas de contenido se crean en la ubicación esperada.
-- Confirmar que los errores de permisos producen un mensaje útil.
-- Cambiar entre temas claro/oscuro y ambos idiomas.
-- Minimizar, maximizar, restaurar y cerrar desde la barra de título propia.
-- Trabajar sin conexión y confirmar que las funciones locales siguen funcionando.
-- Confirmar que las funciones de red opcionales están inactivas hasta que se activen explícitamente.
+- Nunca copies un vault real al repositorio ni a un fixture.
+- Nunca confirmes tokens OAuth, claves de sala, notas personales, dominios de producción ni secretos de cliente.
+- No hagas que las pruebas dependan de la carpeta personal del desarrollador ni del llavero del sistema.
+- Limpia recursos temporales incluso cuando una prueba falle.
+- Redacta secretos y contenido personal de la salida de fallos y las capturas.
 
 ## Resolución de problemas
 
-| Síntoma                                                          | Causa probable                                                         | Acción                                                                             |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `pnpm test` no encuentra pruebas                                 | Vitest no encuentra archivos que coincidan con su patrón.              | Confirma que las pruebas terminan en `.test.ts` o `.test.tsx` y están bajo `src/`. |
-| Una prueba de componente falla al añadir comportamiento de Tauri | La prueba invoca el límite real de Tauri.                              | Mockea el módulo de Tauri o prueba el comportamiento puro de la interfaz.          |
-| Avisos de `act` en React                                         | Hay actualizaciones de estado fuera de los helpers de Testing Library. | Usa `findBy*`, `waitFor` o `userEvent` según corresponda.                          |
-| `cargo test` no encuentra un manifiesto                          | No estás en la raíz del repositorio.                                   | Ejecútalo desde el directorio que contiene `Cargo.toml`.                           |
-| Clippy muestra advertencias                                      | El código actual tiene hallazgos conocidos de nivel advertencia.       | Corrígelos o explica por qué se aplazan; no añadas nuevos.                         |
-| `pnpm docs:check` informa de un enlace roto                      | Una ruta relativa o un par de archivos es incorrecto.                  | Corrige el enlace o añade el par de idioma que falta.                              |
-| `pnpm i18n:check` informa de una clave ausente                   | Se actualizó un idioma sin el otro.                                    | Añade la clave a ambos archivos de idioma.                                         |
+| Síntoma                                                            | Causa probable                                                         | Acción                                                                              |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm test` no informa de pruebas                                  | Vitest no encuentra archivos que coincidan con su patrón.              | Confirma que los archivos terminan en `.test.ts` o `.test.tsx` y están bajo `src/`. |
+| Una prueba de componente falla tras añadir comportamiento de Tauri | La prueba invoca el límite real de Tauri.                              | Simula el módulo de Tauri o prueba el comportamiento puro de la interfaz.           |
+| Avisos de `act` en React                                           | Hay actualizaciones de estado fuera de los helpers de Testing Library. | Usa `findBy*`, `waitFor` o `userEvent`.                                             |
+| `cargo test` no encuentra un manifiesto                            | No estás en la raíz del repositorio.                                   | Ejecútalo desde el directorio que contiene `Cargo.toml`.                            |
+| Clippy informa de avisos                                           | Se introdujo un lint nuevo o código sin usar.                          | Corrige el aviso; la CI trata los avisos como errores.                              |
+| Las pruebas de Drive intentan HTTP real                            | Una prueba no usa el cliente inyectado o el servidor simulado.         | Usa `wiremock` o el backend en memoria.                                             |
+| `pnpm docs:check` informa de un enlace roto                        | Una ruta relativa o un par de archivos es incorrecto.                  | Corrige el enlace o añade el par de idioma que falta.                               |
+| `pnpm i18n:check` informa de una clave ausente                     | Se actualizó un idioma sin el otro.                                    | Añade la clave a ambos archivos de idioma.                                          |
+| La compilación de share avisa de chunks grandes                    | Excalidraw y las dependencias de diagramas son grandes.                | Es esperado; valora mejorar el code splitting sin cambiar el comportamiento.        |
 
 Consulta [Desarrollo](development.md) para las convenciones y [Primeros pasos](getting-started.md) para la resolución de problemas de instalación.

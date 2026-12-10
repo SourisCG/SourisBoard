@@ -1,69 +1,91 @@
 # SourisBoard
 
-SourisBoard is a local-first knowledge and whiteboard app for Windows and Linux. Notes, drawings, and canvases live in a plain folder that you own; the app adds editing, search, optional Google Drive backup, and live drawing collaboration.
+SourisBoard is a local-first knowledge and whiteboard desktop app for Windows and Linux, built with Tauri 2. Notes, drawings, and canvases live in a plain folder that you own. The app adds Markdown editing, local search, optional Google Drive backup, and live drawing collaboration.
 
 **English** · [Español](README.es.md)
 
-> **Status: Phase 0 in progress.** SourisBoard is not ready for daily use or production data. "Done" below means the foundation exists in the repository, not that a feature has shipped.
+> **Status: early development.** The features below are implemented in the repository and covered by automated tests where applicable. There are no installers, signed builds, or automatic updates yet. Do not treat development builds as a production backup or use them for sensitive data without your own backups.
 
-## What SourisBoard aims to be
+## Features
 
-SourisBoard is designed as a calm workspace for thinking and drawing:
+| Area          | What exists today                                                                                                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vaults        | Create a vault in the default location or a chosen folder, open an existing vault, switch between recent vaults, move a vault, remove it from the registry, and close it. Startup restores the last opened vault. |
+| Notes         | Milkdown Crepe Markdown editor, autosave, conflict detection, manual save, recoverable deletion, English/Spanish UI, and light/dark themes.                                                                       |
+| Search        | Local SQLite FTS5 index outside the vault, accent-insensitive search, safe highlighted snippets, backlinks, and tags.                                                                                             |
+| Drawings      | Excalidraw editor for `.excalidraw` scenes, autosave, conflict detection, and recoverable deletion.                                                                                                               |
+| Canvases      | React Flow board for `.canvas.json` files with note and drawing cards, connections, selection, and autosave.                                                                                                      |
+| Collaboration | Yjs documents over WebRTC (`y-webrtc`), room URLs, desktop create/join UI, a static share page, and Cloudflare Worker/Durable Object signaling.                                                                   |
+| Google Drive  | OAuth PKCE loopback flow with the `drive.file` scope, OS keychain token storage, selective two-way sync, conflict copies, and a Drive workspace.                                                                  |
+| Desktop shell | Custom titlebar, Tauri 2 host, Rust command boundary, Radix primitives, CSS Modules, and design tokens.                                                                                                           |
+| Quality       | Frontend, Rust, and Worker tests; i18n and documentation parity checks; CI for web, share, Worker, Rust, and dependency policy.                                                                                   |
 
-- Write notes in portable Markdown.
-- Sketch and diagram with Excalidraw.
-- Organize ideas on React Flow canvases.
-- Find everything with a local SQLite FTS5 index.
-- Back up selected content to a personal Google Drive.
-- Collaborate on drawings live, directly between peers.
+## Not yet done
 
-The target is a desktop app that works offline first and treats the cloud as optional.
+- Windows/Linux installers, code signing, and an updater.
+- Playwright end-to-end tests and visual regression tests.
+- Embedding Excalidraw drawings inside notes.
+- A graph view.
+- Full live validation of Google Drive, Cloudflare deployment, and TURN.
+- Note rename/move, file watching for external edits, and completed Favorites/Tags collection screens.
 
-## Current status
+Favorites and Tags appear in the sidebar, but those collection screens are placeholders; tags are available in the note side panel.
 
-| Area                       | Status      | Details                                                                                                                                                                  |
-| -------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Frontend design foundation | Done        | React and TypeScript UI foundation, design tokens, base components, custom titlebar shell, onboarding and workspace screens, English/Spanish strings, light/dark themes. |
-| Core vault primitives      | Done        | `souris-core` implements vault markers, create/open/detect/move, an external vault registry, deterministic atomic writes, and unit/integration tests.                    |
-| Bilingual documentation    | Done        | English and Spanish README, contributor, security, changelog, and `docs/` pages.                                                                                         |
-| Desktop integration        | In progress | Tauri 2 host, Rust command bridge, frontend entry point, and the end-to-end app shell are still being wired.                                                             |
-| Notes, drawings, canvases  | Planned     | Milkdown, Excalidraw, and React Flow are part of the product design but are not integrated yet.                                                                          |
-| Search                     | Planned     | The SQLite FTS5 index is planned and will live outside the vault.                                                                                                        |
-| Google Drive sync          | Planned     | Bidirectional, selective sync with OAuth PKCE and the `drive.file` scope.                                                                                                |
-| Live collaboration         | Planned     | P2P WebRTC with Yjs, own rooms, Cloudflare signaling, static share page, optional TURN.                                                                                  |
-| Packaging and releases     | Planned     | No Windows/Linux installers or signed builds are available.                                                                                                              |
+## Quick start
 
-## Product principles
+Prerequisites:
 
-- **Local-first.** The app must remain useful with no account and no network connection.
-- **Plain files.** A vault is a normal folder of Markdown, Excalidraw, and JSON files.
-- **Git-friendly.** Writes are deterministic and atomic so diffs reflect real changes.
-- **Optional cloud.** Google Drive backup and live collaboration are opt-in features.
-- **Bilingual.** The app and documentation are maintained in English and Spanish.
-- **Accessible by default.** Radix primitives and keyboard-friendly UI patterns are preferred.
+- Windows 10/11 or Linux.
+- Node.js 20 or newer and pnpm.
+- Rust stable.
+- Tauri 2 system dependencies: WebView2 and MSVC build tools on Windows, or the WebKitGTK/GTK development packages on Linux. See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
-## Technology
+```bash
+git clone https://github.com/SourisCG/SourisBoard.git
+cd SourisBoard
+pnpm install
+pnpm tauri dev
+```
 
-| Layer               | Choice                                     | Phase 0 status           |
-| ------------------- | ------------------------------------------ | ------------------------ |
-| Desktop shell       | Tauri 2 + Rust                             | Being wired              |
-| User interface      | React + TypeScript                         | Foundation present       |
-| Styling             | Pure CSS Modules and design tokens         | Foundation present       |
-| Headless primitives | Radix UI                                   | In use for core overlays |
-| Note editor         | Milkdown                                   | Planned                  |
-| Drawings            | Excalidraw                                 | Planned                  |
-| Canvas              | React Flow                                 | Planned                  |
-| Search index        | SQLite FTS5                                | Planned                  |
-| Drive sync          | Google Drive API, OAuth PKCE, `drive.file` | Planned                  |
-| Collaboration       | WebRTC + Yjs                               | Planned                  |
-| Typography          | Poppins + Inter                            | In use                   |
-| Accent              | Violet                                     | In use                   |
+Expected: Vite starts on `http://localhost:1420/` and a SourisBoard desktop window opens. The first Rust build can take several minutes.
 
-The visual direction is AppFlowy-inspired: a quiet surface, a violet accent, light and dark themes, and a custom titlebar rendered in the webview.
+`pnpm dev` starts only the browser development server. Vault, note, drawing, canvas, Drive, and collaboration features require the Tauri desktop host. See [Getting started](docs/en/getting-started.md) for the full setup and troubleshooting guide.
+
+## Manual setup
+
+Two optional features require accounts and configuration outside the repository:
+
+- [Live collaboration](docs/en/collaboration.md): Cloudflare Pages, a Worker with a Durable Object, a custom domain, and optional TURN.
+- [Google Drive](docs/en/google-drive.md): a Google Cloud project, the Drive API, an OAuth consent screen, and a Desktop app OAuth client.
+
+No production domain, client ID, TURN credential, or signing key belongs in the repository.
+
+## Architecture summary
+
+```text
+Tauri webview (React + TypeScript + CSS Modules + Radix)
+  notes, drawings, canvases, Drive workspace, settings
+        │ Tauri commands and events
+Rust backend (src-tauri, souris-core, souris-drive)
+  vault and note files, FTS5 index, OAuth, sync, keychain
+        │                         │
+  Vault folder             App config/data directories
+  portable user files      registry, index, Drive manifest
+
+Collaboration:
+  desktop or share page ── Yjs/y-webrtc ── WebRTC peers
+            └── wss signaling ── Cloudflare Worker/Durable Object
+```
+
+- The webview owns presentation and UI state.
+- Rust owns filesystem and network operations behind Tauri commands.
+- A vault contains only portable content and `.sourisboard/vault.json`.
+- The registry, search index, Drive settings, and sync manifest live outside the vault.
+- The collaboration share page and signaling service are separate from the vault.
+
+See [Architecture](docs/en/architecture.md) for commands, data models, and flows.
 
 ## Vault format
-
-A **vault** is a plain folder that SourisBoard can open. The target layout is:
 
 ```text
 my-vault/
@@ -79,56 +101,65 @@ my-vault/
   .trash/
 ```
 
-- `.sourisboard/vault.json` is the marker that identifies the folder as a vault.
-- `notes/`, `drawings/`, `canvases/`, and `assets/` hold user content.
-- `.trash/` is reserved for recoverable deletions.
-- The SQLite index, sync state, and multi-vault registry live outside the vault in app-managed storage, never inside the vault.
-
-The marker currently stores a stable UUID, the vault name, and the format version. The current core creates the marker and the four content directories; `.trash/` and the index are not implemented yet. See [Architecture](docs/en/architecture.md) for the data model.
+- `.sourisboard/vault.json` is the marker that identifies the folder as a vault. It stores a stable UUID, the vault name, and format version `1`.
+- Notes are Markdown files. New notes start with an `# H1` title.
+- Drawings are Excalidraw JSON scenes.
+- Canvases are SourisBoard JSON documents with `nodes` and `edges`.
+- Deleted notes, drawings, and canvases move into `.trash/<timestamp>/...` instead of being erased.
+- The SQLite index, registry, Drive settings, and Drive manifest are app-managed state and never live inside the vault.
 
 ## Documentation
 
 | English                                       | Español                                      |
 | --------------------------------------------- | -------------------------------------------- |
 | [Getting started](docs/en/getting-started.md) | [Primeros pasos](docs/es/getting-started.md) |
+| [User guide](docs/en/user-guide.md)           | [Guía de usuario](docs/es/user-guide.md)     |
 | [Architecture](docs/en/architecture.md)       | [Arquitectura](docs/es/architecture.md)      |
 | [Development](docs/en/development.md)         | [Desarrollo](docs/es/development.md)         |
 | [Testing](docs/en/testing.md)                 | [Pruebas](docs/es/testing.md)                |
+| [Collaboration](docs/en/collaboration.md)     | [Colaboración](docs/es/collaboration.md)     |
+| [Google Drive](docs/en/google-drive.md)       | [Google Drive](docs/es/google-drive.md)      |
 | [Roadmap](docs/en/roadmap.md)                 | [Hoja de ruta](docs/es/roadmap.md)           |
 | [Contributing](CONTRIBUTING.md)               | [Contribuir](CONTRIBUTING.es.md)             |
 | [Security](SECURITY.md)                       | [Seguridad](SECURITY.es.md)                  |
 | [Changelog](CHANGELOG.md)                     | [Registro de cambios](CHANGELOG.es.md)       |
 
-Documentation is maintained in matching English/Spanish pairs. If you change one language, update the other in the same pull request.
+Documentation is maintained in matching English/Spanish pairs. If you change one language, update the other in the same pull request. Run `pnpm docs:check` before opening a pull request.
 
-## Development quick start
+## Development checks
 
-Prerequisites: Node.js 20 or newer and pnpm. Rust stable and the Tauri 2 system dependencies are required once the desktop host is wired.
-
-```bash
-git clone https://github.com/SourisCG/SourisBoard.git
-cd SourisBoard
-pnpm install
-pnpm dev
-```
-
-`pnpm dev` starts the Vite dev server on port 1420. The full desktop app is not runnable yet.
-
-Common checks:
+Run from the repository root:
 
 ```bash
-pnpm build
 pnpm lint
+pnpm typecheck
 pnpm test
-cargo test
-cargo clippy
+pnpm build
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+pnpm i18n:check
+pnpm docs:check
 ```
 
-Rust commands currently cover the `souris-core` workspace only. Tauri integration is still being wired, and some frontend checks may fail while Phase 0 is in progress. See [Development](docs/en/development.md) and [Testing](docs/en/testing.md) for the current baseline and troubleshooting.
+Additional checks:
+
+```bash
+pnpm --dir share build
+pnpm --dir infra/cloudflare typecheck
+pnpm --dir infra/cloudflare test
+cargo fmt --all -- --check
+```
+
+At the time of this update, the suites contain 367 passing frontend tests plus 1 expected failure in 34 files, 352 Rust tests in the workspace, and 22 Worker protocol tests. Update these numbers when the suites change. See [Testing](docs/en/testing.md) for the strategy and current limitations.
 
 ## Security and privacy
 
-SourisBoard is designed to keep your data local. A vault is not encrypted by the app, so anyone with access to the folder can read it. The search index can contain note text and must be protected with the app data directory. Network access is limited to optional features such as Google Drive sync and live collaboration. To report a vulnerability, follow [SECURITY.md](SECURITY.md); do not open a public issue with exploit details.
+- SourisBoard is local-first. A vault is not encrypted by the app, so anyone with filesystem access can read it.
+- The search index and Drive manifest can contain note text or file names. Protect the app configuration and data directories like user content.
+- Google Drive tokens are stored in the OS keychain, not in a vault. `drive.file` grants access only to files the app creates or the user explicitly opens with it.
+- Room keys travel in the URL fragment (`#...`) and are used as the `y-webrtc` room password. Treat room links as sensitive capability URLs.
+- No analytics or telemetry are included.
+- To report a vulnerability, follow [SECURITY.md](SECURITY.md). Do not open a public issue with exploit details.
 
 ## License
 

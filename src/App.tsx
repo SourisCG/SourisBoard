@@ -4,6 +4,9 @@ import { TitleBar } from "@/components/TitleBar";
 import { Sidebar } from "@/components/Sidebar";
 import type { SidebarSection } from "@/components/Sidebar";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { Dialog } from "@/components/Dialog";
+import { Button } from "@/components/Button";
+import { IconButton } from "@/components/IconButton";
 import { Onboarding } from "@/pages/Onboarding";
 import { Workspace } from "@/pages/Workspace";
 import {
@@ -14,7 +17,8 @@ import { CanvasWorkspace } from "@/pages/CanvasWorkspace";
 import { DriveWorkspace } from "@/pages/DriveWorkspace";
 import { UiLab } from "@/pages/UiLab";
 import type { OpenDocumentRequest } from "@/lib/documents";
-import { Star, Tag } from "lucide-react";
+import { LoaderCircle, Star, Tag, X } from "lucide-react";
+import { cx } from "@/lib/cx";
 import { useTheme } from "@/lib/theme";
 import {
   errorCode,
@@ -29,8 +33,10 @@ const ERROR_KEYS: Record<string, string> = {
   vault_exists: "vaultExists",
   vault_not_found: "vaultNotFound",
   invalid_vault: "invalidVault",
+  invalid_name: "invalidVaultName",
   permission_denied: "permissionDenied",
   path_not_found: "pathNotFound",
+  io_error: "vaultIoError",
   not_tauri: "notTauri",
 };
 
@@ -49,14 +55,36 @@ function upsertVault(list: VaultSummary[], vault: VaultSummary): VaultSummary[] 
   return next;
 }
 
+function replaceVault(list: VaultSummary[], vault: VaultSummary): VaultSummary[] {
+  if (!list.some((item) => item.id === vault.id)) {
+    return upsertVault(list, vault);
+  }
+  return list.map((item) => (item.id === vault.id ? vault : item));
+}
+
+interface VaultActionOptions {
+  successKey?: string;
+  notifyOnCancel?: boolean;
+  refreshList?: boolean;
+}
+
+interface VaultActionResult {
+  ok: boolean;
+  vault: VaultSummary | null;
+}
+
 export function App() {
   const { t } = useTranslation();
   const { preference, setPreference } = useTheme();
+  const isLab = new URLSearchParams(window.location.search).get("lab") === "1";
   const [vaults, setVaults] = useState<VaultSummary[]>([]);
   const [activeVault, setActiveVault] = useState<VaultSummary | null>(null);
   const [defaultPath, setDefaultPath] = useState<string | null>(null);
+  const [booting, setBooting] = useState(isTauri && !isLab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successKey, setSuccessKey] = useState<string | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [section, setSection] = useState<SidebarSection>("notes");
   const [newNoteRequest, setNewNoteRequest] = useState(0);
@@ -66,57 +94,142 @@ export function App() {
   );
   const [drawingOpenRequest, setDrawingOpenRequest] =
     useState<OpenDocumentRequest | null>(null);
+  const notesRef = useRef<DocumentWorkspaceHandle>(null);
   const drawingsRef = useRef<DocumentWorkspaceHandle>(null);
   const canvasesRef = useRef<DocumentWorkspaceHandle>(null);
+  const busyRef = useRef(false);
   const openRequestNonceRef = useRef(0);
   const pendingNewNoteRef = useRef(false);
   const pendingSearchRef = useRef(false);
 
-  const isLab = new URLSearchParams(window.location.search).get("lab") === "1";
-
   useEffect(() => {
-    if (!isTauri) {
+    if (!isTauri || isLab) {
+      setBooting(false);
       return;
     }
     let disposed = false;
     void (async () => {
+      let restored: VaultSummary | null = null;
       try {
-        const [list, path] = await Promise.all([
+        restored = await vaultApi.getActiveVault();
+      } catch (cause) {
+        const code = errorCode(cause);
+        if (!disposed && code !== "not_tauri") {
+          setError(toErrorKey(code));
+        }
+      }
+
+      try {
+        const [listResult, pathResult] = await Promise.allSettled([
           vaultApi.listVaults(),
           vaultApi.getDefaultVaultPath(),
         ]);
-        if (!disposed) {
-          setVaults(list);
-          setDefaultPath(path);
+        if (disposed) {
+          return;
         }
-      } catch (cause) {
+
+        if (listResult.status === "fulfilled") {
+          const list = Array.isArray(listResult.value) ? listResult.value : [];
+          setVaults(restored ? upsertVault(list, restored) : list);
+        } else {
+          setError(toErrorKey(errorCode(listResult.reason)));
+          if (restored) {
+            setVaults((current) => upsertVault(current, restored));
+          }
+        }
+
+        if (pathResult.status === "fulfilled") {
+          setDefaultPath(pathResult.value);
+        } else {
+          setError(toErrorKey(errorCode(pathResult.reason)));
+        }
+
+        if (restored) {
+          setActiveVault(restored);
+        }
+      } finally {
         if (!disposed) {
-          setError(toErrorKey(errorCode(cause)));
+          setBooting(false);
         }
       }
     })();
     return () => {
       disposed = true;
     };
+  }, [isLab]);
+
+  useEffect(() => {
+    if (!successKey) {
+      return;
+    }
+    const timer = window.setTimeout(() => setSuccessKey(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [successKey]);
+
+  useEffect(() => {
+    setNoteOpenRequest(null);
+    setDrawingOpenRequest(null);
+  }, [activeVault?.id, activeVault?.path]);
+
+  const flushSection = useCallback(async (target: SidebarSection) => {
+    if (target === "notes") {
+      return (await notesRef.current?.flush()) ?? true;
+    }
+    if (target === "drawings") {
+      return (await drawingsRef.current?.flush()) ?? true;
+    }
+    if (target === "canvases") {
+      return (await canvasesRef.current?.flush()) ?? true;
+    }
+    return true;
   }, []);
 
   const runVaultAction = useCallback(
-    async (action: () => Promise<VaultSummary | null>) => {
+    async (
+      action: () => Promise<VaultSummary | null>,
+      options: VaultActionOptions = {},
+    ): Promise<VaultActionResult> => {
+      if (busyRef.current) {
+        return { ok: false, vault: null };
+      }
+      busyRef.current = true;
       setBusy(true);
       setError(null);
+      setSuccessKey(null);
       try {
+        if (!(await flushSection(section))) {
+          return { ok: false, vault: null };
+        }
+
         const vault = await action();
         if (vault) {
           setActiveVault(vault);
           setVaults((current) => upsertVault(current, vault));
+          if (options.refreshList) {
+            try {
+              const list = await vaultApi.listVaults();
+              if (Array.isArray(list)) {
+                setVaults(replaceVault(list, vault));
+              }
+            } catch {
+              // The local list already contains the updated vault.
+            }
+          }
         }
+
+        if ((vault || options.notifyOnCancel) && options.successKey) {
+          setSuccessKey(options.successKey);
+        }
+        return { ok: true, vault };
       } catch (cause) {
         setError(toErrorKey(errorCode(cause)));
+        return { ok: false, vault: null };
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
-    [],
+    [flushSection, section],
   );
 
   const createIn = useCallback(
@@ -138,39 +251,98 @@ export function App() {
     if (!defaultPath) {
       return;
     }
-    void runVaultAction(() => createIn(defaultPath));
+    void runVaultAction(() => createIn(defaultPath), {
+      successKey: "vault.created",
+      refreshList: true,
+    });
   }, [createIn, defaultPath, runVaultAction]);
 
   const handleCreateCustom = useCallback(() => {
-    void runVaultAction(async () => {
-      const selected = await pickFolder(defaultPath ?? undefined);
-      return selected ? createIn(selected) : null;
-    });
+    void runVaultAction(
+      async () => {
+        const selected = await pickFolder(defaultPath ?? undefined);
+        return selected ? createIn(selected) : null;
+      },
+      { successKey: "vault.created", refreshList: true },
+    );
   }, [createIn, defaultPath, runVaultAction]);
 
   const handleOpenExisting = useCallback(() => {
-    void runVaultAction(async () => {
-      const selected = await pickFolder(defaultPath ?? undefined);
-      return selected ? vaultApi.openVault(selected) : null;
-    });
+    void runVaultAction(
+      async () => {
+        const selected = await pickFolder(defaultPath ?? undefined);
+        return selected ? vaultApi.openVault(selected) : null;
+      },
+      { successKey: "vault.opened", refreshList: true },
+    );
   }, [defaultPath, runVaultAction]);
 
   const handleOpenVault = useCallback(
     (vault: VaultSummary) => {
-      void runVaultAction(() => vaultApi.openVault(vault.path));
+      void runVaultAction(() => vaultApi.openVault(vault.path), {
+        successKey: "vault.opened",
+        refreshList: true,
+      });
     },
     [runVaultAction],
   );
 
-  const flushSection = useCallback(async (target: SidebarSection) => {
-    if (target === "drawings") {
-      return (await drawingsRef.current?.flush()) ?? true;
+  const handleMoveVault = useCallback(() => {
+    if (!activeVault) {
+      return;
     }
-    if (target === "canvases") {
-      return (await canvasesRef.current?.flush()) ?? true;
+    const id = activeVault.id;
+    void runVaultAction(
+      async () => {
+        const selected = await pickFolder(defaultPath ?? undefined);
+        return selected ? vaultApi.moveVault(id, selected) : null;
+      },
+      { successKey: "vault.moved", refreshList: true },
+    );
+  }, [activeVault, defaultPath, runVaultAction]);
+
+  const handleRequestRemove = useCallback(() => {
+    if (!activeVault || busyRef.current) {
+      return;
     }
-    return true;
-  }, []);
+    setRemoveOpen(true);
+  }, [activeVault]);
+
+  const handleConfirmRemove = useCallback(() => {
+    if (!activeVault) {
+      return;
+    }
+    const id = activeVault.id;
+    void (async () => {
+      const result = await runVaultAction(
+        async () => {
+          await vaultApi.removeVault(id);
+          return null;
+        },
+        { successKey: "vault.removed", notifyOnCancel: true },
+      );
+      if (result.ok) {
+        setRemoveOpen(false);
+        setActiveVault(null);
+        setVaults((current) => current.filter((item) => item.id !== id));
+      }
+    })();
+  }, [activeVault, runVaultAction]);
+
+  const handleCloseVault = useCallback(() => {
+    if (!activeVault) {
+      return;
+    }
+    void (async () => {
+      const result = await runVaultAction(async () => null, {
+        successKey: "vault.closed",
+        notifyOnCancel: true,
+      });
+      if (result.ok) {
+        setActiveVault(null);
+      }
+    })();
+  }, [activeVault, runVaultAction]);
 
   const handleNavigate = useCallback(
     (next: SidebarSection) => {
@@ -259,25 +431,69 @@ export function App() {
     [nextOpenRequest],
   );
 
+  const noticeIsError = Boolean(activeVault && error);
+  const noticeVisible = Boolean(successKey || noticeIsError);
+
   return (
     <div className={styles.app}>
       <TitleBar vaultName={activeVault?.name} />
+      {noticeVisible ? (
+        <div
+          className={cx(
+            styles.notice,
+            noticeIsError ? styles.noticeError : styles.noticeSuccess,
+          )}
+          role={noticeIsError ? "alert" : "status"}
+        >
+          <span className={styles.noticeText}>
+            {noticeIsError
+              ? t(`errors.${error}`, { defaultValue: t("errors.generic") })
+              : successKey
+                ? t(successKey)
+                : null}
+          </span>
+          <IconButton
+            label={t("common.close")}
+            icon={<X aria-hidden="true" />}
+            size="sm"
+            onClick={() => {
+              setError(null);
+              setSuccessKey(null);
+            }}
+          />
+        </div>
+      ) : null}
       <div className={styles.body}>
         {isLab ? (
           <UiLab />
+        ) : booting ? (
+          <main className={styles.boot} role="status" aria-live="polite">
+            <LoaderCircle className={styles.bootSpinner} aria-hidden="true" />
+            <span>{t("common.loading")}</span>
+          </main>
         ) : activeVault ? (
           <>
             <Sidebar
               vault={activeVault}
+              vaults={vaults}
+              defaultPath={defaultPath || null}
+              busy={busy}
               activeSection={section}
               onNavigate={handleNavigate}
               onOpenSettings={() => setSettingsOpen(true)}
               onNewNote={handleNewNote}
               onSearch={handleSearch}
+              onOpenVault={handleOpenVault}
+              onCreateDefaultVault={handleCreateDefault}
+              onCreateVault={handleCreateCustom}
+              onOpenFolderAsVault={handleOpenExisting}
+              onMoveVault={handleMoveVault}
+              onRemoveVault={handleRequestRemove}
+              onCloseVault={handleCloseVault}
             />
             {section === "drawings" ? (
               <DrawingsWorkspace
-                key={activeVault.id}
+                key={`${activeVault.id}:${activeVault.path}`}
                 ref={drawingsRef}
                 vault={activeVault}
                 openRequest={drawingOpenRequest}
@@ -285,18 +501,20 @@ export function App() {
               />
             ) : section === "canvases" ? (
               <CanvasWorkspace
-                key={activeVault.id}
+                key={`${activeVault.id}:${activeVault.path}`}
                 ref={canvasesRef}
                 vault={activeVault}
                 onOpenNote={handleOpenNoteFromCanvas}
                 onOpenDrawing={handleOpenDrawingFromCanvas}
               />
             ) : section === "drive" ? (
-              <DriveWorkspace key={activeVault.id} />
+              <DriveWorkspace key={`${activeVault.id}:${activeVault.path}`} />
             ) : section === "favorites" || section === "tags" ? (
               <CollectionPlaceholder section={section} />
             ) : (
               <Workspace
+                key={`${activeVault.id}:${activeVault.path}`}
+                ref={notesRef}
                 vault={activeVault}
                 newNoteRequest={newNoteRequest}
                 searchRequest={searchRequest}
@@ -317,6 +535,33 @@ export function App() {
           />
         )}
       </div>
+      <Dialog
+        open={removeOpen && Boolean(activeVault)}
+        onOpenChange={(open) => {
+          if (!open && busy) {
+            return;
+          }
+          setRemoveOpen(open);
+        }}
+        title={t("vault.removeTitle")}
+        description={t("vault.removeDescription", {
+          name: activeVault?.name ?? "",
+        })}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setRemoveOpen(false)}
+              disabled={busy}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button variant="danger" onClick={handleConfirmRemove} loading={busy}>
+              {t("vault.removeConfirm")}
+            </Button>
+          </>
+        }
+      />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

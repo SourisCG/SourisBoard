@@ -2,7 +2,7 @@
 
 [README](README.md) · **English** · [Español](SECURITY.es.md)
 
-SourisBoard is in Phase 0 and has no stable release. This policy describes how to report a vulnerability and which security properties the project is designing for.
+SourisBoard is in early development and has no stable release. This policy describes how to report a vulnerability, the security controls implemented today, and what still needs verification before release.
 
 ## Supported versions
 
@@ -11,7 +11,7 @@ SourisBoard is in Phase 0 and has no stable release. This policy describes how t
 | Unreleased development (`main`) | Security reports are accepted on a best-effort basis |
 | Stable releases                 | None yet                                             |
 
-There is no long-term support window, bug bounty, or guaranteed response time. Do not use Phase 0 builds for sensitive production data.
+There is no long-term support window, bug bounty, or guaranteed response time. Do not use development builds for sensitive production data without your own backups and risk assessment.
 
 ## Reporting a vulnerability
 
@@ -27,7 +27,7 @@ Include:
 - Steps to reproduce, with the smallest reliable example.
 - Affected commit, version, or platform.
 - Whether the issue requires a local attacker, a malicious vault, network access, or a third-party service.
-- Sanitized logs or screenshots. Never include OAuth tokens, room keys, signing keys, or personal note content.
+- Sanitized logs or screenshots. Never include OAuth tokens, room keys, signing keys, client secrets, or personal note content.
 
 We will acknowledge and investigate reports as capacity allows. Please allow time for a fix before public disclosure.
 
@@ -35,71 +35,104 @@ We will acknowledge and investigate reports as capacity allows. Please allow tim
 
 In scope:
 
-- The desktop application and its Tauri boundary.
-- Vault reading, writing, moving, and recovery.
-- The local search index and app-managed state.
-- Google Drive OAuth and sync behavior.
-- Live collaboration, room URLs, signaling, share page, and optional TURN.
-- Repository scripts and documented setup commands.
+- The desktop application, Tauri boundary, capabilities, and CSP.
+- Vault creation, reading, writing, moving, removal, and recovery.
+- Notes, drawings, canvases, path handling, and recoverable deletion.
+- The local search index, registry, Drive settings, and Drive manifest.
+- Google Drive OAuth, token storage, selective sync, and conflict handling.
+- Live collaboration, room URLs, the share page, signaling, and optional TURN.
+- Repository scripts, CI workflows, and documented setup commands.
 - Dependency and supply-chain issues that affect the app.
 
 Out of scope:
 
 - Vulnerabilities in Windows, Linux, Google Drive, Cloudflare, or other third-party services, unless SourisBoard's integration makes them exploitable.
 - Social engineering and physical access to an unlocked device.
-- Denial-of-service against a self-hosted personal setup without a realistic impact on other users.
+- Denial of service against a self-hosted personal setup without a realistic impact on other users.
 - Reports that require modifying the user's operating system or browser.
+- The security of a user's Google account or Cloudflare account outside the app's integration.
 
-## Security and privacy design
+## Implemented controls
 
 ### Local data
 
 - SourisBoard is local-first. A vault is a plain folder and is **not encrypted by the app**. Anyone with filesystem access can read it.
-- The registry, search index, and sync state live outside the vault. The index can contain note text and must be protected like user content.
-- OAuth tokens and other credentials must never be written into a vault. Secure storage design is not finalized.
+- The registry, search index, Drive settings, and Drive manifest live outside the vault in app-managed storage.
+- The search index can contain note text. On Unix, the index directory is created with mode `0700` and the database with mode `0600` where possible.
 - Atomic writes protect against partial documents, not against a compromised operating system or disk.
+- Vault paths are validated as relative paths. Absolute paths, `..`, NUL bytes, Windows drive paths, alternate data stream colons, and trailing dots/spaces are rejected.
+- Symlinks that resolve outside the vault are rejected for notes and documents. Vault and move operations reject symlinked markers, marker directories, content directories, and destination components.
+- Deleted notes, drawings, and canvases move to `.trash/<timestamp>/...` instead of being erased.
+- A corrupt registry is preserved as `vaults.json.corrupt-<timestamp>` before the app starts with an empty registry.
+- Notes are normalized to UTF-8 with LF line endings. Invalid UTF-8 is replaced lossily when read and hashed consistently.
+- Document JSON is validated and limited to 64 MiB before writing.
 
 ### Application boundary
 
-- Filesystem and network operations belong in Rust behind Tauri commands, not in the webview.
-- The Tauri host must validate paths and commands instead of trusting frontend input.
-- Markdown, Excalidraw files, canvas JSON, and imported assets must be treated as untrusted content. HTML rendering and previews require sanitization.
-- Path traversal, symlink handling, and permission errors need explicit review in vault and move operations.
+- Filesystem and network operations are implemented in Rust behind Tauri commands, not in the webview.
+- Tauri capabilities are scoped to the main window, dialog open, and the window controls used by the custom titlebar.
+- The production CSP restricts scripts, styles, images, fonts, connections, objects, framing, and base URLs. The development CSP additionally allows local Vite and WebSocket traffic.
+- The custom titlebar and window controls use Tauri APIs; browser-only development returns `not_tauri` rather than attempting privileged operations.
+- Search snippets and backlink snippets escape note content. Only SourisBoard-added `<mark>` tags are rendered.
+- Note and document paths are checked again at read, write, delete, and move time, not only at creation.
+- A single-instance plugin focuses the existing window instead of starting a second desktop process.
 
 ### Google Drive
 
-- The planned OAuth flow uses PKCE and the `drive.file` scope.
-- `drive.file` limits access to files the app creates or the user explicitly opens with it. It is not a general Drive permission.
-- A desktop OAuth client must not embed a client secret.
-- Sync must be selective, and users must be able to understand what is uploaded.
-- Never commit OAuth client secrets, refresh tokens, or test-account credentials.
+- OAuth uses the authorization-code flow with PKCE S256 and a random `state` value.
+- The requested scope is only `https://www.googleapis.com/auth/drive.file`.
+- The loopback redirect accepts only `http://127.0.0.1:<port>` or `http://localhost:<port>`, with no fragment or userinfo, and validates the state before exchanging the code.
+- The app requires only a client ID. A client secret is not required, is not stored by the app, and must never be committed.
+- Access and refresh tokens are stored in the OS keychain under the `sourisboard-drive` service. Token debug output is redacted.
+- Tokens are refreshed when they are expired or within 60 seconds of expiry. A refresh response that omits the refresh token does not erase the existing one.
+- Disconnect deletes the keychain entry but does not delete Drive files.
+- Sync is selective and manual. It does not run a background daemon or scan unrelated Drive files.
+- Sync uses MD5 and timestamps to detect changes. Conflicting content creates a copy instead of silently overwriting either version.
+- Deletions propagate only when the surviving copy still matches the last synced base.
+- Local files removed by sync move to `.trash/`; remote removals use the Drive trash.
+- Transfers are limited to 64 MiB per file in memory.
+- Git metadata, `.trash`, `.sourisboard`, configured cache paths, indexes, and temporary files are excluded from sync.
+- Drive manifests and settings stay outside the vault.
 
 ### Live collaboration
 
-- The planned room URL is `https://<domain>/r/<roomId>#<roomKey>`. The key is carried in the URL fragment.
-- The static share page and signaling service are planned for Cloudflare Pages and a Worker/Durable Object.
-- Signaling and TURN introduce network metadata. Treat room links as sensitive and do not post them publicly.
-- Room-key handling, authorization, encryption claims, and abuse controls still require a security review. Do not use collaboration for sensitive content until that review is complete.
+- The room URL is `https://<domain>/r/<roomId>#<roomKey>`. The key travels in the URL fragment, not in an HTTP request path or signaling WebSocket URL.
+- `y-webrtc` derives signaling encryption from the room password.
+- WebRTC data channels use DTLS.
+- The static share page has a strict CSP, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and restrictive permissions. It has no analytics, accounts, cookies, or third-party HTTP integrations.
+- The Worker validates room IDs, rejects non-WebSocket requests to the signaling route, validates message shape and topics, and enforces:
+  - 64 KiB maximum message size.
+  - 8 topics per message and per connection.
+  - 32 connections per room.
+  - 240 publishes per 10 seconds per connection.
+  - 12-hour idle cleanup with Durable Object alarms.
+- The Worker uses a SHA-256 digest of the room ID for `idFromName` and does not log signaling payloads or room keys.
+- The share page and Worker must share the same origin for `wss://` signaling.
 
 ### Dependencies and releases
 
-- Keep `pnpm-lock.yaml` and Cargo lock data under review.
-- Do not add dependencies without a clear need.
-- Release artifacts must be built from reviewed source.
-- Code-signing private keys, Cloudflare secrets, TURN credentials, and OAuth credentials must stay outside the repository.
+- `pnpm-lock.yaml` and `Cargo.lock` are committed.
+- CI runs `pnpm audit --prod --audit-level=high`, a RustSec audit, and `cargo-deny check advisories bans licenses sources`.
+- `deny.toml` restricts registry sources, defines the license allowlist, and fails on advisories unless explicitly ignored with a reason.
+- The Rust workspace runs `cargo fmt --check`, Clippy with `-D warnings`, and `cargo test --workspace --locked`.
+- CI does not build installers or sign artifacts. `bundle.active` is `false`, no updater signing key or endpoint is configured, and no release artifacts exist.
+- Gitleaks is intentionally not enabled because its GitHub action requires a license secret for organization-owned repositories. Do not add secrets to the repository.
 
-## Deferred setup and security requirements
+## Deferred verification and known gaps
 
-The following are not configured yet and must be handled before release:
+The following security work is not complete:
 
-- HTTPS domain for room links and the share page.
-- Cloudflare Pages, Worker, Durable Object, and secret storage.
-- Google Cloud OAuth project, consent screen, desktop client, and redirect handling.
-- Optional TURN service with scoped, rotatable credentials.
-- Windows/Linux code-signing certificates and secure release keys.
-- A documented collaboration key and authorization design.
+- Full live validation of Google OAuth consent, token refresh, keychain behavior, selective sync, conflicts, and deletion propagation on Windows and Linux.
+- Live validation of Cloudflare Pages, Worker routes, Durable Object binding, same-origin `wss://`, and abuse limits.
+- TURN deployment and validation with scoped, rotatable credentials. The desktop UI does not expose TURN settings yet.
+- A dedicated security review of collaboration authorization, room-key handling, revocation, moderator controls, and abuse response. There is no per-room authentication or revocation.
+- Playwright end-to-end and visual regression tests for the real desktop app.
+- Windows/Linux installers, code signing, notarization or equivalent, updater security, and release artifact verification.
+- File watching for external edits and the corresponding index consistency review.
+- Migration and recovery drills for vault markers, registries, canvases, indexes, and Drive manifests.
+- A review of third-party dependency advisories and license obligations at release time.
 
-Use placeholders in documentation until real values exist. Never commit production identifiers or secrets.
+Do not use collaboration for high-risk content until the authorization and key-handling review is complete. Do not rely on Google Drive as the only backup of important data.
 
 ## Disclosure
 

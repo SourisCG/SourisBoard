@@ -124,4 +124,64 @@ describe("SettingsDialog", () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it("saves a normalized collaboration server and clears it", async () => {
+    const user = userEvent.setup();
+    renderDialog("system");
+
+    const input = screen.getByRole("textbox", {
+      name: "Collaboration server",
+    });
+    await user.type(input, "https://collab.example.com/some/path");
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+
+    expect(localStorage.getItem("sourisboard.collab.baseUrl")).toBe(
+      "https://collab.example.com",
+    );
+    expect(input).toHaveValue("https://collab.example.com");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Collaboration server saved.",
+    );
+
+    await user.clear(input);
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+
+    expect(localStorage.getItem("sourisboard.collab.baseUrl")).toBeNull();
+    expect(input).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Collaboration server saved.",
+    );
+  });
+
+  it("prefills the stored collaboration server", () => {
+    localStorage.setItem(
+      "sourisboard.collab.baseUrl",
+      "https://stored.example.com",
+    );
+    renderDialog("system");
+
+    expect(
+      screen.getByRole("textbox", { name: "Collaboration server" }),
+    ).toHaveValue("https://stored.example.com");
+  });
+
+  it("rejects an invalid collaboration server without saving it", async () => {
+    const user = userEvent.setup();
+    renderDialog("system");
+
+    const input = screen.getByRole("textbox", {
+      name: "Collaboration server",
+    });
+    await user.type(input, "ftp://collab.example.com");
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+
+    expect(localStorage.getItem("sourisboard.collab.baseUrl")).toBeNull();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter a valid http(s) origin, for example https://collab.example.com.",
+    );
+    expect(
+      screen.queryByText("Collaboration server saved."),
+    ).not.toBeInTheDocument();
+  });
 });

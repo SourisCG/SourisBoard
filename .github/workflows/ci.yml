@@ -57,6 +57,71 @@ jobs:
       - name: Build
         run: pnpm build
 
+  # The root install resolves every pnpm workspace project (packages/*, share,
+  # infra/cloudflare). Workspace-specific typecheck/test/build runs live in the
+  # dedicated jobs below to avoid duplicating work across the web matrix.
+  share:
+    name: Share
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --dir share typecheck
+
+      - name: Build
+        run: pnpm --dir share build
+
+      - name: Upload share build
+        uses: actions/upload-artifact@v4
+        with:
+          name: share-dist
+          path: share/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  worker:
+    name: Worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --dir infra/cloudflare typecheck
+
+      - name: Test
+        run: pnpm --dir infra/cloudflare test
+
   rust:
     name: Rust
     runs-on: ubuntu-latest
@@ -122,26 +187,38 @@ jobs:
       - name: Audit JavaScript dependencies
         run: pnpm audit --prod --audit-level=high
 
-      # Cargo.lock currently has known advisories (a bundled SQLite CVE via
-      # rusqlite and the unmaintained chrono crate). Keep this visibility-only
-      # until those dependencies are updated, then remove continue-on-error to
-      # make the Rust audit blocking.
-      - name: Audit Rust dependencies (non-blocking)
+      # Cargo.lock is advisory-clean for the current tree. Keep the Rust audit
+      # blocking so newly published advisories are caught; if one must be
+      # accepted temporarily, document it in deny.toml with a tracking issue.
+      - name: Audit Rust dependencies
         uses: rustsec/audit-check@v2
-        continue-on-error: true
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Policy gate for RustSec advisories plus banned/duplicate crates,
+      # license compliance, and allowed dependency sources. The maintained
+      # action installs/caches cargo-deny; --locked keeps Cargo.lock untouched.
+      - name: Check Rust dependency policy
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          rust-version: stable
+          command: check advisories bans licenses sources
+          arguments: --all-features --locked
+          log-level: warn
 
       # Gitleaks is intentionally omitted: gitleaks/gitleaks-action@v2 requires
       # a GITLEAKS_LICENSE secret for organization-owned repositories. Enable it
       # only after the repository owner confirms a personal account or supplies
       # that secret.
 
-  # Tauri bundle build is disabled until installers, updater signing, and
-  # release artifact checks are ready. src-tauri now exists and is part of the
-  # root Cargo workspace, so the rust job covers its fmt/clippy/test checks.
-  # Bundling remains inactive (bundle.active=false in src-tauri/tauri.conf.json)
-  # and no signing secrets are configured yet.
+  # Tauri bundle/installer jobs stay disabled until the release pipeline is
+  # ready. Bundling is still inactive (bundle.active=false in
+  # src-tauri/tauri.conf.json), no updater signing keys or endpoint are
+  # configured, and NSIS/MSI plus AppImage/deb artifact smoke tests are not
+  # implemented yet. Signing material must be supplied through repository
+  # secrets at release time and must never be committed. The rust job covers
+  # src-tauri fmt/clippy/test because it is a member of the root Cargo
+  # workspace.
   # tauri-build:
   #   name: Tauri (Linux)
   #   runs-on: ubuntu-latest

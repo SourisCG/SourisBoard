@@ -59,6 +59,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     css: true,
+    // Prevent memory spikes on developer machines and CI: two workers are
+    // enough for this suite and avoid freezing low-memory systems.
+    maxWorkers: 2,
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],
