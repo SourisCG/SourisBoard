@@ -159,6 +159,9 @@ jobs:
           echo "::notice title=Unsigned release build::Windows Authenticode signing, updater signing, and macOS notarization are deferred until the release owner supplies the required material. This workflow intentionally produces unsigned artifacts."
 
       - name: Build unsigned Tauri bundles
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
 
       # The root Cargo workspace puts normal Cargo and Tauri output in ./target.

@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Cloud, LogOut, Mail, PlugZap, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  Cloud,
+  LogOut,
+  Mail,
+  PlugZap,
+  ShieldCheck,
+} from "lucide-react";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { cx } from "@/lib/cx";
@@ -42,11 +50,13 @@ export function DriveConnectionCard({
   const [editing, setEditing] = useState(!configured);
   const [draft, setDraft] = useState(configuredId);
   const [validationError, setValidationError] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   useEffect(() => {
     setDraft(configuredId);
     setEditing(configuredId.length === 0);
     setValidationError(false);
+    setAdvancedOpen(false);
   }, [configuredId]);
 
   const badgeClass = syncing
@@ -74,6 +84,54 @@ export function DriveConnectionCard({
     setValidationError(false);
     onSaveClientId(trimmed);
   };
+
+  const clientForm = (
+    <form className={styles.clientForm} onSubmit={handleSubmit}>
+      <Input
+        label={t("drive.connection.clientIdLabel")}
+        hint={t("drive.connection.clientIdHint")}
+        placeholder={t("drive.connection.clientIdPlaceholder")}
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setValidationError(false);
+        }}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={validationError || undefined}
+      />
+      <p className={styles.redirectHint}>{t("drive.connection.redirectHint")}</p>
+      {validationError ? (
+        <p className={styles.error} role="alert">
+          <AlertTriangle aria-hidden="true" />
+          <span>{t("drive.connection.clientIdRequired")}</span>
+        </p>
+      ) : null}
+      <div className={styles.formActions}>
+        <Button
+          type="submit"
+          size="sm"
+          variant="secondary"
+          loading={savingClientId}
+        >
+          {t("drive.connection.saveClientId")}
+        </Button>
+        {configured ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setDraft(configuredId);
+              setEditing(false);
+              setValidationError(false);
+            }}
+          >
+            {t("common.cancel")}
+          </Button>
+        ) : null}
+      </div>
+    </form>
+  );
 
   return (
     <DriveCard
@@ -105,69 +163,74 @@ export function DriveConnectionCard({
         </p>
       ) : null}
 
-      {configured && !editing ? (
-        <div className={styles.clientConfigured}>
-          <div className={styles.clientMeta}>
-            <span className={styles.fieldLabel}>
-              {t("drive.connection.clientIdConfigured")}
+      {configured ? (
+        <>
+          <div className={styles.clientStatus}>
+            <span className={styles.clientStatusText}>
+              {t("drive.connection.clientConfiguredSummary")}
             </span>
-            <code className={styles.clientIdValue}>{configuredId}</code>
-          </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setEditing(true)}
-            disabled={connecting || disconnecting}
-          >
-            {t("drive.connection.changeClientId")}
-          </Button>
-        </div>
-      ) : (
-        <form className={styles.clientForm} onSubmit={handleSubmit}>
-          <Input
-            label={t("drive.connection.clientIdLabel")}
-            hint={t("drive.connection.clientIdHint")}
-            placeholder={t("drive.connection.clientIdPlaceholder")}
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setValidationError(false);
-            }}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={validationError || undefined}
-          />
-          <p className={styles.redirectHint}>{t("drive.connection.redirectHint")}</p>
-          {validationError ? (
-            <p className={styles.error} role="alert">
-              <AlertTriangle aria-hidden="true" />
-              <span>{t("drive.connection.clientIdRequired")}</span>
-            </p>
-          ) : null}
-          <div className={styles.formActions}>
             <Button
-              type="submit"
               size="sm"
-              variant="secondary"
-              loading={savingClientId}
+              variant="ghost"
+              aria-expanded={advancedOpen}
+              aria-controls="drive-client-advanced"
+              onClick={() => setAdvancedOpen((value) => !value)}
             >
-              {t("drive.connection.saveClientId")}
+              {t("drive.connection.advanced")}
+              <ChevronDown
+                className={cx(
+                  styles.advancedChevron,
+                  advancedOpen && styles.advancedChevronOpen,
+                )}
+                aria-hidden="true"
+              />
             </Button>
-            {configured ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setDraft(configuredId);
-                  setEditing(false);
-                  setValidationError(false);
-                }}
-              >
-                {t("common.cancel")}
-              </Button>
-            ) : null}
           </div>
-        </form>
+          <div
+            id="drive-client-advanced"
+            ref={(node) => {
+              if (!node) {
+                return;
+              }
+              if (advancedOpen) {
+                node.removeAttribute("inert");
+              } else {
+                node.setAttribute("inert", "");
+              }
+            }}
+            className={cx(
+              styles.advancedPanel,
+              !advancedOpen && styles.advancedPanelHidden,
+            )}
+          >
+            <p className={styles.advancedWarning}>
+              <AlertTriangle aria-hidden="true" />
+              <span>{t("drive.connection.clientIdChangeWarning")}</span>
+            </p>
+            {editing ? (
+              clientForm
+            ) : (
+              <div className={styles.clientConfigured}>
+                <div className={styles.clientMeta}>
+                  <span className={styles.fieldLabel}>
+                    {t("drive.connection.clientIdConfigured")}
+                  </span>
+                  <code className={styles.clientIdValue}>{configuredId}</code>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEditing(true)}
+                  disabled={connecting || disconnecting}
+                >
+                  {t("drive.connection.changeClientId")}
+                </Button>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        clientForm
       )}
 
       <div className={styles.connectionActions}>

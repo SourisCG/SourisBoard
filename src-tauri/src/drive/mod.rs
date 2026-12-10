@@ -18,7 +18,10 @@ use time::OffsetDateTime;
 
 use crate::AppState;
 
-use self::error::{DriveFailure, DRIVE_ERROR, MISSING_CLIENT_ID, NOT_CONNECTED, SYNC_IN_PROGRESS};
+use self::error::{
+    DriveFailure, DRIVE_ERROR, MISSING_CLIENT_ID, MISSING_CLIENT_SECRET, NOT_CONNECTED,
+    SYNC_IN_PROGRESS,
+};
 use self::oauth::{BrowserOpener, LoopbackListener, SystemBrowserOpener};
 use self::settings::{validate_client_id, validate_selection_paths, DriveSettings, StoredConflict};
 use self::sync::{
@@ -300,10 +303,12 @@ impl DriveManager {
             .client_id
             .clone()
             .filter(|client_id| !client_id.trim().is_empty())
+            .or_else(oauth::default_google_client_id)
             .ok_or_else(|| {
                 DriveFailure::new(MISSING_CLIENT_ID, "no Google OAuth client id is configured")
             })?;
-        let oauth = OAuthClient::new(OAuthConfig::google(client_id));
+        let client_secret = google_client_secret()?;
+        let oauth = oauth::oauth_client(client_id, Some(client_secret.as_str()));
         let refreshed = oauth
             .refresh(&refresh_token)
             .await
@@ -348,7 +353,10 @@ impl DriveManager {
     }
 
     pub(crate) fn client_id(&self) -> Option<String> {
-        self.settings_snapshot().client_id
+        self.settings_snapshot()
+            .client_id
+            .filter(|client_id| !client_id.trim().is_empty())
+            .or_else(oauth::default_google_client_id)
     }
 
     pub(crate) fn set_client_id(&self, value: &str) -> Result<(), DriveFailure> {
@@ -390,6 +398,7 @@ impl DriveManager {
             .ok_or_else(|| {
                 DriveFailure::new(MISSING_CLIENT_ID, "set a Google OAuth client id first")
             })?;
+        let client_secret = google_client_secret()?;
         let _guard = FlagGuard::acquire(
             &self.oauth_active,
             DRIVE_ERROR,
@@ -405,7 +414,7 @@ impl DriveManager {
             .map_err(|error| DriveFailure::new(error::OAUTH_CANCELLED, error))?;
 
         let expected_state = state.clone();
-        let code = tauri::async_runtime::spawn_blocking(move || {
+        let pending = tauri::async_runtime::spawn_blocking(move || {
             listener.wait_for_code(&expected_state, oauth::default_callback_timeout())
         })
         .await
@@ -413,76 +422,92 @@ impl DriveManager {
             DriveFailure::io(format!("the Google authorization task failed: {error}"))
         })??;
 
-        let oauth_client = OAuthClient::new(OAuthConfig::google(client_id));
-        let tokens = oauth_client
-            .exchange_code(&code, pkce.verifier(), &redirect_uri)
-            .await
-            .map_err(DriveFailure::from_oauth_exchange)?;
-        let client = DriveClient::new(tokens.access_token.clone());
-        let mut status_error: Option<&'static str> = None;
-        let mut account_known = true;
-        let (account, email, quota_used, quota_total) = match client.about_storage().await {
-            Ok(about) => {
-                let email = about
-                    .user
-                    .as_ref()
-                    .and_then(|user| user.email_address.clone());
-                let quota_used = about
-                    .storage_quota
-                    .usage
-                    .as_deref()
-                    .and_then(|value| value.parse().ok());
-                let quota_total = about
-                    .storage_quota
-                    .limit
-                    .as_deref()
-                    .and_then(|value| value.parse().ok());
-                let account = email
-                    .clone()
-                    .unwrap_or_else(|| DEFAULT_KEYCHAIN_ACCOUNT.to_owned());
-                (account, email, quota_used, quota_total)
-            }
-            Err(error) => {
-                let failure = DriveFailure::from_drive(error);
-                status_error = Some(failure.code);
-                account_known = false;
-                (DEFAULT_KEYCHAIN_ACCOUNT.to_owned(), None, None, None)
-            }
-        };
-        let previous = self.settings_snapshot();
-        let same_account = account_known && previous.account.as_deref() == Some(account.as_str());
-        let current_root = if same_account {
-            previous.root_folder_id.clone()
-        } else {
-            None
-        };
-        let root_folder_id = match ensure_app_root(&client, current_root.as_deref()).await {
-            Ok(id) => Some(id),
-            Err(error) => {
-                status_error.get_or_insert(error.code);
+        let result = async {
+            let code = pending.code().to_owned();
+            let oauth_client = oauth::oauth_client(client_id, Some(client_secret.as_str()));
+            let tokens = oauth_client
+                .exchange_code(&code, pkce.verifier(), &redirect_uri)
+                .await
+                .map_err(DriveFailure::from_oauth_exchange)?;
+            let client = DriveClient::new(tokens.access_token.clone());
+            let mut status_error: Option<&'static str> = None;
+            let mut account_known = true;
+            let (account, email, quota_used, quota_total) = match client.about_storage().await {
+                Ok(about) => {
+                    let email = about
+                        .user
+                        .as_ref()
+                        .and_then(|user| user.email_address.clone());
+                    let quota_used = about
+                        .storage_quota
+                        .usage
+                        .as_deref()
+                        .and_then(|value| value.parse().ok());
+                    let quota_total = about
+                        .storage_quota
+                        .limit
+                        .as_deref()
+                        .and_then(|value| value.parse().ok());
+                    let account = email
+                        .clone()
+                        .unwrap_or_else(|| DEFAULT_KEYCHAIN_ACCOUNT.to_owned());
+                    (account, email, quota_used, quota_total)
+                }
+                Err(error) => {
+                    let failure = DriveFailure::from_drive(error);
+                    status_error = Some(failure.code);
+                    account_known = false;
+                    (DEFAULT_KEYCHAIN_ACCOUNT.to_owned(), None, None, None)
+                }
+            };
+            let previous = self.settings_snapshot();
+            let same_account =
+                account_known && previous.account.as_deref() == Some(account.as_str());
+            let current_root = if same_account {
+                previous.root_folder_id.clone()
+            } else {
                 None
+            };
+            let root_folder_id = match ensure_app_root(&client, current_root.as_deref()).await {
+                Ok(id) => Some(id),
+                Err(error) => {
+                    status_error.get_or_insert(error.code);
+                    None
+                }
+            };
+            self.token_store.save(&account, &tokens)?;
+            *self
+                .tokens
+                .lock()
+                .map_err(|_| DriveFailure::io("Drive token lock poisoned"))? = Some(tokens);
+            self.mutate_settings(|settings| {
+                if !account_known {
+                    settings.conflicts.clear();
+                    settings.selection = None;
+                    settings.last_sync_at = None;
+                }
+                settings.prepare_connect(&account);
+                settings.account = Some(account);
+                settings.email = email;
+                settings.quota_used = quota_used;
+                settings.quota_total = quota_total;
+                settings.root_folder_id = root_folder_id;
+            })?;
+            self.set_last_error(status_error);
+            Ok::<DriveStatusDto, DriveFailure>(self.status())
+        }
+        .await;
+
+        match result {
+            Ok(status) => {
+                pending.finish_success();
+                Ok(status)
             }
-        };
-        self.token_store.save(&account, &tokens)?;
-        *self
-            .tokens
-            .lock()
-            .map_err(|_| DriveFailure::io("Drive token lock poisoned"))? = Some(tokens);
-        self.mutate_settings(|settings| {
-            if !account_known {
-                settings.conflicts.clear();
-                settings.selection = None;
-                settings.last_sync_at = None;
+            Err(error) => {
+                pending.finish_error(error.code);
+                Err(error)
             }
-            settings.prepare_connect(&account);
-            settings.account = Some(account);
-            settings.email = email;
-            settings.quota_used = quota_used;
-            settings.quota_total = quota_total;
-            settings.root_folder_id = root_folder_id;
-        })?;
-        self.set_last_error(status_error);
-        Ok(self.status())
+        }
     }
 
     pub(crate) async fn disconnect(&self) -> Result<(), DriveFailure> {
@@ -717,6 +742,15 @@ impl DriveManager {
             }
         }
     }
+}
+
+fn google_client_secret() -> Result<String, DriveFailure> {
+    oauth::default_google_client_secret().ok_or_else(|| {
+        DriveFailure::new(
+            MISSING_CLIENT_SECRET,
+            "no Google OAuth client secret is configured for this build",
+        )
+    })
 }
 
 async fn load_bases(

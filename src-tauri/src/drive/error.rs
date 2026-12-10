@@ -2,6 +2,7 @@ use souris_drive::{DriveError, OAuthError};
 
 pub(crate) const NOT_CONNECTED: &str = "not_connected";
 pub(crate) const MISSING_CLIENT_ID: &str = "missing_client_id";
+pub(crate) const MISSING_CLIENT_SECRET: &str = "missing_client_secret";
 pub(crate) const OAUTH_CANCELLED: &str = "oauth_cancelled";
 pub(crate) const TOKEN_EXPIRED: &str = "token_expired";
 pub(crate) const RATE_LIMITED: &str = "rate_limited";
@@ -46,6 +47,11 @@ impl DriveFailure {
 
     pub(crate) fn from_oauth_exchange(error: OAuthError) -> Self {
         match &error {
+            OAuthError::TokenEndpoint { description, .. }
+                if client_secret_is_missing(description) =>
+            {
+                Self::new(MISSING_CLIENT_SECRET, error.to_string())
+            }
             OAuthError::TokenEndpoint { status: 429, .. } => {
                 Self::new(RATE_LIMITED, error.to_string())
             }
@@ -61,6 +67,11 @@ impl DriveFailure {
 
     pub(crate) fn from_oauth_refresh(error: OAuthError) -> Self {
         match &error {
+            OAuthError::TokenEndpoint { description, .. }
+                if client_secret_is_missing(description) =>
+            {
+                Self::new(MISSING_CLIENT_SECRET, error.to_string())
+            }
             OAuthError::TokenEndpoint { status: 429, .. } => {
                 Self::new(RATE_LIMITED, error.to_string())
             }
@@ -75,6 +86,12 @@ impl DriveFailure {
     }
 }
 
+fn client_secret_is_missing(description: &str) -> bool {
+    description
+        .to_ascii_lowercase()
+        .contains("client_secret is missing")
+}
+
 impl From<DriveError> for DriveFailure {
     fn from(error: DriveError) -> Self {
         Self::from_drive(error)
@@ -84,5 +101,30 @@ impl From<DriveError> for DriveFailure {
 impl From<std::io::Error> for DriveFailure {
     fn from(error: std::io::Error) -> Self {
         Self::io(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn missing_secret_error() -> OAuthError {
+        OAuthError::TokenEndpoint {
+            status: 400,
+            error: "invalid_request".to_owned(),
+            description: " (client_secret is missing)".to_owned(),
+        }
+    }
+
+    #[test]
+    fn missing_client_secret_maps_to_a_stable_code_for_exchange_and_refresh() {
+        assert_eq!(
+            DriveFailure::from_oauth_exchange(missing_secret_error()).code,
+            MISSING_CLIENT_SECRET
+        );
+        assert_eq!(
+            DriveFailure::from_oauth_refresh(missing_secret_error()).code,
+            MISSING_CLIENT_SECRET
+        );
     }
 }

@@ -299,7 +299,10 @@
       "clientIdRequired": "Introduce un ID de cliente OAuth antes de conectar.",
       "saveClientId": "Guardar ID de cliente",
       "changeClientId": "Cambiar ID de cliente",
-      "clientIdConfigured": "Cliente OAuth configurado"
+      "clientIdConfigured": "Cliente OAuth configurado",
+      "clientConfiguredSummary": "Google OAuth está configurado para esta compilación.",
+      "advanced": "Avanzado",
+      "clientIdChangeWarning": "Cambiar el ID de cliente requiere un secreto de cliente OAuth compatible configurado en la compilación. Nunca pegues un secreto en SourisBoard."
     },
     "storage": {
       "title": "Almacenamiento",
@@ -416,6 +419,16 @@
     "delete": "Eliminar",
     "confirm": "Confirmar"
   },
+  "closeGuard": {
+    "title": "Cambios sin guardar",
+    "description": "SourisBoard no pudo terminar de guardar antes de cerrar esta ventana.",
+    "saveFailed": "No se pudieron guardar los últimos cambios: {{error}}",
+    "timeout": "El guardado tardó demasiado y se detuvo para que la ventana pueda responder.",
+    "closeFailed": "No se pudo cerrar la ventana automáticamente. Inténtalo de nuevo.",
+    "dataLossWarning": "Si cierras sin guardar, perderás los últimos cambios.",
+    "keepEditing": "Seguir editando",
+    "closeWithoutSaving": "Cerrar sin guardar"
+  },
   "errors": {
     "generic": "No se pudo completar la operación.",
     "vaultExists": "Ya existe un vault en esa carpeta.",
@@ -437,6 +450,7 @@
     "tokenExpired": "Tu sesión de Google caducó. Vuelve a conectar Google Drive.",
     "rateLimited": "Google Drive está limitando las solicitudes. Espera un momento e inténtalo de nuevo.",
     "forbidden": "Google Drive denegó el acceso a este archivo o carpeta.",
+    "missingClientSecret": "Google OAuth no está configurado completamente en este build. Recompila con un client secret válido o contacta al distribuidor de la app.",
     "driveError": "Google Drive no pudo completar la solicitud.",
     "syncInProgress": "Ya hay una sincronización en curso. Espera a que termine.",
     "syncIncomplete": "La sincronización se abortó para evitar pérdida de datos porque el escaneo local del vault quedó incompleto. Comprueba los permisos de las carpetas y los archivos ilegibles, y vuelve a intentarlo.",

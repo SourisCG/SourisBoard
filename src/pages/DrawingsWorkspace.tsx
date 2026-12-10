@@ -47,7 +47,9 @@ import {
 import { CreateDocumentDialog } from "@/components/CreateDocumentDialog";
 import { DeleteDocumentDialog } from "@/components/DeleteDocumentDialog";
 import { CollaborationDialog } from "@/components/CollaborationDialog";
+import { CloseGuardDialog } from "@/components/CloseGuardDialog";
 import { useDrawingCollab } from "@/lib/useDrawingCollab";
+import { useCloseGuard } from "@/lib/useCloseGuard";
 import { cx } from "@/lib/cx";
 import styles from "./DrawingsWorkspace.module.css";
 
@@ -349,38 +351,6 @@ export const DrawingsWorkspace = forwardRef<
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, []);
 
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-
-    void (async () => {
-      try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        if (disposed) {
-          return;
-        }
-        const stop = await getCurrentWindow().onCloseRequested(async (event) => {
-          const saved = await enqueueSaveRef.current(false);
-          if (!saved) {
-            event.preventDefault();
-          }
-        });
-        if (disposed) {
-          stop();
-        } else {
-          unlisten = stop;
-        }
-      } catch {
-        return;
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-
   useImperativeHandle(
     ref,
     () => ({
@@ -388,6 +358,15 @@ export const DrawingsWorkspace = forwardRef<
     }),
     [enqueueSave],
   );
+
+  const closeGuard = useCloseGuard({
+    hasUnsavedWork: () => dirtyRef.current || savePromiseRef.current !== null,
+    flush: () => enqueueSave(false),
+    getErrorKey: () =>
+      lastSaveErrorRef.current
+        ? documentErrorKey(lastSaveErrorRef.current)
+        : saveErrorKey,
+  });
 
   const handleEditorChange = useCallback(
     (content: string) => {
@@ -859,6 +838,7 @@ export const DrawingsWorkspace = forwardRef<
         conflict={saveStatus === "conflict"}
         onConfirm={handleDelete}
       />
+      <CloseGuardDialog guard={closeGuard} />
     </main>
   );
 });

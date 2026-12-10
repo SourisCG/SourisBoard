@@ -7,6 +7,7 @@ coverage/
 .env.*
 !.env.example
 !.env.production
+!.env.test
 .DS_Store
 Thumbs.db
 src-tauri/target/
@@ -17,3 +18,5 @@ test-results/
 .vite/
 *.tsbuildinfo
 .sourisboard/cache/
+
+src-tauri/google-oauth.local.json

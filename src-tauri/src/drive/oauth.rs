@@ -5,14 +5,32 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use rand::RngExt as _;
-use souris_drive::{build_authorize_url, OAuthConfig, PkcePair};
+use souris_drive::{build_authorize_url, OAuthClient, OAuthConfig, PkcePair};
 use url::Url;
 
 use super::error::{DriveFailure, DRIVE_ERROR, OAUTH_CANCELLED};
 
+include!(concat!(env!("OUT_DIR"), "/google_oauth_defaults.rs"));
+
 pub(crate) const CALLBACK_PATH: &str = "/oauth/callback";
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
+
+pub(crate) fn default_google_client_id() -> Option<String> {
+    DEFAULT_GOOGLE_CLIENT_ID.map(str::to_owned)
+}
+
+pub(crate) fn default_google_client_secret() -> Option<String> {
+    DEFAULT_GOOGLE_CLIENT_SECRET.map(str::to_owned)
+}
+
+pub(crate) fn oauth_client(client_id: String, client_secret: Option<&str>) -> OAuthClient {
+    let client = OAuthClient::new(OAuthConfig::google(client_id));
+    match client_secret {
+        Some(secret) => client.with_client_secret(secret),
+        None => client,
+    }
+}
 
 pub(crate) trait BrowserOpener: Send + Sync {
     fn open(&self, url: &str) -> Result<(), String>;
@@ -29,6 +47,36 @@ impl BrowserOpener for SystemBrowserOpener {
 pub(crate) struct LoopbackListener {
     listener: TcpListener,
     port: u16,
+}
+
+pub(crate) struct PendingCallback {
+    code: String,
+    stream: TcpStream,
+}
+
+impl std::fmt::Debug for PendingCallback {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PendingCallback")
+            .field("code", &"<redacted>")
+            .finish_non_exhaustive()
+    }
+}
+
+impl PendingCallback {
+    pub(crate) fn code(&self) -> &str {
+        &self.code
+    }
+
+    pub(crate) fn finish_success(mut self) {
+        let body = branded_success_page();
+        respond_page(&mut self.stream, 200, &body);
+    }
+
+    pub(crate) fn finish_error(mut self, code: &str) {
+        let body = branded_error_page(code);
+        respond_page(&mut self.stream, 200, &body);
+    }
 }
 
 impl LoopbackListener {
@@ -67,7 +115,7 @@ impl LoopbackListener {
         self,
         expected_state: &str,
         timeout: Duration,
-    ) -> Result<String, DriveFailure> {
+    ) -> Result<PendingCallback, DriveFailure> {
         let deadline = Instant::now() + timeout;
         loop {
             if Instant::now() >= deadline {
@@ -110,25 +158,24 @@ impl LoopbackListener {
                         continue;
                     }
                     if let Some(error) = params.error {
-                        respond(&mut stream, 200, "Authorization was cancelled");
+                        let body = branded_error_page(OAUTH_CANCELLED);
+                        respond_page(&mut stream, 200, &body);
                         return Err(DriveFailure::new(
                             OAUTH_CANCELLED,
                             format!("Google returned an authorization error: {error}"),
                         ));
                     }
                     let Some(code) = params.code.filter(|code| !code.trim().is_empty()) else {
-                        respond(&mut stream, 400, "Missing authorization code");
+                        let body = branded_error_page(OAUTH_CANCELLED);
+                        respond_page(&mut stream, 200, &body);
                         return Err(DriveFailure::new(
                             OAUTH_CANCELLED,
                             "the OAuth callback did not contain an authorization code",
                         ));
                     };
-                    respond(
-                        &mut stream,
-                        200,
-                        "SourisBoard is connected. You can close this window.",
-                    );
-                    return Ok(code);
+                    // Hold the response open until the caller has completed the
+                    // token exchange, keychain write, and settings updates.
+                    return Ok(PendingCallback { code, stream });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(50));
@@ -260,28 +307,155 @@ fn escape_html(value: &str) -> String {
     escaped
 }
 
+const PAGE_STYLE: &str = r#"
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #21232a;
+        background:
+          radial-gradient(circle at 15% 10%, rgba(147, 39, 255, 0.16), transparent 42%),
+          radial-gradient(circle at 85% 90%, rgba(0, 181, 255, 0.18), transparent 46%),
+          #f8faff;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      main {
+        width: min(420px, 100%);
+        background: #ffffff;
+        border: 1px solid #e4e8f5;
+        border-radius: 18px;
+        box-shadow: 0 24px 60px rgba(33, 35, 42, 0.16);
+        overflow: hidden;
+        text-align: center;
+      }
+      .accent { height: 6px; background: linear-gradient(90deg, #9327ff, #00b5ff); }
+      .content { padding: 36px 32px 32px; }
+      .brand {
+        margin: 0 0 22px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #7e1fe0;
+      }
+      .mark {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 20px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        font-size: 1.6rem;
+        font-weight: 700;
+        color: #ffffff;
+        background: linear-gradient(135deg, #9327ff, #00b5ff);
+      }
+      .mark.error { background: linear-gradient(135deg, #fb006d, #9327ff); }
+      h1 { margin: 0 0 12px; font-size: 1.35rem; line-height: 1.3; }
+      p { margin: 0; color: #54596e; font-size: 0.95rem; line-height: 1.6; }
+      .hint { margin-top: 22px; color: #656a80; font-size: 0.85rem; }
+      code {
+        display: inline-block;
+        margin-top: 18px;
+        padding: 7px 11px;
+        border-radius: 8px;
+        background: #f3ebff;
+        color: #6a1cbd;
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.8rem;
+      }
+"#;
+
+const PAGE_SCRIPT: &str = r#"<script>
+(() => {
+  try { window.history.replaceState(null, "", "/oauth/callback"); } catch (_) {}
+  try { window.close(); } catch (_) {}
+})();
+</script>"#;
+
+fn branded_page(
+    title: &str,
+    heading: &str,
+    message: &str,
+    code: Option<&str>,
+    success: bool,
+) -> String {
+    let mark = if success { "&#10003;" } else { "!" };
+    let mark_class = if success { "mark" } else { "mark error" };
+    let code_block = code
+        .map(|code| format!("<code>{}</code>", escape_html(code)))
+        .unwrap_or_default();
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>{}</title><style>{PAGE_STYLE}</style></head>\
+         <body><main><div class=\"accent\"></div><div class=\"content\">\
+         <p class=\"brand\">SourisBoard</p>\
+         <div class=\"{mark_class}\" aria-hidden=\"true\">{mark}</div>\
+         <h1>{}</h1><p>{}</p>{code_block}\
+         <p class=\"hint\">You can close this window / Return to SourisBoard</p>\
+         </div></main>{PAGE_SCRIPT}</body></html>",
+        escape_html(title),
+        escape_html(heading),
+        escape_html(message),
+    )
+}
+
+fn branded_success_page() -> String {
+    branded_page(
+        "SourisBoard connected",
+        "SourisBoard is connected",
+        "Google Drive is ready. Your notes will sync with the account you just authorized.",
+        None,
+        true,
+    )
+}
+
+fn branded_error_page(code: &str) -> String {
+    branded_page(
+        "SourisBoard connection failed",
+        "Could not connect to Google Drive",
+        "The authorization could not be completed. Return to SourisBoard and try again.",
+        Some(code),
+        false,
+    )
+}
+
 fn respond(stream: &mut TcpStream, status: u16, message: &str) {
+    let body = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>SourisBoard Drive</title></head>\
+         <body><p>{}</p></body></html>",
+        escape_html(message)
+    );
+    respond_page(stream, status, &body);
+}
+
+fn respond_page(stream: &mut TcpStream, status: u16, body: &str) {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
         404 => "Not Found",
         _ => "Error",
     };
-    let body = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>SourisBoard Drive</title></head>\
-         <body><p>{}</p></body></html>",
-        escape_html(message)
-    );
     let response = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n{body}",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nPragma: no-cache\r\nConnection: close\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n{body}",
         body.len()
     );
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
 
     #[test]
@@ -292,6 +466,15 @@ mod tests {
         assert_eq!(params.state.as_deref(), Some("state-1"));
         assert_eq!(params.code.as_deref(), Some("4/abc+def"));
         assert_eq!(params.error, None);
+    }
+
+    #[test]
+    fn callback_query_handles_empty_unknown_and_duplicate_parameters() {
+        assert_eq!(parse_callback_query(""), CallbackParams::default());
+        let params = parse_callback_query("unknown=value&state=first&state=second&code=&error=");
+        assert_eq!(params.state.as_deref(), Some("second"));
+        assert_eq!(params.code.as_deref(), Some(""));
+        assert_eq!(params.error.as_deref(), Some(""));
     }
 
     #[test]
@@ -315,49 +498,135 @@ mod tests {
     }
 
     #[test]
+    fn success_response_is_sent_only_after_the_caller_finishes() {
+        let listener = LoopbackListener::bind().unwrap();
+        let redirect = listener.redirect_uri();
+        let (port, receiver, handle) = wait_in_thread(listener, "expected-state");
+        assert!(redirect.starts_with(&format!("http://127.0.0.1:{port}/oauth/callback")));
+
+        let mut client = send_callback(port, "/oauth/callback?state=expected-state&code=code-123");
+        let pending = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.code(), "code-123");
+
+        client.set_nonblocking(true).unwrap();
+        let mut byte = [0_u8; 1];
+        match client.read(&mut byte) {
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Ok(read) => panic!("callback answered before finish_success (read {read} byte(s))"),
+            Err(error) => panic!("unexpected read error before finish: {error}"),
+        }
+        client.set_nonblocking(false).unwrap();
+
+        pending.finish_success();
+        let response = read_response(&mut client);
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        assert!(response.contains("SourisBoard is connected"));
+        assert!(response.contains("You can close this window / Return to SourisBoard"));
+        assert!(response.contains("user-select: none"));
+        assert!(response.contains("history.replaceState"));
+        assert!(response.contains("window.close"));
+        assert!(response.contains("Cache-Control: no-store"));
+        assert!(response.contains("Referrer-Policy: no-referrer"));
+        assert!(response.contains("Content-Security-Policy:"));
+        assert!(!response.contains("code-123"));
+        assert!(!response.contains("expected-state"));
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn error_response_includes_only_the_stable_code() {
+        let listener = LoopbackListener::bind().unwrap();
+        let (port, receiver, handle) = wait_in_thread(listener, "expected-state");
+        let mut client = send_callback(
+            port,
+            "/oauth/callback?state=expected-state&code=oauth-code-secret",
+        );
+        let pending = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        pending.finish_error("missing_client_secret");
+        let response = read_response(&mut client);
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        assert!(response.contains("missing_client_secret"));
+        assert!(response.contains("Could not connect to Google Drive"));
+        assert!(response.contains("Return to SourisBoard"));
+        assert!(response.contains("history.replaceState"));
+        assert!(!response.contains("oauth-code-secret"));
+        assert!(!response.contains("expected-state"));
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn branded_error_page_escapes_untrusted_codes_and_has_no_form_controls() {
+        let page = branded_error_page("<script>alert('x')</script>&\"");
+        assert!(!page.contains("<script>alert('x')</script>"));
+        assert!(page.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;&amp;&quot;"));
+        assert!(page.contains("user-select: none"));
+        assert!(page.contains("history.replaceState"));
+        assert!(page.contains("window.close"));
+        assert!(!page.to_ascii_lowercase().contains("<input"));
+        assert!(!page.to_ascii_lowercase().contains("contenteditable"));
+    }
+
+    #[test]
     fn loopback_flow_accepts_matching_state_and_survives_mismatch() {
         let listener = LoopbackListener::bind().unwrap();
-        let port = listener.port();
         let redirect = listener.redirect_uri();
+        let (port, receiver, handle) = wait_in_thread(listener, "expected-state");
         assert!(redirect.starts_with(&format!("http://127.0.0.1:{port}/oauth/callback")));
-        let handle = std::thread::spawn(move || {
-            listener.wait_for_code("expected-state", Duration::from_secs(5))
-        });
-        send_callback(port, "/oauth/callback?state=expected-state&code=code-123");
-        assert_eq!(
-            handle.join().unwrap().unwrap(),
-            "code-123",
-            "valid state should yield the code"
+
+        let mut forged = send_callback(port, "/oauth/callback?state=wrong&code=forged");
+        let forged_response = read_response(&mut forged);
+        assert!(
+            forged_response.starts_with("HTTP/1.1 400"),
+            "{forged_response}"
         );
 
-        let listener = LoopbackListener::bind().unwrap();
-        let port = listener.port();
-        let handle = std::thread::spawn(move || {
-            listener.wait_for_code("expected-state", Duration::from_secs(5))
-        });
-        send_callback(port, "/oauth/callback?state=wrong&code=forged");
-        send_callback(port, "/oauth/callback?state=expected-state&code=code-456");
+        let mut client = send_callback(port, "/oauth/callback?state=expected-state&code=code-456");
+        let pending = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
         assert_eq!(
-            handle.join().unwrap().unwrap(),
+            pending.code(),
             "code-456",
             "a forged callback must not abort the flow"
         );
+        pending.finish_success();
+        let response = read_response(&mut client);
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        handle.join().unwrap();
     }
 
     #[test]
     fn loopback_flow_ignores_non_loopback_host_headers() {
         let listener = LoopbackListener::bind().unwrap();
-        let port = listener.port();
-        let handle = std::thread::spawn(move || {
-            listener.wait_for_code("expected-state", Duration::from_secs(5))
-        });
-        send_callback_with_host(
+        let (port, receiver, handle) = wait_in_thread(listener, "expected-state");
+        let mut forged = send_request(
             port,
             "/oauth/callback?state=expected-state&code=forged",
             "evil.example",
         );
-        send_callback(port, "/oauth/callback?state=expected-state&code=code-789");
-        assert_eq!(handle.join().unwrap().unwrap(), "code-789");
+        let forged_response = read_response(&mut forged);
+        assert!(
+            forged_response.starts_with("HTTP/1.1 400"),
+            "{forged_response}"
+        );
+
+        let mut client = send_callback(port, "/oauth/callback?state=expected-state&code=code-789");
+        let pending = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.code(), "code-789");
+        pending.finish_success();
+        let response = read_response(&mut client);
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        handle.join().unwrap();
     }
 
     #[test]
@@ -374,32 +643,76 @@ mod tests {
     #[test]
     fn loopback_flow_reports_oauth_cancellation() {
         let listener = LoopbackListener::bind().unwrap();
-        let port = listener.port();
-        let handle =
-            std::thread::spawn(move || listener.wait_for_code("state", Duration::from_secs(5)));
-        send_callback(port, "/oauth/callback?state=state&error=access_denied");
-        let error = handle.join().unwrap().unwrap_err();
+        let (port, receiver, handle) = wait_in_thread(listener, "state");
+        let mut client = send_callback(port, "/oauth/callback?state=state&error=access_denied");
+        let response = read_response(&mut client);
+        let error = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
         assert_eq!(error.code, OAUTH_CANCELLED);
+        assert!(response.contains(OAUTH_CANCELLED));
+        assert!(!response.contains("access_denied"));
+        handle.join().unwrap();
     }
 
-    fn send_callback(port: u16, target: &str) {
-        send_callback_with_host(port, target, &format!("127.0.0.1:{port}"));
+    #[test]
+    fn loopback_flow_reports_missing_code_with_an_error_page() {
+        let listener = LoopbackListener::bind().unwrap();
+        let (port, receiver, handle) = wait_in_thread(listener, "state");
+        let mut client = send_callback(port, "/oauth/callback?state=state");
+        let response = read_response(&mut client);
+        let error = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.code, OAUTH_CANCELLED);
+        assert!(response.contains(OAUTH_CANCELLED));
+        handle.join().unwrap();
     }
 
-    fn send_callback_with_host(port: u16, target: &str, host: &str) {
+    fn wait_in_thread(
+        listener: LoopbackListener,
+        expected_state: &'static str,
+    ) -> (
+        u16,
+        mpsc::Receiver<Result<PendingCallback, DriveFailure>>,
+        std::thread::JoinHandle<()>,
+    ) {
+        let port = listener.port();
+        let (sender, receiver) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let result = listener.wait_for_code(expected_state, Duration::from_secs(5));
+            let _ = sender.send(result);
+        });
+        (port, receiver, handle)
+    }
+
+    fn send_callback(port: u16, target: &str) -> TcpStream {
+        send_request(port, target, &format!("127.0.0.1:{port}"))
+    }
+
+    fn send_request(port: u16, target: &str, host: &str) -> TcpStream {
         for _ in 0..50 {
             match TcpStream::connect(("127.0.0.1", port)) {
                 Ok(mut stream) => {
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
                     let request = format!("GET {target} HTTP/1.1\r\nHost: {host}\r\n\r\n");
                     stream.write_all(request.as_bytes()).unwrap();
                     stream.flush().unwrap();
-                    let mut response = String::new();
-                    let _ = stream.read_to_string(&mut response);
-                    return;
+                    return stream;
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(20)),
             }
         }
         panic!("could not connect to the loopback listener");
+    }
+
+    fn read_response(stream: &mut TcpStream) -> String {
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
     }
 }

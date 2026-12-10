@@ -54,6 +54,7 @@ import {
 } from "@/lib/canvasScene";
 import { useTheme } from "@/lib/theme";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { useCloseGuard } from "@/lib/useCloseGuard";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
 import { DocumentListPanel } from "@/components/DocumentListPanel";
@@ -63,6 +64,7 @@ import {
 } from "@/components/DocumentSaveStatus";
 import { CreateDocumentDialog } from "@/components/CreateDocumentDialog";
 import { DeleteDocumentDialog } from "@/components/DeleteDocumentDialog";
+import { CloseGuardDialog } from "@/components/CloseGuardDialog";
 import { CanvasNodeActionsContext } from "@/components/canvas/CanvasNodeContext";
 import {
   DrawingCanvasNode,
@@ -472,38 +474,6 @@ export const CanvasWorkspace = forwardRef<
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, []);
 
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-
-    void (async () => {
-      try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        if (disposed) {
-          return;
-        }
-        const stop = await getCurrentWindow().onCloseRequested(async (event) => {
-          const saved = await enqueueSaveRef.current(false);
-          if (!saved) {
-            event.preventDefault();
-          }
-        });
-        if (disposed) {
-          stop();
-        } else {
-          unlisten = stop;
-        }
-      } catch {
-        return;
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-
   useImperativeHandle(
     ref,
     () => ({
@@ -511,6 +481,15 @@ export const CanvasWorkspace = forwardRef<
     }),
     [enqueueSave],
   );
+
+  const closeGuard = useCloseGuard({
+    hasUnsavedWork: () => dirtyRef.current || savePromiseRef.current !== null,
+    flush: () => enqueueSave(false),
+    getErrorKey: () =>
+      lastSaveErrorRef.current
+        ? documentErrorKey(lastSaveErrorRef.current)
+        : saveErrorKey,
+  });
 
   const handleNodesChange = useCallback(
     (changes: NodeChangeset<CanvasFlowNode>) => {
@@ -1192,6 +1171,7 @@ export const CanvasWorkspace = forwardRef<
         conflict={saveStatus === "conflict"}
         onConfirm={handleDelete}
       />
+      <CloseGuardDialog guard={closeGuard} />
     </main>
   );
 });

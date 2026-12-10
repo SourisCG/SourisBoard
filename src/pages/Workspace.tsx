@@ -51,6 +51,8 @@ import { DrawingPickerDialog } from "@/components/DrawingPickerDialog";
 import { DrawingEditorDialog } from "@/components/DrawingEditorDialog";
 import { CreateNoteDialog } from "@/components/CreateNoteDialog";
 import { DeleteNoteDialog } from "@/components/DeleteNoteDialog";
+import { CloseGuardDialog } from "@/components/CloseGuardDialog";
+import { useCloseGuard } from "@/lib/useCloseGuard";
 import { cx } from "@/lib/cx";
 import type { DocumentWorkspaceHandle } from "./DrawingsWorkspace";
 import styles from "./Workspace.module.css";
@@ -519,41 +521,15 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       return () => window.removeEventListener("beforeunload", handleBeforeUnload);
     }, []);
 
-    useEffect(() => {
-      if (!isTauri) {
-        return;
-      }
-
-      let disposed = false;
-      let unlisten: (() => void) | undefined;
-
-      void (async () => {
-        try {
-          const { getCurrentWindow } = await import("@tauri-apps/api/window");
-          if (disposed) {
-            return;
-          }
-          const stop = await getCurrentWindow().onCloseRequested(async (event) => {
-            const saved = await enqueueSaveRef.current(false);
-            if (!saved) {
-              event.preventDefault();
-            }
-          });
-          if (disposed) {
-            stop();
-          } else {
-            unlisten = stop;
-          }
-        } catch {
-          return;
-        }
-      })();
-
-      return () => {
-        disposed = true;
-        unlisten?.();
-      };
-    }, []);
+    const closeGuard = useCloseGuard({
+      hasUnsavedWork: () =>
+        dirtyRef.current || savePromiseRef.current !== null,
+      flush: () => enqueueSave(false),
+      getErrorKey: () =>
+        lastSaveErrorRef.current
+          ? noteErrorKey(lastSaveErrorRef.current)
+          : saveErrorKey,
+    });
 
     const handleEditorChange = useCallback(
       (markdown: string) => {
@@ -1119,6 +1095,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           conflict={saveStatus === "conflict"}
           onConfirm={handleDelete}
         />
+        <CloseGuardDialog guard={closeGuard} />
       </main>
     );
   },

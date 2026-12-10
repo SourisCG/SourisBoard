@@ -299,7 +299,10 @@
       "clientIdRequired": "Enter an OAuth client ID before connecting.",
       "saveClientId": "Save client ID",
       "changeClientId": "Change client ID",
-      "clientIdConfigured": "OAuth client configured"
+      "clientIdConfigured": "OAuth client configured",
+      "clientConfiguredSummary": "Google OAuth is configured for this build.",
+      "advanced": "Advanced",
+      "clientIdChangeWarning": "Changing the client ID requires a matching OAuth client secret configured in the build. Never paste a secret into SourisBoard."
     },
     "storage": {
       "title": "Storage",
@@ -416,6 +419,16 @@
     "delete": "Delete",
     "confirm": "Confirm"
   },
+  "closeGuard": {
+    "title": "Unsaved changes",
+    "description": "SourisBoard could not finish saving before closing this window.",
+    "saveFailed": "The latest changes could not be saved: {{error}}",
+    "timeout": "Saving took too long and was stopped so the window can respond.",
+    "closeFailed": "The window could not be closed automatically. Try again.",
+    "dataLossWarning": "If you close without saving, your latest changes will be lost.",
+    "keepEditing": "Keep editing",
+    "closeWithoutSaving": "Close without saving"
+  },
   "errors": {
     "generic": "The operation could not be completed.",
     "vaultExists": "A vault already exists in that folder.",
@@ -437,6 +450,7 @@
     "tokenExpired": "Your Google session expired. Reconnect Google Drive.",
     "rateLimited": "Google Drive is rate limiting requests. Wait a moment and try again.",
     "forbidden": "Google Drive denied access to this file or folder.",
+    "missingClientSecret": "Google OAuth is not fully configured in this build. Rebuild with a matching client secret or contact the app distributor.",
     "driveError": "Google Drive could not complete the request.",
     "syncInProgress": "A sync is already running. Wait for it to finish.",
     "syncIncomplete": "Sync aborted to avoid data loss because the local vault scan was incomplete. Check folder permissions and unreadable files, then retry.",
