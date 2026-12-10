@@ -51,7 +51,7 @@ jobs:
             artifact: sourisboard-windows-x64-unsigned
     steps:
       - name: Checkout release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false

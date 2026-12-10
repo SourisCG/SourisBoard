@@ -12,18 +12,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  web:
-    name: Web (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
+  checks:
+    name: Checks (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -36,7 +31,7 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Install dependencies
+      - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Lint
@@ -51,164 +46,21 @@ jobs:
       - name: Check docs
         run: pnpm docs:check
 
-      - name: Test
+      - name: Unit tests
         run: pnpm test
 
-      - name: Build
+      - name: Build desktop frontend
         run: pnpm build
 
-  e2e:
-    name: E2E (Chromium)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Typecheck and build share page
+        run: |
+          pnpm --dir share typecheck
+          pnpm --dir share build
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: "12"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      # Smoke tests only. Accessibility runs in its own blocking job below.
-      - name: Run E2E smoke tests
-        run: pnpm test:e2e
-
-      - name: Upload Playwright artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-e2e
-          path: |
-            playwright-report
-            test-results
-          if-no-files-found: ignore
-          retention-days: 7
-
-  a11y:
-    name: Accessibility (axe)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # The axe tests fail the job on serious/critical violations.
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: "12"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Run accessibility tests
-        run: pnpm test:a11y
-
-      - name: Upload accessibility artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-a11y
-          path: |
-            playwright-report
-            test-results
-          if-no-files-found: ignore
-          retention-days: 7
-
-  visual:
-    name: Visual regression
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Baselines are rendered by Chromium on Linux and may be sensitive to
-    # font/GPU differences between environments. Keep this non-blocking; use
-    # pnpm test:visual:update locally to accept intentional UI changes.
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: "12"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Run visual regression tests
-        run: pnpm test:visual
-
-      - name: Upload visual diffs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-visual
-          path: |
-            playwright-report
-            test-results
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # The root install resolves every pnpm workspace project (packages/*, share,
-  # infra/cloudflare). Workspace-specific typecheck/test/build runs live in the
-  # dedicated jobs below to avoid duplicating work across the web matrix.
-  share:
-    name: Share
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: "12"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Typecheck
-        run: pnpm --dir share typecheck
-
-      - name: Build
-        run: pnpm --dir share build
+      - name: Typecheck and test signaling worker
+        run: |
+          pnpm --dir infra/cloudflare typecheck
+          pnpm --dir infra/cloudflare test
 
       - name: Upload share build
         uses: actions/upload-artifact@v4
@@ -217,40 +69,6 @@ jobs:
           path: share/dist
           if-no-files-found: error
           retention-days: 7
-
-  worker:
-    name: Worker
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: "12"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Typecheck
-        run: pnpm --dir infra/cloudflare typecheck
-
-      - name: Test
-        run: pnpm --dir infra/cloudflare test
-
-  rust:
-    name: Rust
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
 
       - name: Install Tauri Linux system dependencies
         run: |
@@ -275,25 +93,100 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Check formatting
+      - name: Check Rust formatting
         run: cargo fmt --all -- --check
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Test
+      - name: Rust tests
         run: cargo test --workspace --locked
 
-  security:
-    name: Security
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  e2e:
+    name: E2E and accessibility
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run E2E smoke tests
+        run: pnpm test:e2e
+
+      - name: Run accessibility tests
+        run: pnpm test:a11y
+
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-a11y
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  security:
+    name: Security and supply chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       checks: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout full history
+        uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup pnpm
@@ -310,17 +203,11 @@ jobs:
       - name: Audit JavaScript dependencies
         run: pnpm audit --prod --audit-level=high
 
-      # Cargo.lock is advisory-clean for the current tree. Keep the Rust audit
-      # blocking so newly published advisories are caught; if one must be
-      # accepted temporarily, document it in deny.toml with a tracking issue.
       - name: Audit Rust dependencies
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Policy gate for RustSec advisories plus banned/duplicate crates,
-      # license compliance, and allowed dependency sources. The maintained
-      # action installs/caches cargo-deny; --locked keeps Cargo.lock untouched.
       - name: Check Rust dependency policy
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
@@ -329,26 +216,9 @@ jobs:
           arguments: --all-features --locked
           log-level: warn
 
-  # gitleaks runs from a checksum-pinned release binary instead of
-  # gitleaks/gitleaks-action so no GITLEAKS_LICENSE secret is required.
-  secrets:
-    name: Secret history scan
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@v4
-        with:
-          # gitleaks must see every commit to catch secrets removed later.
-          fetch-depth: 0
-          persist-credentials: false
-
       - name: Install gitleaks
         env:
           GITLEAKS_VERSION: "8.30.1"
-          # SHA-256 of gitleaks_8.30.1_linux_x64.tar.gz from the release
-          # checksums file. Update both values together when bumping.
           GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
         run: |
           set -euo pipefail
@@ -362,33 +232,14 @@ jobs:
           tar -xzf "${tmp}/${archive}" -C "$tmp" gitleaks
           install -m 0755 "${tmp}/gitleaks" /usr/local/bin/gitleaks
 
-      - name: Scan repository history
+      - name: Scan repository history for secrets
         run: >-
           gitleaks git . --log-opts="--all" --redact --exit-code 1
           --no-banner --verbose
 
-  osv:
-    name: OSV dependency scan
-    runs-on: ubuntu-latest
-    # Advisory until the current Cargo.lock stops resolving RustSec
-    # "unmaintained" advisories (chrono, unsafe-libyaml, zbus_names, zvariant,
-    # zvariant_derive) that have no fixed releases yet. cargo-deny is still
-    # blocking for actual RustSec vulnerability advisories. Remove
-    # continue-on-error after those transitive dependencies are replaced.
-    continue-on-error: true
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
       - name: Install OSV-Scanner
         env:
           OSV_SCANNER_VERSION: "2.7.1"
-          # SHA-256 of osv-scanner_linux_amd64 from the release
-          # osv-scanner_SHA256SUMS. Update both values together when bumping.
           OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
         run: |
           set -euo pipefail
@@ -401,15 +252,9 @@ jobs:
           install -m 0755 "${tmp}/osv-scanner" /usr/local/bin/osv-scanner
           osv-scanner --version
 
-      - name: Scan pnpm and Cargo lockfiles
+      # Advisory: current Cargo.lock resolves RustSec "unmaintained" notices
+      # for transitive crates with no fixed releases. cargo-deny remains the
+      # blocking vulnerability gate above.
+      - name: Scan lockfiles with OSV
+        continue-on-error: true
         run: osv-scanner scan source -L pnpm-lock.yaml -L Cargo.lock
-
-  # Desktop packaging is configured in src-tauri/tauri.conf.json
-  # (bundle.active=true, targets appimage/deb/nsis) and lives in the separate
-  # manual .github/workflows/release.yml workflow. That workflow builds
-  # unsigned AppImage/deb/NSIS artifacts, smoke-tests them, writes SHA-256
-  # checksums, and uploads them as workflow artifacts. Release signing,
-  # updater keys, and a public release are deferred to the release owner and
-  # must be supplied through repository secrets or an external signing service;
-  # never commit signing material. The rust job covers src-tauri
-  # fmt/clippy/test because it is a member of the root Cargo workspace.
