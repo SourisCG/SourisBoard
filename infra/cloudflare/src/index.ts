@@ -1,5 +1,6 @@
 import {
   MAX_CONNECTIONS_PER_ROOM,
+  MAX_SYNC_MESSAGE_BYTES,
   MAX_TOTAL_ROOMS,
   ROOM_IDLE_TTL_MS,
   ROOM_REGISTRY_SWEEP_MS,
@@ -9,12 +10,14 @@ import {
   consumePingRate,
   consumePublishRate,
   consumeSubscribeRate,
+  consumeSyncRate,
   consumeUnsubscribeRate,
   createPublishRateState,
   evaluateRoomReservation,
   isSocketIdle,
   isValidRoomId,
   isValidRoomTopic,
+  measureSocketMessageBytes,
   parseClientMessage,
   roomIdFromPath,
   subscribersForTopic,
@@ -24,6 +27,7 @@ import type { PublishRateState } from "./protocol";
 
 export interface Env {
   SIGNAL_ROOMS: DurableObjectNamespace;
+  SYNC_ROOMS?: DurableObjectNamespace;
   SIGNAL_REGISTRY?: DurableObjectNamespace;
 }
 
@@ -38,6 +42,13 @@ interface StoredAttachment {
   topics: string[];
   rate: PublishRateState;
   rates: ControlRates;
+  joinedAt: number;
+  lastActivity: number;
+}
+
+interface SyncAttachment {
+  roomId: string;
+  rate: PublishRateState;
   joinedAt: number;
   lastActivity: number;
 }
@@ -114,6 +125,37 @@ function readAttachment(ws: WebSocket): StoredAttachment | null {
     joinedAt,
     lastActivity,
   };
+}
+
+function readSyncAttachment(ws: WebSocket): SyncAttachment | null {
+  const value: unknown = ws.deserializeAttachment();
+  if (!isRecord(value)) {
+    return null;
+  }
+  const roomId =
+    typeof value.roomId === "string" && isValidRoomId(value.roomId)
+      ? value.roomId
+      : null;
+  if (!roomId) {
+    return null;
+  }
+  const joinedAt = typeof value.joinedAt === "number" ? value.joinedAt : Date.now();
+  const lastActivity =
+    typeof value.lastActivity === "number" ? value.lastActivity : joinedAt;
+  return {
+    roomId,
+    rate: readRate(value.rate, joinedAt),
+    joinedAt,
+    lastActivity,
+  };
+}
+
+function sendRaw(ws: WebSocket, payload: string | ArrayBuffer): void {
+  try {
+    ws.send(payload);
+  } catch {
+    closeSocket(ws, 1011, "send failed");
+  }
 }
 
 async function hashRoomId(roomId: string): Promise<string> {
@@ -236,6 +278,39 @@ export default {
         });
       }
       return await reserveRoom(request, env);
+    }
+
+    const syncMatch = /^\/sync\/([A-Za-z0-9_-]{16,128})\/?$/.exec(url.pathname);
+    if (request.method === "GET" && syncMatch) {
+      const roomId = syncMatch[1];
+      if (!roomId || !isValidRoomId(roomId)) {
+        return notFound();
+      }
+      if (!env.SYNC_ROOMS) {
+        return new Response(JSON.stringify({ error: "relay_unavailable" }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+      if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
+        return new Response(JSON.stringify({ error: "upgrade_required" }), {
+          status: 426,
+          headers: {
+            ...jsonHeaders,
+            Upgrade: "websocket",
+            "Sec-WebSocket-Version": "13",
+          },
+        });
+      }
+      const hashedRoomId = await hashRoomId(roomId);
+      if (env.SIGNAL_REGISTRY) {
+        const acquired = await acquireRoom(env.SIGNAL_REGISTRY, hashedRoomId);
+        if (!acquired) {
+          return roomLimitResponse();
+        }
+      }
+      const stub = env.SYNC_ROOMS.get(env.SYNC_ROOMS.idFromName(hashedRoomId));
+      return await stub.fetch(request);
     }
 
     const match = /^\/signal\/([A-Za-z0-9_-]{16,128})\/?$/.exec(url.pathname);
@@ -450,6 +525,165 @@ export class SignalRoom implements DurableObject {
 
     for (const ws of this.state.getWebSockets()) {
       const attachment = readAttachment(ws);
+      if (attachment) {
+        roomId = attachment.roomId;
+      }
+      if (!attachment || isSocketIdle(attachment.lastActivity, now)) {
+        closeSocket(ws, 1001, "idle timeout");
+        continue;
+      }
+      active += 1;
+    }
+
+    const expiresAt = await this.state.storage.get<number>("expiresAt");
+    if (active > 0) {
+      await this.state.storage.setAlarm(now + ROOM_SWEEP_INTERVAL_MS);
+      return;
+    }
+
+    const storedRoomId = roomId ?? (await this.state.storage.get<string>("roomId"));
+    if (storedRoomId) {
+      await this.releaseRoom(storedRoomId);
+    }
+
+    if (typeof expiresAt === "number" && now >= expiresAt) {
+      await this.state.storage.deleteAll();
+      return;
+    }
+
+    const next =
+      typeof expiresAt === "number"
+        ? Math.min(expiresAt, now + ROOM_SWEEP_INTERVAL_MS)
+        : now + ROOM_SWEEP_INTERVAL_MS;
+    await this.state.storage.setAlarm(next);
+  }
+}
+
+export class SyncRoom implements DurableObject {
+  private readonly state: DurableObjectState;
+  private readonly env: Env;
+
+  constructor(state: DurableObjectState, env?: Env) {
+    this.state = state;
+    this.env = env ?? ({} as Env);
+  }
+
+  private async releaseRoom(roomId: string): Promise<void> {
+    if (!this.env.SIGNAL_REGISTRY) {
+      return;
+    }
+    try {
+      const hashed = await hashRoomId(roomId);
+      const stub = this.env.SIGNAL_REGISTRY.get(
+        this.env.SIGNAL_REGISTRY.idFromName("global"),
+      );
+      await stub.fetch(`https://registry.internal/release?room=${hashed}`, {
+        method: "DELETE",
+      });
+    } catch {}
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const roomId = roomIdFromPath(new URL(request.url).pathname);
+    if (!roomId) {
+      return new Response("Not found", { status: 404 });
+    }
+
+    const storedRoomId = await this.state.storage.get<string>("roomId");
+    if (storedRoomId && storedRoomId !== roomId) {
+      return new Response("Not found", { status: 404 });
+    }
+    if (!storedRoomId) {
+      await this.state.storage.put("roomId", roomId);
+    }
+
+    if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
+      return new Response("Upgrade required", { status: 426 });
+    }
+    if (this.state.getWebSockets().length >= MAX_CONNECTIONS_PER_ROOM) {
+      return new Response("Room is full", {
+        status: 503,
+        headers: { "Retry-After": "30", "Cache-Control": "no-store" },
+      });
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.state.acceptWebSocket(server);
+    const now = Date.now();
+    const attachment: SyncAttachment = {
+      roomId,
+      rate: createPublishRateState(now),
+      joinedAt: now,
+      lastActivity: now,
+    };
+    server.serializeAttachment(attachment);
+    await this.state.storage.put("expiresAt", now + ROOM_IDLE_TTL_MS);
+    await this.state.storage.setAlarm(now + ROOM_SWEEP_INTERVAL_MS);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(
+    ws: WebSocket,
+    message: string | ArrayBuffer,
+  ): Promise<void> {
+    const attachment = readSyncAttachment(ws);
+    if (!attachment) {
+      closeSocket(ws, 1011, "missing state");
+      return;
+    }
+
+    const size = measureSocketMessageBytes(message);
+    if (size === null) {
+      closeSocket(ws, 1003, "unsupported message");
+      return;
+    }
+    if (size > MAX_SYNC_MESSAGE_BYTES) {
+      closeSocket(ws, 1009, "message too large");
+      return;
+    }
+
+    const now = Date.now();
+    const rate = consumeSyncRate(attachment.rate, now);
+    attachment.rate = rate.state;
+    attachment.lastActivity = now;
+    if (!rate.allowed) {
+      closeSocket(ws, 1008, "message rate exceeded");
+      return;
+    }
+    ws.serializeAttachment(attachment);
+
+    for (const socket of this.state.getWebSockets()) {
+      if (socket !== ws) {
+        sendRaw(socket, message);
+      }
+    }
+  }
+
+  async webSocketClose(
+    ws: WebSocket,
+    _code: number,
+    _reason: string,
+    _wasClean: boolean,
+  ): Promise<void> {
+    closeSocket(ws, 1000, "closed");
+    const now = Date.now();
+    await this.state.storage.put("expiresAt", now + ROOM_IDLE_TTL_MS);
+    await this.state.storage.setAlarm(now + ROOM_SWEEP_INTERVAL_MS);
+  }
+
+  async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
+    closeSocket(ws, 1011, "socket error");
+  }
+
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    let active = 0;
+    let roomId: string | null = null;
+
+    for (const ws of this.state.getWebSockets()) {
+      const attachment = readSyncAttachment(ws);
       if (attachment) {
         roomId = attachment.roomId;
       }

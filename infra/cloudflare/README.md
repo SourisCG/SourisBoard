@@ -1,20 +1,22 @@
 # SourisBoard signaling Worker
 
-Cloudflare Worker and Durable Object signaling service for SourisBoard rooms. It
-implements the `y-webrtc` signaling protocol over WebSockets and is designed to
-run on Cloudflare's free plan with SQLite-backed Durable Objects.
+Cloudflare Worker and Durable Object service for SourisBoard rooms. It exposes
+an encrypted Yjs relay (`/sync/:roomId`) and the legacy `y-webrtc` signaling
+protocol (`/signal/:roomId`), and is designed to run on Cloudflare's free plan
+with SQLite-backed Durable Objects.
 
 The static share page lives in `share/` and is served by this Worker through
 Workers Assets. In production everything shares one hostname:
 
 - `https://sourisboard.souriscg.dev/r/<roomId>#<roomKey>`: Workers Assets (SPA)
-- `wss://sourisboard.souriscg.dev/signal/<roomId>`: signaling Worker
+- `wss://sourisboard.souriscg.dev/sync/<roomId>`: encrypted collaboration relay
+- `wss://sourisboard.souriscg.dev/signal/<roomId>`: legacy y-webrtc signaling
 
 ## Files
 
 | Path                    | Purpose                                                          |
 | ----------------------- | ---------------------------------------------------------------- |
-| `src/index.ts`          | Worker routes, room hashing, room and registry Durable Objects   |
+| `src/index.ts`          | Worker routes, room hashing, relay, signal, and registry objects |
 | `src/protocol.ts`       | Pure protocol parsing, topic validation, fan-out, rate limits    |
 | `test/protocol.test.ts` | Unit tests that do not need Miniflare                            |
 | `wrangler.toml`         | Worker, Assets binding, Durable Object migrations, custom domain |
@@ -32,8 +34,8 @@ pnpm --dir infra/cloudflare dev
 ```
 
 `wrangler dev` starts a local Worker on `http://127.0.0.1:8787` by default. The
-share page's Vite config proxies `/signal` (including WebSocket upgrades) to that
-address, so the browser uses same-origin signaling during development.
+share page's Vite config proxies `/sync` and `/signal` (including WebSocket
+upgrades) to that address, so the browser stays same-origin during development.
 
 Run the pure protocol tests:
 
@@ -64,7 +66,8 @@ The Worker config uploads `share/dist` as Workers Assets and declares the custom
 domain `sourisboard.souriscg.dev` in `wrangler.toml`:
 
 - `/` and `/r/*`: Workers Assets with `not_found_handling = "single-page-application"`.
-- `/signal/*`: y-webrtc signaling.
+- `/sync/*`: encrypted Yjs relay backed by the `SyncRoom` Durable Object.
+- `/signal/*`: legacy y-webrtc signaling.
 - `/healthz`: health check.
 
 No separate Pages project is needed. `share/public/_headers` supplies the CSP and
@@ -83,9 +86,30 @@ Expected response:
 { "ok": true, "service": "sourisboard-signal" }
 ```
 
-## Protocol
+## Relay protocol
 
-The Worker exposes a WebSocket endpoint:
+```text
+GET /sync/:roomId
+Upgrade: websocket
+```
+
+- Clients send binary frames containing only AES-GCM ciphertext. The Worker
+  broadcasts each frame to every other socket in the room and never inspects,
+  stores, decrypts, or logs payload bytes.
+- Maximum connections per room: 32.
+- Maximum frame size: 256 KiB. Larger frames close with code `1009`.
+- Per-socket message rate: 30 messages per second. Excess traffic closes with
+  code `1008`.
+- Sockets idle for 90 seconds are closed with code `1001`; the Durable Object
+  alarm sweeps idle sockets every 30 seconds.
+- `SyncRoom` uses hibernatable WebSockets and stores only `roomId`/expiry
+  metadata. There is no document or payload persistence.
+- The room registry cap is shared with signaling, so `/rooms` reservation and
+  the global room limit still apply.
+
+## Legacy signaling protocol
+
+The Worker also exposes:
 
 ```text
 GET /signal/:roomId
@@ -179,8 +203,10 @@ networks that block peer-to-peer traffic.
 ## Security notes
 
 - The room key stays in the URL fragment and never reaches Pages or the Worker.
-- y-webrtc derives an encryption key from the room password and encrypts
-  signaling payloads. The Worker cannot read them.
+- Relay clients derive an AES-GCM key from the room key with PBKDF2 and encrypt
+  every frame. The Worker sees only ciphertext and a room ID.
+- y-webrtc, if used, derives an encryption key from the room password and
+  encrypts signaling payloads. The Worker cannot read them.
 - WebRTC media/data uses DTLS; signaling uses TLS (`wss://`).
 - Any client that knows a room ID can open a signaling socket for that room, but
   it cannot decrypt payloads without the room key. Treat room links as capability
@@ -192,12 +218,12 @@ networks that block peer-to-peer traffic.
 ## Troubleshooting
 
 - **Health check fails**: verify `wrangler deploy`, the custom domain, and DNS.
-- **WebSocket 404**: the route pattern must match the actual hostname and path
-  `/signal/*`, and the room ID must be 16-128 URL-safe characters.
-- **WebSocket 503**: the room has reached 32 connections, or the global room cap
-  was reached (retry after the `Retry-After` delay).
+- **WebSocket 404**: use `/sync/<roomId>` or `/signal/<roomId>` with a 16-128
+  character URL-safe room ID.
+- **WebSocket 503**: the room has reached 32 connections, the global room cap
+  was reached, or the relay binding is missing. Retry after `Retry-After`.
 - **WebSocket closes with 1001**: the socket was idle for 90 seconds.
-- **WebSocket closes with 1008**: invalid topic, invalid message, or a publish,
-  ping, subscribe, or unsubscribe rate was exceeded.
-- **Signaling works but no peers connect**: direct WebRTC may be blocked by the
-  network. TURN is not included.
+- **WebSocket closes with 1008**: the per-second relay rate, an invalid topic,
+  an invalid message, or a control-message rate was exceeded.
+- **Relay connects but no peers appear**: confirm everyone joined with the same
+  room link and that both clients derive the same room key.

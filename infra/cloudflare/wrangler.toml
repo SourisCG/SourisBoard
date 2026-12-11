@@ -6,7 +6,11 @@ compatibility_date = "2025-11-01"
 directory = "../../share/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/signal/*", "/rooms", "/rooms/*", "/healthz"]
+run_worker_first = ["/signal/*", "/sync/*", "/rooms", "/rooms/*", "/healthz"]
+
+[[durable_objects.bindings]]
+name = "SYNC_ROOMS"
+class_name = "SyncRoom"
 
 [[durable_objects.bindings]]
 name = "SIGNAL_ROOMS"
@@ -23,6 +27,10 @@ new_sqlite_classes = ["SignalRoom"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["SignalRegistry"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["SyncRoom"]
 
 [[routes]]
 pattern = "sourisboard.souriscg.dev"

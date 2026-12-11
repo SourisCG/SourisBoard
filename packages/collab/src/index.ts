@@ -21,6 +21,32 @@ export {
   roomUrlHost,
   signalingUrl,
 } from "./room";
+
+export {
+  MAX_RELAY_MESSAGE_BYTES,
+  MAX_RELAY_PLAINTEXT_BYTES,
+  RELAY_FRAME_HEADER_BYTES,
+  RELAY_FRAME_VERSION,
+  RELAY_IV_BYTES,
+  RELAY_MESSAGE_AWARENESS,
+  RELAY_MESSAGE_SYNC,
+  RELAY_TAG_BYTES,
+  RelayProvider,
+  decryptRelayFrame,
+  deriveRelayKey,
+  encodeRelayAppPayload,
+  encryptRelayFrame,
+  parseRelayFrame,
+  relayUrl,
+} from "./relay";
+export type {
+  RelayDiagnostics,
+  RelayFrame,
+  RelayPeerState,
+  RelayProviderOptions,
+  RelayStatus,
+  RelayTestResult,
+} from "./relay";
 export type {
   CollabErrorCode,
   CreateReservedRoomResult,

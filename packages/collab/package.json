@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Room, Yjs/WebRTC session, and Excalidraw collaboration bindings for SourisBoard.",
+  "description": "Room, encrypted Yjs relay session, and Excalidraw collaboration bindings for SourisBoard.",
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -20,6 +20,10 @@
     "./session": {
       "types": "./src/session.ts",
       "import": "./src/session.ts"
+    },
+    "./relay": {
+      "types": "./src/relay.ts",
+      "import": "./src/relay.ts"
     },
     "./excalidraw": {
       "types": "./src/excalidraw.ts",

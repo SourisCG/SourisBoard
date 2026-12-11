@@ -1,28 +1,31 @@
 import * as Y from "yjs";
-import { WebrtcProvider } from "y-webrtc";
 import type { Awareness } from "y-protocols/awareness";
-import { signalingUrl, type RoomInfo } from "./room";
+import type { RoomInfo } from "./room";
 import { setLocalCollabUser, type CollabUser } from "./presence";
 import {
-  SignalingStatusMonitor,
-  type CollabSignalingState,
-  type SignalingConnectionLike,
-  type SignalingTestResult,
-} from "./signaling";
+  RelayProvider,
+  relayUrl,
+  type RelayDiagnostics,
+  type RelayPeerState,
+  type RelayStatus,
+  type RelayTestResult,
+} from "./relay";
 
 export const DEFAULT_STUN_SERVER = "stun:stun.cloudflare.com:3478";
 
-export type CollabConnectionStatus = "connecting" | "connected" | "offline";
+export type CollabConnectionStatus = RelayStatus;
+export type CollabSignalingState = RelayStatus;
+export type SignalingTestResult = RelayTestResult;
 
-export interface CollabPeerState {
-  webrtcPeers: string[];
-  bcPeers: string[];
-}
+export type CollabPeerState = RelayPeerState;
 
 export interface CollabDiagnostics {
   roomId: string;
+  relayUrl: string;
+  relay: RelayStatus;
   signalingUrl: string;
-  signaling: CollabSignalingState;
+  signaling: RelayStatus;
+  signal: RelayStatus;
   peers: CollabPeerState;
   synced: boolean;
   error: string | null;
@@ -42,7 +45,7 @@ export interface CollabSessionOptions {
 }
 
 export interface CollabSession {
-  provider: WebrtcProvider;
+  provider: RelayProvider;
   awareness: Awareness;
   readonly synced: boolean;
   readonly status: CollabConnectionStatus;
@@ -60,43 +63,34 @@ export function createCollabDoc(): Y.Doc {
   return new Y.Doc();
 }
 
-function iceServersFor(options: CollabSessionOptions): RTCIceServer[] {
-  const servers: RTCIceServer[] = [{ urls: DEFAULT_STUN_SERVER }];
-  if (options.iceServers) {
-    servers.push(...options.iceServers);
-  }
-  return servers;
+function clonePeers(value: CollabPeerState): CollabPeerState {
+  return { relayPeers: [...value.relayPeers] };
 }
 
-function signalingConnections(provider: WebrtcProvider): SignalingConnectionLike[] {
-  const candidate = (provider as unknown as { signalingConns?: unknown })
-    .signalingConns;
-  if (!Array.isArray(candidate)) {
-    return [];
-  }
-  return candidate.filter(
-    (connection): connection is SignalingConnectionLike =>
-      typeof connection === "object" && connection !== null,
-  );
-}
-
-function windowOnline(): boolean {
-  if (typeof navigator === "undefined" || typeof navigator.onLine !== "boolean") {
-    return true;
-  }
-  return navigator.onLine;
+function sessionDiagnostics(
+  roomId: string,
+  url: string,
+  provider: RelayDiagnostics,
+): CollabDiagnostics {
+  return {
+    roomId,
+    relayUrl: url,
+    relay: provider.status,
+    signalingUrl: url,
+    signaling: provider.status,
+    signal: provider.status,
+    peers: clonePeers(provider.peers),
+    synced: provider.synced,
+    error: provider.error,
+    online: provider.online,
+  };
 }
 
 export function createCollabSession(options: CollabSessionOptions): CollabSession {
-  const url = signalingUrl(options.baseUrl, options.room.roomId);
-  const provider = new WebrtcProvider(options.room.roomId, options.doc, {
-    signaling: [url],
-    password: options.room.roomKey,
-    peerOpts: {
-      config: {
-        iceServers: iceServersFor(options),
-      },
-    },
+  const url = relayUrl(options.baseUrl, options.room.roomId);
+  const provider = new RelayProvider(options.room.roomId, options.doc, {
+    url,
+    roomKey: options.room.roomKey,
   });
 
   const awareness = provider.awareness;
@@ -107,27 +101,23 @@ export function createCollabSession(options: CollabSessionOptions): CollabSessio
   const peerListeners = new Set<(peers: CollabPeerState) => void>();
   const diagnosticListeners = new Set<(diagnostics: CollabDiagnostics) => void>();
 
-  let synced = false;
-  let status: CollabConnectionStatus = "connecting";
-  let signalingState: CollabSignalingState = "connecting";
-  let signalingError: string | null = null;
-  let online = windowOnline();
-  let peers: CollabPeerState = { webrtcPeers: [], bcPeers: [] };
+  let synced = provider.isSynced;
+  let status: CollabConnectionStatus = provider.currentStatus;
+  let peers = clonePeers(provider.diagnostics.peers);
+  let providerDiagnostics = provider.diagnostics;
 
-  const clonePeers = (value: CollabPeerState): CollabPeerState => ({
-    webrtcPeers: [...value.webrtcPeers],
-    bcPeers: [...value.bcPeers],
-  });
+  const diagnostics = (): CollabDiagnostics =>
+    sessionDiagnostics(options.room.roomId, url, providerDiagnostics);
 
-  const diagnostics = (): CollabDiagnostics => ({
-    roomId: options.room.roomId,
-    signalingUrl: url,
-    signaling: signalingState,
-    peers: clonePeers(peers),
-    synced,
-    error: signalingError,
-    online,
-  });
+  const emitDiagnostics = () => {
+    if (diagnosticListeners.size === 0) {
+      return;
+    }
+    const next = diagnostics();
+    for (const listener of diagnosticListeners) {
+      listener(next);
+    }
+  };
 
   const emitSynced = (next: boolean) => {
     if (synced === next) {
@@ -148,6 +138,7 @@ export function createCollabSession(options: CollabSessionOptions): CollabSessio
     for (const listener of statusListeners) {
       listener(status);
     }
+    emitDiagnostics();
   };
 
   const emitPeers = (next: CollabPeerState) => {
@@ -158,19 +149,6 @@ export function createCollabSession(options: CollabSessionOptions): CollabSessio
     emitDiagnostics();
   };
 
-  function emitDiagnostics() {
-    if (diagnosticListeners.size === 0) {
-      return;
-    }
-    const next = diagnostics();
-    for (const listener of diagnosticListeners) {
-      listener(next);
-    }
-  }
-
-  // Register option callbacks exactly like subscription methods so callers can
-  // use either style. The previous implementation ignored these options, which
-  // left the desktop dialog stuck on "connecting".
   if (options.onSynced) {
     syncedListeners.add(options.onSynced);
   }
@@ -184,63 +162,29 @@ export function createCollabSession(options: CollabSessionOptions): CollabSessio
     diagnosticListeners.add(options.onDiagnostics);
   }
 
-  const monitor = new SignalingStatusMonitor({
-    getConnections: () => signalingConnections(provider),
-    isOnline: () => online,
-    onChange: (snapshot) => {
-      signalingState = snapshot.state;
-      signalingError = snapshot.error;
-      online = snapshot.online;
-      if (snapshot.state === "connected") {
-        emitStatus("connected");
-      } else if (snapshot.state === "connecting") {
-        emitStatus("connecting");
-      } else {
-        emitStatus("offline");
-      }
-      emitDiagnostics();
-    },
-  });
-
-  const handleProviderStatus = () => {
-    // Provider status is a lifecycle signal, not socket readiness. Use it only
-    // as a hint to re-inspect the actual signaling sockets.
-    monitor.refresh();
+  const handleStatus = (event: { status: RelayStatus }) => {
+    emitStatus(event.status);
   };
-
   const handleSynced = (event: { synced: boolean }) => {
     emitSynced(event.synced);
   };
-
-  const handlePeers = (event: { webrtcPeers?: string[]; bcPeers?: string[] }) => {
-    emitPeers({
-      webrtcPeers: event.webrtcPeers ?? [],
-      bcPeers: event.bcPeers ?? [],
-    });
+  const handlePeers = (next: RelayPeerState) => {
+    emitPeers(next);
+  };
+  const handleDiagnostics = (next: RelayDiagnostics) => {
+    providerDiagnostics = next;
+    emitDiagnostics();
   };
 
-  const handleWindowOffline = () => {
-    online = false;
-    monitor.refresh();
-  };
-
-  const handleWindowOnline = () => {
-    online = true;
-    monitor.refresh();
-  };
-
-  const hasWindow = typeof window !== "undefined";
-  if (hasWindow) {
-    window.addEventListener("offline", handleWindowOffline);
-    window.addEventListener("online", handleWindowOnline);
-  }
-
-  provider.on("status", handleProviderStatus);
+  provider.on("status", handleStatus);
   provider.on("synced", handleSynced);
   provider.on("peers", handlePeers);
+  provider.on("diagnostics", handleDiagnostics);
+  providerDiagnostics = provider.diagnostics;
+  synced = providerDiagnostics.synced;
+  status = providerDiagnostics.status;
+  peers = clonePeers(providerDiagnostics.peers);
 
-  // Deliver the current state to option callbacks once, matching the
-  // immediate callback style of the subscription methods below.
   options.onSynced?.(synced);
   options.onStatus?.(status);
   options.onPeers?.(clonePeers(peers));
@@ -254,29 +198,15 @@ export function createCollabSession(options: CollabSessionOptions): CollabSessio
     }
     destroyed = true;
 
-    provider.off("status", handleProviderStatus);
+    provider.off("status", handleStatus);
     provider.off("synced", handleSynced);
     provider.off("peers", handlePeers);
-
-    if (hasWindow) {
-      window.removeEventListener("offline", handleWindowOffline);
-      window.removeEventListener("online", handleWindowOnline);
-    }
-
-    monitor.destroy();
+    provider.off("diagnostics", handleDiagnostics);
 
     syncedListeners.clear();
     statusListeners.clear();
     peerListeners.clear();
     diagnosticListeners.clear();
-
-    try {
-      awareness.setLocalState(null);
-    } catch {}
-
-    try {
-      provider.disconnect();
-    } catch {}
 
     try {
       provider.destroy();
@@ -299,7 +229,7 @@ export function createCollabSession(options: CollabSessionOptions): CollabSessio
       return diagnostics();
     },
     testSignaling(timeoutMs) {
-      return monitor.testSignaling(timeoutMs);
+      return provider.testConnection(timeoutMs);
     },
     onSynced(listener) {
       syncedListeners.add(listener);
@@ -334,5 +264,5 @@ export function createCollabSession(options: CollabSessionOptions): CollabSessio
 }
 
 export { setLocalCollabUser };
-export type { CollabSignalingState, SignalingTestResult };
 export type { Awareness };
+export type { RelayDiagnostics, RelayPeerState, RelayStatus, RelayTestResult };

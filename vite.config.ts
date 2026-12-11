@@ -24,6 +24,7 @@ export default defineConfig({
         "packages/collab/src/presence.ts",
       ),
       "@souris/collab/session": path.resolve(rootDir, "packages/collab/src/session.ts"),
+      "@souris/collab/relay": path.resolve(rootDir, "packages/collab/src/relay.ts"),
       "@souris/collab/excalidraw": path.resolve(
         rootDir,
         "packages/collab/src/excalidraw.ts",

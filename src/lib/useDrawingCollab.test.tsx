@@ -178,9 +178,12 @@ function setupDefaults(): void {
       get diagnostics() {
         return {
           roomId: room.roomId,
-          signalingUrl: "wss://collab.example.com/signal/room-id",
+          relayUrl: "wss://collab.example.com/sync/room-id",
+          relay: "connected" as const,
+          signalingUrl: "wss://collab.example.com/sync/room-id",
           signaling: "connected" as const,
-          peers: { webrtcPeers: [], bcPeers: [] },
+          signal: "connected" as const,
+          peers: { relayPeers: [] },
           synced: false,
           error: null,
           online: true,
@@ -361,24 +364,27 @@ describe("useDrawingCollab joining rooms", () => {
     });
 
     expect(result.current.diagnostics).toMatchObject({
-      signaling: "connected",
-      peers: { webrtcPeers: [], bcPeers: [] },
+      relay: "connected",
+      peers: { relayPeers: [] },
     });
 
     act(() => {
       collab.options?.onDiagnostics?.({
         roomId: "room-id",
-        signalingUrl: "wss://collab.example.com/signal/room-id",
+        relayUrl: "wss://collab.example.com/sync/room-id",
+        relay: "error",
+        signalingUrl: "wss://collab.example.com/sync/room-id",
         signaling: "error",
-        peers: { webrtcPeers: [], bcPeers: [] },
+        signal: "error",
+        peers: { relayPeers: [] },
         synced: false,
-        error: "signaling_socket_error",
+        error: "relay_socket_error",
         online: true,
       });
     });
     expect(result.current.diagnostics).toMatchObject({
-      signaling: "error",
-      error: "signaling_socket_error",
+      relay: "error",
+      error: "relay_socket_error",
     });
 
     await act(async () => {

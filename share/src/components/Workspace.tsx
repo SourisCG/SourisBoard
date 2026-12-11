@@ -67,7 +67,7 @@ function readSignaling(
   if (status === "connected") {
     return "online";
   }
-  if (status === "offline") {
+  if (status === "offline" || status === "error") {
     return "offline";
   }
   return "connecting";
@@ -200,7 +200,7 @@ export function Workspace({
       publish();
     });
     const offPeers = collab.onPeers((next) => {
-      peers = next.webrtcPeers.length;
+      peers = next.relayPeers.length;
       publish();
     });
     publish();

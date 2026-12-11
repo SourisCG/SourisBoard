@@ -27,7 +27,7 @@ test.describe("share page smoke", () => {
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
-  test("validates the join form and shows the no-signal state", async ({ page }) => {
+  test("validates the join form and shows the no-relay state", async ({ page }) => {
     await setSharePreferences(page, { language: "en", theme: "light" });
     await page.goto(shareUrl());
 
@@ -51,16 +51,15 @@ test.describe("share page smoke", () => {
     await expect(page.locator(".workspace")).toBeVisible();
     await expect(page.locator(".status-pill")).toBeVisible();
 
-    // There is no signaling server in E2E. Dispatch the same browser event a
-    // network loss produces instead of waiting for the signaling timeout or
-    // depending on real WebRTC peers.
+    // There is no relay server in E2E. Dispatch the same browser event a
+    // network loss produces instead of waiting for the relay timeout.
     await page.evaluate(() => {
       window.dispatchEvent(new Event("offline"));
     });
 
-    await expect(page.locator(".status-pill")).toHaveText("No signal");
+    await expect(page.locator(".status-pill")).toHaveText("No relay");
     await expect(page.getByRole("alert")).toContainText(
-      "Could not connect to the signaling service",
+      "Could not connect to the collaboration relay",
     );
     await expect(page.getByRole("button", { name: "Retry connection" })).toBeVisible();
   });

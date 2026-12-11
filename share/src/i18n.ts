@@ -5,7 +5,7 @@ const STORAGE_KEY = "sourisboard.share.language";
 
 const es = {
   appName: "SourisBoard",
-  appTagline: "Pizarra colaborativa peer-to-peer",
+  appTagline: "Pizarra colaborativa con relay cifrado",
   languageLabel: "Idioma",
   themeToLight: "Cambiar a tema claro",
   themeToDark: "Cambiar a tema oscuro",
@@ -16,7 +16,7 @@ const es = {
   lobbyEyebrow: "Invitación a una pizarra",
   lobbyTitle: "Dibuja juntos, sin cuentas",
   lobbySubtitle:
-    "Únete a la pizarra compartida. La conexión es peer-to-peer y la clave de la sala se queda en tu navegador.",
+    "Únete a la pizarra compartida. La conexión pasa por un relay cifrado y la clave de la sala se queda en tu navegador.",
   lobbyRoomLabel: "Sala",
   lobbyNameLabel: "Tu nombre",
   lobbyNamePlaceholder: "Cómo quieres aparecer",
@@ -30,7 +30,7 @@ const es = {
   invalidBody:
     "Los enlaces de SourisBoard tienen el formato https://…/r/<sala>#<clave>. Pide un enlace nuevo a quien te invitó.",
   invalidKeyBody:
-    "El enlace no incluye la clave de la sala. Sin ella no se puede descifrar la señalización ni unirse al tablero.",
+    "El enlace no incluye la clave de la sala. Sin ella no se puede descifrar el tráfico del relay ni unirse al tablero.",
   invalidQueryKeyTitle: "La clave está en el lugar equivocado",
   invalidQueryKeyBody:
     "Por seguridad, la clave de la sala solo se acepta en el fragmento del enlace, después de #. Pide un enlace con el formato https://…/r/<sala>#<clave>.",
@@ -59,7 +59,7 @@ const es = {
   statusWaiting: "Esperando participantes",
   statusConnected: "Conectado",
   statusSynced: "Sincronizado",
-  statusSignalError: "Sin señal",
+  statusSignalError: "Sin relay",
   toolbarCopy: "Copiar enlace",
   toolbarParticipants: "Participantes",
   toolbarLeave: "Salir",
@@ -79,14 +79,14 @@ const es = {
   leaveStay: "Seguir en la pizarra",
   leaveExit: "Salir",
   leaveEnd: "Finalizar y borrar enlace",
-  signalWarningTitle: "No se pudo conectar al servicio de señalización",
+  signalWarningTitle: "No se pudo conectar al relay de colaboración",
   signalWarningBody:
-    "La pizarra puede seguir funcionando si ya hay una conexión directa. Comprueba tu red o vuelve a intentarlo.",
+    "Los cambios siguen siendo locales. Comprueba tu red o vuelve a intentar la conexión.",
   signalRetry: "Reintentar conexión",
   bindError: "No se pudo activar la edición colaborativa.",
   copyError: "No se pudo copiar el enlace.",
   linkCopied: "Enlace copiado",
-  footer: "Peer-to-peer · Sin cuentas · Sin analíticas",
+  footer: "Relay cifrado · Sin cuentas · Sin analíticas",
 } as const;
 
 export type MessageKey = keyof typeof es;
@@ -94,7 +94,7 @@ type Dictionary = Record<MessageKey, string>;
 
 const en: Dictionary = {
   appName: "SourisBoard",
-  appTagline: "Peer-to-peer collaborative whiteboard",
+  appTagline: "Encrypted-relay collaborative whiteboard",
   languageLabel: "Language",
   themeToLight: "Switch to light theme",
   themeToDark: "Switch to dark theme",
@@ -105,7 +105,7 @@ const en: Dictionary = {
   lobbyEyebrow: "Whiteboard invitation",
   lobbyTitle: "Draw together, no accounts needed",
   lobbySubtitle:
-    "Join the shared whiteboard. The connection is peer-to-peer and the room key stays in your browser.",
+    "Join the shared whiteboard. Traffic goes through an encrypted relay and the room key stays in your browser.",
   lobbyRoomLabel: "Room",
   lobbyNameLabel: "Your name",
   lobbyNamePlaceholder: "How you want to appear",
@@ -119,7 +119,7 @@ const en: Dictionary = {
   invalidBody:
     "SourisBoard links look like https://…/r/<room>#<key>. Ask the person who invited you for a new link.",
   invalidKeyBody:
-    "The link does not include the room key. Without it, signaling cannot be decrypted and the board cannot be joined.",
+    "The link does not include the room key. Without it, relay traffic cannot be decrypted and the board cannot be joined.",
   invalidQueryKeyTitle: "The room key is in the wrong place",
   invalidQueryKeyBody:
     "For security, the room key is only accepted in the URL fragment after #. Ask for a link shaped like https://…/r/<room>#<key>.",
@@ -147,7 +147,7 @@ const en: Dictionary = {
   statusWaiting: "Waiting for participants",
   statusConnected: "Connected",
   statusSynced: "Synced",
-  statusSignalError: "No signal",
+  statusSignalError: "No relay",
   toolbarCopy: "Copy link",
   toolbarParticipants: "Participants",
   toolbarLeave: "Leave",
@@ -167,14 +167,14 @@ const en: Dictionary = {
   leaveStay: "Stay in the whiteboard",
   leaveExit: "Leave",
   leaveEnd: "End and remove link",
-  signalWarningTitle: "Could not connect to the signaling service",
+  signalWarningTitle: "Could not connect to the collaboration relay",
   signalWarningBody:
-    "The whiteboard may keep working if a direct connection already exists. Check your network or try again.",
+    "Changes stay local. Check your network or try connecting again.",
   signalRetry: "Retry connection",
   bindError: "Collaborative editing could not be enabled.",
   copyError: "The link could not be copied.",
   linkCopied: "Link copied",
-  footer: "Peer-to-peer · No accounts · No analytics",
+  footer: "Encrypted relay · No accounts · No analytics",
 };
 
 export const messages: Record<Language, Dictionary> = { es, en };

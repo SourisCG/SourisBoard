@@ -248,13 +248,13 @@ describe("CollaborationDialog", () => {
   });
 
   it.each([
-    ["connecting", false, "Connecting to signaling…"],
+    ["connecting", false, "Connecting to relay…"],
     ["connected", false, "Connected. Waiting for participants…"],
     ["connected", true, "Synced with participants"],
     [
       "offline",
       false,
-      "Signaling or network offline. Changes stay local until the connection returns.",
+      "Relay or network offline. Changes stay local until the connection returns.",
     ],
   ] as const)("renders the %s status (synced: %s)", (phase, synced, label) => {
     renderDialog(
@@ -275,9 +275,12 @@ describe("CollaborationDialog", () => {
         roomUrl: "https://collab.example.com/r/room-id#room-key",
         diagnostics: {
           roomId: "room-id",
-          signalingUrl: "wss://collab.example.com/signal/room-id",
+          relayUrl: "wss://collab.example.com/sync/room-id",
+          relay: "connected",
+          signalingUrl: "wss://collab.example.com/sync/room-id",
           signaling: "connected",
-          peers: { webrtcPeers: ["peer-a"], bcPeers: [] },
+          signal: "connected",
+          peers: { relayPeers: ["peer-a"] },
           synced: false,
           error: null,
           online: true,
@@ -286,8 +289,8 @@ describe("CollaborationDialog", () => {
     );
 
     const diagnostics = screen.getByTestId("collab-diagnostics");
-    expect(diagnostics).toHaveTextContent("signaling=connected");
-    expect(diagnostics).toHaveTextContent("webrtc=1");
+    expect(diagnostics).toHaveTextContent("relay=connected");
+    expect(diagnostics).toHaveTextContent("peers=1");
     expect(diagnostics).toHaveTextContent("synced=no");
     expect(diagnostics).not.toHaveTextContent("room-key");
   });
@@ -299,18 +302,21 @@ describe("CollaborationDialog", () => {
         roomUrl: "https://collab.example.com/r/room-id#room-key",
         diagnostics: {
           roomId: "room-id",
-          signalingUrl: "wss://collab.example.com/signal/room-id",
+          relayUrl: "wss://collab.example.com/sync/room-id",
+          relay: "error",
+          signalingUrl: "wss://collab.example.com/sync/room-id",
           signaling: "error",
-          peers: { webrtcPeers: [], bcPeers: [] },
+          signal: "error",
+          peers: { relayPeers: [] },
           synced: false,
-          error: "signaling_socket_error",
+          error: "relay_socket_error",
           online: true,
         },
       }),
     );
 
     expect(screen.getByTestId("collab-diagnostics")).toHaveTextContent(
-      "error=signaling_socket_error",
+      "error=relay_socket_error",
     );
   });
 

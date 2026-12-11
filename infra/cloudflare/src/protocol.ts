@@ -306,3 +306,20 @@ export function roomIdFromPath(pathname: string): string | null {
   const last = segments[segments.length - 1];
   return last && isValidRoomId(last) ? last : null;
 }
+
+export const MAX_SYNC_MESSAGE_BYTES = 256 * 1024;
+export const SYNC_RATE_LIMIT = 30;
+export const SYNC_RATE_WINDOW_MS = 1_000;
+
+export function measureSocketMessageBytes(raw: unknown): number | null {
+  return measureMessage(raw);
+}
+
+export function consumeSyncRate(
+  state: PublishRateState,
+  now: number,
+  limit = SYNC_RATE_LIMIT,
+  windowMs = SYNC_RATE_WINDOW_MS,
+): { allowed: boolean; state: PublishRateState } {
+  return consumePublishRate(state, now, limit, windowMs);
+}

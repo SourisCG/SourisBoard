@@ -5,12 +5,12 @@ import { setSharePreferences, shareBaseUrl } from "./support/preferences";
 const liveCollaboration = process.env.E2E_LIVE_COLLAB === "1";
 
 test.describe("share page live collaboration", () => {
-  // The regular E2E suite runs without a signaling server. Enable this spec
-  // with `E2E_LIVE_COLLAB=1` after starting a local signaling worker on
-  // http://127.0.0.1:8787 (the share dev server proxies /signal there).
+  // The regular E2E suite runs without a relay server. Enable this spec with
+  // `E2E_LIVE_COLLAB=1` after starting a local worker on
+  // http://127.0.0.1:8787 (the share dev server proxies /sync there).
   test.skip(
     !liveCollaboration,
-    "Set E2E_LIVE_COLLAB=1 with a signaling server on 127.0.0.1:8787",
+    "Set E2E_LIVE_COLLAB=1 with a relay server on 127.0.0.1:8787",
   );
 
   test("two browsers join, see each other, and exchange elements", async ({

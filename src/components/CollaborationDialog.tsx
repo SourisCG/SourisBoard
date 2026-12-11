@@ -22,7 +22,7 @@ function statusKey(collab: DrawingCollabController): string {
   if (collab.phase === "idle") {
     return "collab.statusIdle";
   }
-  if (collab.phase === "offline") {
+  if (collab.phase === "offline" || collab.phase === "error") {
     return "collab.statusOffline";
   }
   if (collab.phase === "connecting") {
@@ -282,7 +282,8 @@ export function CollaborationDialog({
             <div
               className={cx(
                 styles.statusPill,
-                collab.phase === "offline" && styles.statusPillWarning,
+                (collab.phase === "offline" || collab.phase === "error") &&
+                  styles.statusPillWarning,
                 collab.phase === "connected" && collab.synced && styles.statusPillOk,
               )}
               role="status"
@@ -300,11 +301,10 @@ export function CollaborationDialog({
               <p
                 className={styles.diagnostics}
                 data-testid="collab-diagnostics"
-                title={`${collab.diagnostics.signalingUrl} · peers: webrtc=${collab.diagnostics.peers.webrtcPeers.length} tab=${collab.diagnostics.peers.bcPeers.length}`}
+                title={`${collab.diagnostics.relayUrl} · peers=${collab.diagnostics.peers.relayPeers.length}`}
               >
-                <span>{`signaling=${collab.diagnostics.signaling}`}</span>
-                <span>{`webrtc=${collab.diagnostics.peers.webrtcPeers.length}`}</span>
-                <span>{`tab=${collab.diagnostics.peers.bcPeers.length}`}</span>
+                <span>{`relay=${collab.diagnostics.relay}`}</span>
+                <span>{`peers=${collab.diagnostics.peers.relayPeers.length}`}</span>
                 <span>{`synced=${collab.diagnostics.synced ? "yes" : "no"}`}</span>
                 {collab.diagnostics.error ? (
                   <span>{`error=${collab.diagnostics.error}`}</span>
