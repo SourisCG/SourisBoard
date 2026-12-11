@@ -2,9 +2,9 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@/i18n";
 import "@/styles/global.css";
-import { SettingsDialog } from "@/components/SettingsDialog";
-import { TooltipProvider } from "@/components/Tooltip";
-import { useTheme } from "@/lib/theme";
+import { SettingsDialog } from "@/shared/layout/SettingsDialog";
+import { TooltipProvider } from "@/shared/ui/Tooltip";
+import { useTheme } from "@/shared/lib/theme";
 
 /**
  * The web build has no active vault, so onboarding cannot reach the settings

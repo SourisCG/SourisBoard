@@ -59,16 +59,41 @@ The webview owns presentation and UI state. The Rust backend owns filesystem acc
 - React 18 and TypeScript with strict compiler settings.
 - Pure CSS Modules plus design tokens; no CSS framework.
 - Radix UI primitives for dialogs, dropdown menus, and tooltips.
-- `src/lib/tauri.ts` wraps the Tauri command boundary and throws `not_tauri` outside the desktop host.
-- `src/lib/notes.ts`, `documents.ts`, and `drive.ts` expose typed command clients and error mapping.
-- `src/lib/graph.ts`, `drawingReferences.ts`, `canvasScene.ts`, and `drawingScene.ts` call Rust for graph layout, Markdown reference parsing, and scene parse/serialize/merge when running in Tauri, and fall back to their TypeScript implementations outside the desktop host.
-- `src/lib/collabSettings.ts` hydrates collaboration settings from `get_app_settings` and persists them through `save_app_settings` in Tauri; browser local storage remains the source of truth outside Tauri.
+- `src/shared/lib/tauri.ts` wraps the Tauri command boundary and throws `not_tauri` outside the desktop host.
+- `src/features/notes/notes.ts`, `src/shared/documents/documents.ts`, and `src/features/drive/drive.ts` expose typed command clients and error mapping.
+- `src/features/graph/graph.ts`, `src/features/notes/drawingReferences.ts`, `src/features/canvas/canvasScene.ts`, and `src/features/drawings/drawingScene.ts` call Rust for graph layout, Markdown reference parsing, and scene parse/serialize/merge when running in Tauri, and fall back to their TypeScript implementations outside the desktop host.
+- `src/features/drawings/collabSettings.ts` hydrates collaboration settings from `get_app_settings` and persists them through `save_app_settings` in Tauri; browser local storage remains the source of truth outside Tauri.
 - `src/i18n` provides English and Spanish strings, detects the system language, and falls back to Spanish for missing keys.
-- `src/components` holds shared primitives and the Drive cards; `src/pages` holds onboarding, notes, drawings, canvases, Drive, and the UI lab.
+- `src/app` owns the application shell; `src/features` groups domain modules for notes, drawings, canvas, graph, Drive, collections, and onboarding; `src/shared` holds reusable UI, layout, document, hook, and infrastructure code.
 - Milkdown Crepe is loaded lazily for notes. Excalidraw is loaded lazily for drawings. React Flow renders canvases.
 - The custom titlebar calls Tauri window controls and falls back safely in a browser.
 
 State that belongs to the UI, such as theme, language, collaboration identity, and the collaboration server, is stored in browser local storage. Vault content remains in the vault.
+
+The frontend uses a feature-based layout:
+
+```text
+src/
+  app/                        application shell (App.tsx, styles, tests)
+  features/
+    notes/                    note workspace, editor, panels, dialogs, notes API
+    drawings/                 drawing workspace and editor, collaboration, scene helpers
+    canvas/                   canvas workspace, nodes, scene helpers
+    graph/                    graph workspace and graph API
+    drive/                    Drive workspace, cards, Drive API
+    collections/              favorites and tags collections
+    onboarding/               onboarding flow and UI lab
+  shared/
+    ui/                       Button, IconButton, Input, Dialog, Tooltip, SnippetText
+    layout/                   TitleBar, Sidebar, CommandPalette, SettingsDialog, CloseGuardDialog
+    documents/                document list, save status, dialogs, documents API
+    hooks/                    useCloseGuard, useMediaQuery
+    lib/                      tauri, theme, window, cx
+  i18n/                       translation resources
+  styles/                     design tokens and global CSS
+  test/                       Vitest setup
+  main.tsx                    application entry point
+```
 
 ### Tauri host (`src-tauri/`)
 
@@ -115,7 +140,7 @@ The Cargo workspace contains `crates/souris-core`, `crates/souris-drive`, and `s
 
 | Path                            | Purpose                                                                     |
 | ------------------------------- | --------------------------------------------------------------------------- |
-| `src/`                          | React app, pages, components, i18n, theme, Drive UI, Tauri wrappers         |
+| `src/`                          | App shell, feature modules, shared UI/lib, i18n, and styles                 |
 | `src-tauri/`                    | Tauri host, capabilities, Rust commands, Drive manager and OAuth            |
 | `crates/souris-core/`           | Vault, registry, notes, documents, Markdown, FTS5 index, filesystem helpers |
 | `crates/souris-drive/`          | OAuth, Drive client, sync model, manifest                                   |

@@ -33,9 +33,7 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
-    "y-excalidraw": "^2.0.12",
     "y-protocols": "^1.0.7",
-    "y-webrtc": "^10.3.0",
     "yjs": "^13.6.33"
   }
 }
