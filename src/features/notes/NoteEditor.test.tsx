@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Schema } from "@milkdown/kit/prose/model";
@@ -78,6 +78,10 @@ const crepeMock = vi.hoisted(() => {
         FakeCrepe.failNextCreate = false;
         throw new Error("editor init failed");
       }
+      const editable = this.options.root.ownerDocument.createElement("div");
+      editable.setAttribute("contenteditable", "true");
+      editable.setAttribute("data-testid", "crepe-content");
+      this.options.root.appendChild(editable);
       return this.editor;
     }
 
@@ -316,6 +320,41 @@ describe("NoteEditor", () => {
     await waitFor(() => {
       expect(instance.destroyed).toBe(true);
     });
+  });
+
+  it("prevents the native context menu and opens a custom editor menu on right-click", async () => {
+    render(<NoteEditor defaultValue="Hello" label="Note editor" onChange={vi.fn()} />);
+    await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    const editable = await screen.findByTestId("crepe-content");
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 12,
+      clientY: 24,
+    });
+    fireEvent(editable, event);
+
+    expect(event.defaultPrevented).toBe(true);
+    const menu = await screen.findByRole("menu");
+    for (const name of [
+      "Copy",
+      "Cut",
+      "Paste",
+      "Bold",
+      "Italic",
+      /^(Code|Inline code)$/,
+      "Heading",
+      /^(Checklist|Task list)$/,
+      "Insert drawing",
+    ]) {
+      expect(
+        within(menu).getByRole("menuitem", { name }),
+      ).toBeInTheDocument();
+    }
   });
 
   it("dispatches the real Milkdown command for Bold instead of inserting literal markdown", async () => {

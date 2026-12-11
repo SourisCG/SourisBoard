@@ -212,7 +212,7 @@
 
 .flowArea :global(.react-flow__handle::after) {
   position: absolute;
-  inset: -8px;
+  inset: -6px;
   content: "";
   border-radius: var(--radius-full);
 }

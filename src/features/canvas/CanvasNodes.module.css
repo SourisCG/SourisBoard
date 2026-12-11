@@ -39,6 +39,38 @@
   content: "";
 }
 
+/* stylelint-disable selector-class-pattern */
+.node :global(.react-flow__handle) {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--bg-surface);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--action) 74%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--action) 28%, transparent);
+  opacity: 0.85;
+  z-index: 2;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out);
+}
+
+.node :global(.react-flow__handle::after) {
+  position: absolute;
+  inset: -6px;
+  content: "";
+  border-radius: var(--radius-full);
+}
+
+.node:hover :global(.react-flow__handle),
+.selected :global(.react-flow__handle),
+.node :global(.react-flow__handle:hover) {
+  background: var(--action);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 42%, transparent);
+  opacity: 1;
+}
+/* stylelint-enable selector-class-pattern */
+
 .note::before {
   background: var(--gradient-brand);
 }

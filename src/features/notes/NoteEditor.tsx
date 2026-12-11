@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   Bold,
+  Clipboard,
   Code2,
+  Copy,
   Heading2,
   Italic,
   Link2,
   ListChecks,
   LoaderCircle,
   PenTool,
+  Scissors,
   Tag,
 } from "lucide-react";
 import type { Crepe as CrepeInstance } from "@milkdown/crepe";
@@ -31,6 +35,10 @@ import {
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/classic.css";
 import { Button } from "@/shared/ui/Button";
+import {
+  FloatingContextMenu,
+  type ContextMenuItem,
+} from "@/shared/ui/ContextMenu";
 import { cx } from "@/shared/lib/cx";
 import styles from "@/features/notes/NoteEditor.module.css";
 
@@ -85,6 +93,10 @@ export function NoteEditor({
   const [autocomplete, setAutocomplete] = useState<AutocompleteState | null>(
     null,
   );
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -239,6 +251,123 @@ export function NoteEditor({
     editor.action(action);
   }, []);
 
+  const copySelection = useCallback(() => {
+    try {
+      document.execCommand("copy");
+    } catch {
+      // The clipboard can be unavailable; the custom menu still stays usable.
+    }
+  }, []);
+
+  const cutSelection = useCallback(() => {
+    try {
+      document.execCommand("cut");
+    } catch {
+      // The clipboard can be unavailable; the custom menu still stays usable.
+    }
+  }, []);
+
+  const pasteFromClipboard = useCallback(() => {
+    const clipboard = navigator.clipboard;
+    if (clipboard?.readText) {
+      void clipboard
+        .readText()
+        .then((text) => {
+          if (text) {
+            insertSnippet(text);
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
+    try {
+      document.execCommand("paste");
+    } catch {
+      // The clipboard can be unavailable; the custom menu still stays usable.
+    }
+  }, [insertSnippet]);
+
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, []);
+
+  const handleContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setContextMenu({ x: event.clientX, y: event.clientY });
+    },
+    [],
+  );
+
+  const contextMenuConfig = contextMenu
+    ? {
+        label: t("notes.editorMenuLabel"),
+        items: [
+          {
+            id: "copy",
+            label: t("common.copy"),
+            icon: <Copy aria-hidden="true" />,
+            onSelect: copySelection,
+          },
+          {
+            id: "cut",
+            label: t("notes.contextCut"),
+            icon: <Scissors aria-hidden="true" />,
+            onSelect: cutSelection,
+          },
+          {
+            id: "paste",
+            label: t("notes.contextPaste"),
+            icon: <Clipboard aria-hidden="true" />,
+            onSelect: pasteFromClipboard,
+          },
+          {
+            id: "bold",
+            label: t("notes.formatBold"),
+            icon: <Bold aria-hidden="true" />,
+            onSelect: () =>
+              runCommand(callCommand(toggleStrongCommand.key)),
+          },
+          {
+            id: "italic",
+            label: t("notes.formatItalic"),
+            icon: <Italic aria-hidden="true" />,
+            onSelect: () =>
+              runCommand(callCommand(toggleEmphasisCommand.key)),
+          },
+          {
+            id: "code",
+            label: t("notes.formatCode"),
+            icon: <Code2 aria-hidden="true" />,
+            onSelect: () =>
+              runCommand(callCommand(toggleInlineCodeCommand.key)),
+          },
+          {
+            id: "heading",
+            label: t("notes.formatHeading"),
+            icon: <Heading2 aria-hidden="true" />,
+            onSelect: () =>
+              runCommand(callCommand(wrapInHeadingCommand.key, 2)),
+          },
+          {
+            id: "checklist",
+            label: t("notes.formatTaskList"),
+            icon: <ListChecks aria-hidden="true" />,
+            onSelect: () =>
+              runCommand(callCommand(toggleTaskListCommand.key)),
+          },
+          {
+            id: "insert-drawing",
+            label: t("notes.insertDrawing"),
+            icon: <PenTool aria-hidden="true" />,
+            disabled: !onInsertDrawing,
+            onSelect: () => onInsertDrawing?.(),
+          },
+        ] satisfies ContextMenuItem[],
+      }
+    : null;
+
   const retry = useCallback(() => {
     setAttempt((value) => value + 1);
   }, []);
@@ -366,7 +495,11 @@ export function NoteEditor({
         </div>
       ) : null}
       <div className={styles.editorArea}>
-        <div ref={rootRef} className={styles.canvas} />
+        <div
+          ref={rootRef}
+          className={styles.canvas}
+          onContextMenu={handleContextMenu}
+        />
         {suggestionList.length > 0 ? (
           <ul className={styles.autocomplete} aria-label={t("notes.autocompleteLabel")}>
             {suggestionList.map((suggestion) => (
@@ -407,6 +540,15 @@ export function NoteEditor({
           </span>
           {t("notes.readingTime", { count: readingMinutes })}
         </div>
+      ) : null}
+      {contextMenu && contextMenuConfig ? (
+        <FloatingContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          label={contextMenuConfig.label}
+          items={contextMenuConfig.items}
+          onClose={closeContextMenu}
+        />
       ) : null}
     </div>
   );

@@ -28,7 +28,7 @@ function NodeHandles({ isConnectable }: { isConnectable?: boolean }) {
     <>
       <Handle
         id="top"
-        type="target"
+        type="source"
         position={Position.Top}
         isConnectable={isConnectable}
       />
@@ -46,7 +46,7 @@ function NodeHandles({ isConnectable }: { isConnectable?: boolean }) {
       />
       <Handle
         id="left"
-        type="target"
+        type="source"
         position={Position.Left}
         isConnectable={isConnectable}
       />

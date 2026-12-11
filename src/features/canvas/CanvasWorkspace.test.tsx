@@ -1,4 +1,12 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as DocumentsModule from "@/shared/documents/documents";
@@ -19,6 +27,7 @@ import type * as CanvasSceneModule from "@/features/canvas/canvasScene";
 import {
   DrawingCanvasNode,
   NoteCanvasNode,
+  TextCanvasNode,
 } from "@/features/canvas/CanvasNodes";
 import { CanvasWorkspace } from "@/features/canvas/CanvasWorkspace";
 
@@ -46,6 +55,8 @@ interface MockFlowProps {
     edges: Array<{ id: string }>;
   }) => void;
   onNodeDoubleClick?: (event: unknown, node: { id: string }) => void;
+  onNodeContextMenu?: (event: MouseEvent, node: MockNode) => void;
+  onPaneContextMenu?: (event: MouseEvent) => void;
   onConnect?: (connection: {
     source: string | null;
     target: string | null;
@@ -207,13 +218,33 @@ vi.mock("@xyflow/react", async () => {
     return React.createElement(
       "div",
       { "data-testid": "mock-flow" },
+      React.createElement("div", {
+        "data-testid": "mock-pane",
+        onContextMenu: (event: {
+          nativeEvent: MouseEvent;
+          stopPropagation: () => void;
+        }) => {
+          event.stopPropagation();
+          props.onPaneContextMenu?.(event.nativeEvent);
+        },
+      }),
       React.createElement(
         "div",
         { "data-testid": "mock-nodes" },
         props.nodes.map((node) =>
           React.createElement(
             "div",
-            { key: node.id, "data-testid": `flow-node-${node.id}` },
+            {
+              key: node.id,
+              "data-testid": `flow-node-${node.id}`,
+              onContextMenu: (event: {
+                nativeEvent: MouseEvent;
+                stopPropagation: () => void;
+              }) => {
+                event.stopPropagation();
+                props.onNodeContextMenu?.(event.nativeEvent, node);
+              },
+            },
             typeof node.data.label === "string" ? node.data.label : node.id,
           ),
         ),
@@ -776,6 +807,51 @@ describe("CanvasWorkspace", () => {
     expect(handleSides()).toEqual(["bottom", "left", "right", "top"]);
   });
 
+  it("declares every connection handle as a source so links can start on any side", () => {
+    const nodeProps = {
+      id: "node-1",
+      type: "note",
+      data: { label: "Alpha", title: "Alpha", path: "notes/alpha.md" },
+      selected: false,
+      isConnectable: true,
+      positionAbsoluteX: 0,
+      positionAbsoluteY: 0,
+      zIndex: 0,
+      dragging: false,
+      draggable: true,
+      selectable: true,
+      deletable: true,
+      sourcePosition: "right",
+      targetPosition: "left",
+      width: NODE_WIDTH_FOR_TEST,
+      height: NODE_HEIGHT_FOR_TEST,
+    };
+    const components: Array<typeof NoteCanvasNode> = [
+      NoteCanvasNode,
+      DrawingCanvasNode,
+      TextCanvasNode,
+    ];
+
+    for (const Component of components) {
+      const { unmount } = render(
+        <Component
+          {...(nodeProps as unknown as Parameters<typeof NoteCanvasNode>[0])}
+        />,
+      );
+      const handles = screen
+        .getAllByTestId(/^handle-/)
+        .map((handle) => handle.getAttribute("data-testid"))
+        .sort();
+      expect(handles).toEqual([
+        "handle-source-bottom",
+        "handle-source-left",
+        "handle-source-right",
+        "handle-source-top",
+      ]);
+      unmount();
+    }
+  });
+
   it("routes canvas scene parsing and serialization through the Rust bridge in Tauri", async () => {
     const user = userEvent.setup();
     renderWorkspace();
@@ -817,6 +893,70 @@ describe("CanvasWorkspace", () => {
         true,
       );
     });
+  });
+
+  it("configures ReactFlow with loose connections and a forgiving connection radius", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openCanvas(user);
+
+    expect(flowMock.latest?.connectionMode).toBe("loose");
+    expect(flowMock.latest?.connectionRadius).toBe(28);
+  });
+
+  it("opens a custom node context menu and prevents the native menu", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openCanvas(user);
+
+    const node = screen.getByTestId("flow-node-note_1");
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 40,
+      clientY: 40,
+    });
+    fireEvent(node, event);
+
+    expect(event.defaultPrevented).toBe(true);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: /^Open/ })).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Duplicate" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: /^Delete/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens a custom pane context menu and prevents the native menu", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openCanvas(user);
+
+    const pane = screen.getByTestId("mock-pane");
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 80,
+      clientY: 90,
+    });
+    fireEvent(pane, event);
+
+    expect(event.defaultPrevented).toBe(true);
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Add note" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Add drawing" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Add text card" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: /^Fit (view|canvas to view)$/i }),
+    ).toBeInTheDocument();
   });
 
   it("keeps selection deletion visually distinct from canvas deletion", async () => {

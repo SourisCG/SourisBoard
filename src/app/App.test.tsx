@@ -374,7 +374,21 @@ describe("App", () => {
     expect(dispatchContextMenu(panel)).toBe(true);
   });
 
-  it("keeps native text editing context menus inside editable fields", async () => {
+  it("suppresses the native WebKit context menu inside contenteditable fields", async () => {
+    renderApp();
+    await screen.findByRole("button", { name: "Create vault" });
+
+    const editable = appendContextMenuFixture(document.createElement("div"));
+    editable.setAttribute("contenteditable", "true");
+    const nested = document.createElement("strong");
+    nested.textContent = "Nested";
+    editable.appendChild(nested);
+
+    expect(dispatchContextMenu(editable)).toBe(true);
+    expect(dispatchContextMenu(nested)).toBe(true);
+  });
+
+  it("keeps native text editing context menus inside input and textarea fields", async () => {
     renderApp();
     await screen.findByRole("button", { name: "Create vault" });
 
@@ -382,16 +396,9 @@ describe("App", () => {
     const textarea = appendContextMenuFixture(
       document.createElement("textarea"),
     );
-    const editable = appendContextMenuFixture(document.createElement("div"));
-    editable.setAttribute("contenteditable", "true");
-    const nested = document.createElement("strong");
-    nested.textContent = "Nested";
-    editable.appendChild(nested);
 
     expect(dispatchContextMenu(input)).toBe(false);
     expect(dispatchContextMenu(textarea)).toBe(false);
-    expect(dispatchContextMenu(editable)).toBe(false);
-    expect(dispatchContextMenu(nested)).toBe(false);
   });
 
   it("opens the global command palette with Ctrl+K and Cmd+K from any section", async () => {

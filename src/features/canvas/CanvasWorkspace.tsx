@@ -7,10 +7,13 @@ import {
   useRef,
   useState,
 } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
+  Copy,
   Eraser,
+  ExternalLink,
   FileText,
   LayoutDashboard,
   LoaderCircle,
@@ -64,6 +67,10 @@ import { useMediaQuery } from "@/shared/hooks/useMediaQuery";
 import { useCloseGuard } from "@/shared/hooks/useCloseGuard";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
+import {
+  FloatingContextMenu,
+  type ContextMenuItem,
+} from "@/shared/ui/ContextMenu";
 import { DocumentListPanel } from "@/shared/documents/DocumentListPanel";
 import {
   DocumentSaveIndicator,
@@ -229,6 +236,11 @@ export const CanvasWorkspace = forwardRef<
   const [paletteError, setPaletteError] = useState<string | null>(null);
   const [paletteNonce, setPaletteNonce] = useState(0);
   const [hasSelection, setHasSelection] = useState(false);
+  const [contextMenu, setContextMenu] = useState<
+    | { kind: "node"; x: number; y: number; nodeId: string }
+    | { kind: "pane"; x: number; y: number }
+    | null
+  >(null);
 
   const [nodes, setNodes, baseOnNodesChange] = useNodesState<CanvasFlowNode>([]);
   const [edges, setEdges, baseOnEdgesChange] = useEdgesState<Edge>([]);
@@ -973,6 +985,141 @@ export const CanvasWorkspace = forwardRef<
     void flowInstanceRef.current?.fitView({ maxZoom: 1, padding: 0.2 });
   }, []);
 
+  const duplicateNode = useCallback(
+    (nodeId: string) => {
+      const source = nodesRef.current.find((node) => node.id === nodeId);
+      if (!source) {
+        return;
+      }
+      const next: CanvasFlowNode = {
+        ...source,
+        id: createCanvasId(source.type ?? "note"),
+        position: {
+          x: source.position.x + 28,
+          y: source.position.y + 28,
+        },
+        data: { ...source.data },
+        selected: false,
+      };
+      setNodes((current) => [...current, next]);
+      markDirty();
+    },
+    [markDirty, setNodes],
+  );
+
+  const deleteNode = useCallback(
+    (nodeId: string) => {
+      setNodes((current) => current.filter((node) => node.id !== nodeId));
+      setEdges((current) =>
+        current.filter(
+          (edge) => edge.source !== nodeId && edge.target !== nodeId,
+        ),
+      );
+      selectionRef.current = {
+        nodes: new Set(
+          [...selectionRef.current.nodes].filter((id) => id !== nodeId),
+        ),
+        edges: new Set(selectionRef.current.edges),
+      };
+      setHasSelection(
+        selectionRef.current.nodes.size > 0 ||
+          selectionRef.current.edges.size > 0,
+      );
+      markDirty();
+    },
+    [markDirty, setEdges, setNodes],
+  );
+
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, []);
+
+  const handleNodeContextMenu = useCallback(
+    (event: ReactMouseEvent, node: CanvasFlowNode) => {
+      event.preventDefault();
+      setContextMenu({
+        kind: "node",
+        x: event.clientX,
+        y: event.clientY,
+        nodeId: node.id,
+      });
+    },
+    [],
+  );
+
+  const handlePaneContextMenu = useCallback(
+    (event: ReactMouseEvent | MouseEvent) => {
+      event.preventDefault();
+      setContextMenu({
+        kind: "pane",
+        x: event.clientX,
+        y: event.clientY,
+      });
+    },
+    [],
+  );
+
+  const contextMenuConfig = (() => {
+    if (!contextMenu) {
+      return null;
+    }
+    if (contextMenu.kind === "node") {
+      const node = nodes.find((candidate) => candidate.id === contextMenu.nodeId);
+      const items: ContextMenuItem[] = [];
+      if (node?.type === "note" || node?.type === "drawing") {
+        items.push({
+          id: "open",
+          label: t("common.open"),
+          icon: <ExternalLink aria-hidden="true" />,
+          onSelect: () => openNode(contextMenu.nodeId),
+        });
+      }
+      items.push({
+        id: "duplicate",
+        label: t("canvases.duplicate"),
+        icon: <Copy aria-hidden="true" />,
+        onSelect: () => duplicateNode(contextMenu.nodeId),
+      });
+      items.push({
+        id: "delete",
+        label: t("common.delete"),
+        icon: <Trash2 aria-hidden="true" />,
+        danger: true,
+        onSelect: () => deleteNode(contextMenu.nodeId),
+      });
+      return { label: t("canvases.nodeMenuLabel"), items };
+    }
+    return {
+      label: t("canvases.paneMenuLabel"),
+      items: [
+        {
+          id: "add-note",
+          label: t("canvases.addNote"),
+          icon: <FileText aria-hidden="true" />,
+          onSelect: () => setPaletteOpen(true),
+        },
+        {
+          id: "add-drawing",
+          label: t("canvases.addDrawing"),
+          icon: <PenTool aria-hidden="true" />,
+          onSelect: () => setPaletteOpen(true),
+        },
+        {
+          id: "add-text",
+          label: t("canvases.addTextCard"),
+          icon: <Type aria-hidden="true" />,
+          onSelect: addTextCard,
+        },
+        {
+          id: "fit-view",
+          label: t("canvases.fitView"),
+          icon: <Maximize2 aria-hidden="true" />,
+          onSelect: fitCanvas,
+        },
+      ] satisfies ContextMenuItem[],
+    };
+  })();
+
   return (
     <main className={styles.workspace}>
       <h1 className="srOnly">{vault.name}</h1>
@@ -1119,6 +1266,8 @@ export const CanvasWorkspace = forwardRef<
                           onEdgesChange={handleEdgesChange}
                           onConnect={handleConnect}
                           onNodeDoubleClick={(_event, node) => openNode(node.id)}
+                          onNodeContextMenu={handleNodeContextMenu}
+                          onPaneContextMenu={handlePaneContextMenu}
                           onEdgeDoubleClick={(_event, edge) => deleteEdge(edge.id)}
                           onSelectionChange={handleSelectionChange}
                           onInit={(instance) => {
@@ -1374,6 +1523,15 @@ export const CanvasWorkspace = forwardRef<
         onConfirm={handleDelete}
       />
       <CloseGuardDialog guard={closeGuard} />
+      {contextMenu && contextMenuConfig ? (
+        <FloatingContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          label={contextMenuConfig.label}
+          items={contextMenuConfig.items}
+          onClose={closeContextMenu}
+        />
+      ) : null}
     </main>
   );
 });

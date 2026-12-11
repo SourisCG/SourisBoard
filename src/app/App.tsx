@@ -264,7 +264,7 @@ export function App() {
       if (!(target instanceof Element)) {
         return;
       }
-      if (target.closest('input, textarea, [contenteditable="true"]')) {
+      if (target.closest("input, textarea")) {
         return;
       }
       event.preventDefault();
