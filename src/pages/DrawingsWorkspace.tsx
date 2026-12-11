@@ -37,6 +37,7 @@ import {
 import { parseDrawingScene } from "@/lib/drawingScene";
 import { useTheme } from "@/lib/theme";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { BrandArt } from "@/components/BrandArt";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
 import { DocumentListPanel } from "@/components/DocumentListPanel";
@@ -776,6 +777,7 @@ export const DrawingsWorkspace = forwardRef<
           ) : (
             <section className={styles.hero} aria-labelledby="drawings-empty-title">
               <div className={styles.heroGlow} aria-hidden="true" />
+              <BrandArt size="md" className={styles.heroArt} />
               <span className={styles.heroIcon}>
                 <Sparkles aria-hidden="true" />
               </span>

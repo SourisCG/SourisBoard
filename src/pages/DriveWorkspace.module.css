@@ -13,20 +13,24 @@
   align-items: center;
   gap: var(--space-3);
   flex: none;
+  min-width: 0;
   padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-app) 86%, transparent);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--bg-glass) 86%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 1px 0 var(--border-highlight);
 }
 
 .topbarIcon {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   flex: none;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--action-soft);
+  background: var(--gradient-brand-soft);
+  box-shadow: var(--shadow-xs);
   color: var(--action-text);
 }
 
@@ -43,6 +47,9 @@
 }
 
 .topbarHeading h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-lg);
 }
 
@@ -83,6 +90,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--space-4);
+}
+
+@supports (grid-template-columns: subgrid) {
+  .grid {
+    gap: var(--space-4);
+  }
 }
 
 .wide {
@@ -142,7 +155,8 @@
   padding: var(--space-10) var(--space-6);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
-  background: var(--bg-surface);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
   color: var(--text-secondary);
   text-align: center;
 }
@@ -161,11 +175,13 @@
 .stateIcon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   margin-bottom: var(--space-1);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
-  background: var(--action-soft);
+  background: var(--gradient-brand-soft);
+  box-shadow: var(--shadow-sm);
   color: var(--action-text);
 }
 
@@ -189,9 +205,23 @@
   }
 }
 
+@media (max-width: 1000px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wide {
+    grid-column: auto;
+  }
+}
+
 @media (max-width: 900px) {
   .topbar {
     padding: var(--space-2) var(--space-3);
+  }
+
+  .topbarHeading p {
+    display: none;
   }
 
   .scroll {

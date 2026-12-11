@@ -4,6 +4,7 @@ import { AlertTriangle, FileText, LoaderCircle, Plus, Search, X } from "lucide-r
 import type { NoteSummary, SearchHit } from "@/lib/notes";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
+import { NoteContextMenu } from "./NoteContextMenu";
 import { SnippetText } from "./SnippetText";
 import { cx } from "@/lib/cx";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -25,6 +26,7 @@ export interface NoteListPanelProps {
   onClearSearch: () => void;
   searchInputRef: RefObject<HTMLInputElement>;
   open: boolean;
+  onDeleteNote?: (path: string, title: string) => void;
 }
 
 export function NoteListPanel({
@@ -43,6 +45,7 @@ export function NoteListPanel({
   onClearSearch,
   searchInputRef,
   open,
+  onDeleteNote,
 }: NoteListPanelProps) {
   const { t } = useTranslation();
   const trimmedQuery = query.trim();
@@ -126,6 +129,7 @@ export function NoteListPanel({
             errorKey={searchErrorKey}
             selectedPath={selectedPath}
             onSelectNote={onSelectNote}
+            onDeleteNote={onDeleteNote}
           />
         ) : notes.length === 0 ? (
           <div className={styles.feedback}>
@@ -135,23 +139,16 @@ export function NoteListPanel({
           </div>
         ) : (
           <ul className={styles.list} aria-label={t("notes.title")}>
-            {notes.map((note) => {
-              const selected = note.path === selectedPath;
-              return (
-                <li key={note.path}>
-                  <button
-                    type="button"
-                    className={cx(styles.noteButton, selected && styles.selected)}
-                    aria-current={selected ? "page" : undefined}
-                    onClick={() => onSelectNote(note.path, note.title)}
-                    title={note.path}
-                  >
-                    <span className={styles.noteTitle}>{note.title}</span>
-                    <span className={styles.notePath}>{note.path}</span>
-                  </button>
-                </li>
-              );
-            })}
+            {notes.map((note) => (
+              <NoteRow
+                key={note.path}
+                path={note.path}
+                title={note.title}
+                selected={note.path === selectedPath}
+                onSelectNote={onSelectNote}
+                onDeleteNote={onDeleteNote}
+              />
+            ))}
           </ul>
         )}
       </div>
@@ -166,6 +163,7 @@ interface SearchListProps {
   errorKey: string | null;
   selectedPath: string | null;
   onSelectNote: (path: string, title: string) => void;
+  onDeleteNote?: (path: string, title: string) => void;
 }
 
 function SearchList({
@@ -175,6 +173,7 @@ function SearchList({
   errorKey,
   selectedPath,
   onSelectNote,
+  onDeleteNote,
 }: SearchListProps) {
   const { t } = useTranslation();
 
@@ -208,24 +207,65 @@ function SearchList({
   return (
     <ul className={styles.list} aria-label={t("notes.searchResults")}>
       {results.map((hit) => (
-        <li key={hit.path}>
-          <button
-            type="button"
-            className={styles.noteButton}
-            aria-current={hit.path === selectedPath ? "page" : undefined}
-            onClick={() => onSelectNote(hit.path, hit.title)}
-            title={hit.path}
-          >
-            <span className={styles.noteTitle}>{hit.title}</span>
-            <span className={styles.notePath}>{hit.path}</span>
-            {hit.snippet ? (
-              <span className={styles.snippet}>
-                <SnippetText text={hit.snippet} />
-              </span>
-            ) : null}
-          </button>
-        </li>
+        <NoteRow
+          key={hit.path}
+          path={hit.path}
+          title={hit.title}
+          selected={hit.path === selectedPath}
+          snippet={hit.snippet}
+          onSelectNote={onSelectNote}
+          onDeleteNote={onDeleteNote}
+        />
       ))}
     </ul>
+  );
+}
+
+interface NoteRowProps {
+  path: string;
+  title: string;
+  selected: boolean;
+  snippet?: string;
+  onSelectNote: (path: string, title: string) => void;
+  onDeleteNote?: (path: string, title: string) => void;
+}
+
+function NoteRow({
+  path,
+  title,
+  selected,
+  snippet,
+  onSelectNote,
+  onDeleteNote,
+}: NoteRowProps) {
+  const { t } = useTranslation();
+  const openNote = () => onSelectNote(path, title);
+
+  return (
+    <li>
+      <NoteContextMenu
+        path={path}
+        title={title}
+        onOpen={openNote}
+        onDelete={onDeleteNote ? () => onDeleteNote(path, title) : undefined}
+      >
+        <button
+          type="button"
+          className={cx(styles.noteButton, selected && styles.selected)}
+          aria-current={selected ? "page" : undefined}
+          aria-label={t("notes.openNoteNamed", { title })}
+          onClick={openNote}
+          title={path}
+        >
+          <span className={styles.noteTitle}>{title}</span>
+          <span className={styles.notePath}>{path}</span>
+          {snippet ? (
+            <span className={styles.snippet}>
+              <SnippetText text={snippet} />
+            </span>
+          ) : null}
+        </button>
+      </NoteContextMenu>
+    </li>
   );
 }

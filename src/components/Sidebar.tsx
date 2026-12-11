@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
@@ -27,6 +27,7 @@ import type { VaultSummary } from "@/lib/tauri";
 import { IconButton } from "./IconButton";
 import { Tooltip } from "./Tooltip";
 import { cx } from "@/lib/cx";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import styles from "./Sidebar.module.css";
 
 export type SidebarSection =
@@ -76,13 +77,33 @@ export function Sidebar({
   onCloseVault,
 }: SidebarProps) {
   const { t } = useTranslation();
+  const isCompact = useMediaQuery("(max-width: 1100px)");
   const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [internalActive, setInternalActive] = useState<SidebarSection>("notes");
   const active = activeSection ?? internalActive;
+  const railCollapsed = isCompact ? !drawerOpen : collapsed;
+
+  useEffect(() => {
+    if (!isCompact) {
+      setDrawerOpen(false);
+    }
+  }, [isCompact]);
 
   const handleNavigate = (section: SidebarSection) => {
     setInternalActive(section);
+    if (isCompact) {
+      setDrawerOpen(false);
+    }
     onNavigate?.(section);
+  };
+
+  const toggleSidebar = () => {
+    if (isCompact) {
+      setDrawerOpen((value) => !value);
+      return;
+    }
+    setCollapsed((value) => !value);
   };
 
   const handleCreateDefault = onCreateDefaultVault ?? onCreateDefault;
@@ -112,7 +133,24 @@ export function Sidebar({
   ];
 
   return (
-    <aside className={cx(styles.sidebar, collapsed && styles.collapsed)}>
+    <>
+      {isCompact && drawerOpen ? (
+        <button
+          type="button"
+          className={styles.drawerBackdrop}
+          aria-label={t("sidebar.collapse")}
+          onClick={() => setDrawerOpen(false)}
+        />
+      ) : null}
+      <aside
+        className={cx(
+          styles.sidebar,
+          railCollapsed && styles.collapsed,
+          isCompact && styles.compact,
+          isCompact && drawerOpen && styles.drawer,
+        )}
+        data-compact={isCompact || undefined}
+      >
       <div className={styles.vaultRow}>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
@@ -126,13 +164,13 @@ export function Sidebar({
               <span className={styles.vaultAvatar} aria-hidden="true">
                 {vault.name.slice(0, 1).toUpperCase()}
               </span>
-              {!collapsed ? (
+              {!railCollapsed ? (
                 <span className={styles.vaultMeta}>
                   <span className={styles.vaultName}>{vault.name}</span>
                   <span className={styles.vaultPath}>{vault.path}</span>
                 </span>
               ) : null}
-              {!collapsed ? (
+              {!railCollapsed ? (
                 <ChevronDown className={styles.chevron} aria-hidden="true" />
               ) : null}
             </button>
@@ -242,21 +280,21 @@ export function Sidebar({
           type="button"
           onClick={onNewNote}
           aria-label={t("sidebar.newNote")}
-          title={collapsed ? t("sidebar.newNote") : undefined}
+          title={railCollapsed ? t("sidebar.newNote") : undefined}
         >
           <Plus aria-hidden="true" />
-          {!collapsed ? <span>{t("sidebar.newNote")}</span> : null}
+          {!railCollapsed ? <span>{t("sidebar.newNote")}</span> : null}
         </button>
         <Tooltip content={t("sidebar.search")} side="right">
           <button
             className={styles.searchButton}
             type="button"
             aria-label={t("sidebar.search")}
-            title={collapsed ? t("sidebar.search") : undefined}
+            title={railCollapsed ? t("sidebar.search") : undefined}
             onClick={onSearch}
           >
             <Search aria-hidden="true" />
-            {!collapsed ? (
+            {!railCollapsed ? (
               <>
                 <span>{t("sidebar.search")}</span>
                 <kbd className={styles.kbd}>Ctrl K</kbd>
@@ -274,10 +312,10 @@ export function Sidebar({
             className={cx(styles.navItem, active === item.key && styles.active)}
             aria-current={active === item.key ? "page" : undefined}
             onClick={() => handleNavigate(item.key)}
-            title={collapsed ? item.label : undefined}
+            title={railCollapsed ? item.label : undefined}
           >
             {item.icon}
-            {!collapsed ? <span>{item.label}</span> : null}
+            {!railCollapsed ? <span>{item.label}</span> : null}
           </button>
         ))}
       </nav>
@@ -285,17 +323,17 @@ export function Sidebar({
       <div className={styles.spacer} />
 
       <div className={styles.section}>
-        {!collapsed ? (
+        {!railCollapsed ? (
           <span className={styles.sectionTitle}>{t("sidebar.vaults")}</span>
         ) : null}
         <div className={styles.vaultChip} title={vault.name}>
           <FolderKanban aria-hidden="true" />
-          {!collapsed ? <span>{vault.name}</span> : null}
+          {!railCollapsed ? <span>{vault.name}</span> : null}
         </div>
       </div>
 
       <div className={styles.footer}>
-        {!collapsed ? (
+        {!railCollapsed ? (
           <span className={styles.syncStatus}>
             <span className={styles.syncDot} aria-hidden="true" />
             {t("sidebar.syncStatus")}
@@ -310,23 +348,26 @@ export function Sidebar({
             />
           </Tooltip>
           <Tooltip
-            content={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
+            content={
+              railCollapsed ? t("sidebar.expand") : t("sidebar.collapse")
+            }
             side="top"
           >
             <IconButton
-              label={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
+              label={railCollapsed ? t("sidebar.expand") : t("sidebar.collapse")}
               icon={
-                collapsed ? (
+                railCollapsed ? (
                   <ChevronRight aria-hidden="true" />
                 ) : (
                   <ChevronLeft aria-hidden="true" />
                 )
               }
-              onClick={() => setCollapsed((value) => !value)}
+              onClick={toggleSidebar}
             />
           </Tooltip>
         </div>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }

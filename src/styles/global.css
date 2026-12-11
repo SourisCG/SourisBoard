@@ -26,7 +26,18 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-normal);
   color: var(--text-primary);
-  background: var(--bg-app);
+  background:
+    radial-gradient(
+      1100px 620px at 8% -12%,
+      color-mix(in srgb, var(--violet-500) 9%, transparent),
+      transparent 64%
+    ),
+    radial-gradient(
+      900px 520px at 104% -6%,
+      color-mix(in srgb, var(--cyan-500) 7%, transparent),
+      transparent 60%
+    ),
+    var(--bg-app);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
@@ -73,7 +84,8 @@ h6 {
   font-family: var(--font-display);
   font-weight: 600;
   line-height: var(--leading-tight);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
 }
 
 p,
@@ -104,6 +116,10 @@ pre {
   border-radius: var(--radius-xs);
 }
 
+:focus-visible:not(input, textarea, select) {
+  box-shadow: 0 0 0 4px var(--action-soft);
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -118,6 +134,7 @@ pre {
   border: 3px solid transparent;
   background-clip: padding-box;
   border-radius: var(--radius-full);
+  transition: background-color var(--motion-fast) var(--ease-out);
 }
 
 ::-webkit-scrollbar-thumb:hover {

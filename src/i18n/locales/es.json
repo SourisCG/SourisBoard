@@ -157,7 +157,15 @@
     "drawingPickerEmpty": "Todavía no hay dibujos. Crea uno para empezar.",
     "drawingPickerCreate": "Crear dibujo nuevo",
     "drawingPickerCreateTitle": "Nuevo dibujo",
-    "drawingEditorDescription": "Edita el dibujo sin modificar la nota."
+    "drawingEditorDescription": "Edita el dibujo sin modificar la nota.",
+    "contextMenuLabel": "Acciones de la nota «{{title}}»",
+    "contextOpen": "Abrir nota",
+    "contextCopyPath": "Copiar ruta",
+    "contextCopyPathNamed": "Copiar la ruta de «{{title}}»",
+    "contextPathCopied": "Ruta copiada al portapapeles",
+    "contextPathCopyFailed": "No se pudo copiar la ruta",
+    "contextDelete": "Eliminar nota",
+    "openNoteNamed": "Abrir la nota «{{title}}»"
   },
   "documents": {
     "untitled": "Sin título",
@@ -247,7 +255,11 @@
     "titleRequired": "Escribe un título para el lienzo.",
     "createAction": "Crear lienzo",
     "deleteTitle": "¿Eliminar lienzo?",
-    "deleteConfirm": "Eliminar lienzo"
+    "deleteConfirm": "Eliminar lienzo",
+    "toolbarLabel": "Herramientas del lienzo",
+    "zoomHelp": "Desplaza para acercar · Arrastra para mover",
+    "emptyCanvasTitle": "Este lienzo está vacío",
+    "emptyCanvasBody": "Añade una nota o un dibujo para empezar a conectar ideas."
   },
   "graph": {
     "title": "Grafo",

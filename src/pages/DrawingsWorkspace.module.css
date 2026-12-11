@@ -15,9 +15,11 @@
   gap: var(--space-3);
   padding: var(--space-2) var(--space-5);
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-app) 86%, transparent);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--bg-glass) 86%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 1px 0 var(--border-highlight);
   flex: none;
+  min-width: 0;
 }
 
 .listToggle {
@@ -33,6 +35,9 @@
 }
 
 .topbarHeading h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-lg);
 }
 
@@ -116,8 +121,10 @@
   gap: var(--space-3);
   padding: var(--space-2) var(--space-5);
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-app);
+  background: color-mix(in srgb, var(--bg-app) 82%, transparent);
+  backdrop-filter: blur(8px);
   flex: none;
+  min-width: 0;
 }
 
 .documentHeading {
@@ -195,30 +202,37 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: var(--space-16) var(--space-6);
-  overflow: hidden;
+  padding: var(--space-12) var(--space-6);
+  overflow: auto;
 }
 
 .heroGlow {
   position: absolute;
-  width: 520px;
-  height: 320px;
+  width: 560px;
+  height: 360px;
   background: radial-gradient(
     50% 50% at 50% 50%,
-    rgba(147, 39, 255, 0.12),
+    var(--glow-violet),
     transparent 70%
   );
   pointer-events: none;
+}
+
+.heroArt {
+  position: relative;
+  margin-bottom: var(--space-2);
 }
 
 .heroIcon {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
-  background: var(--action-soft);
+  background: var(--gradient-brand-soft);
+  box-shadow: var(--shadow-sm);
   color: var(--action-text);
 }
 
@@ -253,9 +267,28 @@
   }
 }
 
+@media (max-width: 1100px) {
+  .topbar {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .documentHeader {
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .documentActions {
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 900px) {
   .listToggle {
     display: block;
+  }
+
+  .topbarHeading p {
+    display: none;
   }
 
   .backdropVisible {

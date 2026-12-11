@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { VaultSummary } from "@/lib/tauri";
 import { isTauri } from "@/lib/tauri";
+import { BrandArt } from "@/components/BrandArt";
 import { Button } from "@/components/Button";
 import { Logo } from "@/components/Logo";
 import styles from "./Onboarding.module.css";
@@ -41,9 +42,14 @@ export function Onboarding({
       <div className={styles.glow} aria-hidden="true" />
       <div className={styles.content}>
         <div className={styles.brand}>
-          <Logo size={40} />
-          <span>{t("app.name")}</span>
+          <Logo size={42} />
+          <span className={styles.wordmark}>
+            <span>{t("app.name")}</span>
+            <span className={styles.wordmarkAccent} aria-hidden="true" />
+          </span>
         </div>
+
+        <BrandArt size="lg" className={styles.heroArt} />
 
         <p className={styles.eyebrow}>{t("onboarding.eyebrow")}</p>
         <h1 className={styles.title}>{t("onboarding.title")}</h1>

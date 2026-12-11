@@ -1,10 +1,13 @@
 .titlebar {
+  position: relative;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: stretch;
   height: var(--titlebar-height);
   flex: none;
-  background: var(--bg-app);
   border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-app) 76%, transparent);
+  backdrop-filter: blur(12px);
   user-select: none;
 }
 
@@ -14,6 +17,7 @@
   gap: var(--space-2);
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   padding: 0 var(--space-3);
 }
 
@@ -21,15 +25,35 @@
   pointer-events: none;
 }
 
+.wordmark {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
 .appName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-display);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-primary);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+}
+
+.wordmarkAccent {
+  position: absolute;
+  right: -7px;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--gradient-brand);
 }
 
 .separator {
+  flex: none;
   color: var(--text-tertiary);
   font-size: var(--text-xs);
 }
@@ -40,11 +64,13 @@
   white-space: nowrap;
   font-size: var(--text-sm);
   color: var(--text-secondary);
+  opacity: 0.9;
 }
 
 .controls {
   display: flex;
   align-items: stretch;
+  flex: none;
 }
 
 .control {
@@ -59,6 +85,17 @@
 }
 
 .close:hover:not(:disabled) {
-  background: #e81123;
+  background: #d51b31;
   color: #fff;
+}
+
+@media (max-width: 640px) {
+  .separator,
+  .vaultName {
+    display: none;
+  }
+
+  .control {
+    width: 38px;
+  }
 }

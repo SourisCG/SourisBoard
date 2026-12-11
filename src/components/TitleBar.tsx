@@ -16,8 +16,11 @@ export function TitleBar({ vaultName }: { vaultName?: string }) {
         data-tauri-drag-region
         onDoubleClick={toggleMaximize}
       >
-        <Logo size={18} />
-        <span className={styles.appName}>{t("app.name")}</span>
+        <Logo size={19} />
+        <span className={styles.wordmark}>
+          <span className={styles.appName}>{t("app.name")}</span>
+          <span className={styles.wordmarkAccent} aria-hidden="true" />
+        </span>
         {vaultName ? (
           <>
             <span className={styles.separator} aria-hidden="true">

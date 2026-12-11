@@ -10,10 +10,14 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
+  FileText,
   FolderGit2,
   LayoutDashboard,
   LoaderCircle,
+  Maximize2,
+  MousePointer2,
   PanelLeft,
+  PenTool,
   Save,
   Sparkles,
   Trash2,
@@ -34,6 +38,7 @@ import type {
   EdgeChangeset,
   NodeChangeset,
   OnSelectionChangeParams,
+  ReactFlowInstance,
 } from "@xyflow/react";
 import type { VaultSummary } from "@/lib/tauri";
 import {
@@ -55,6 +60,7 @@ import {
 import { useTheme } from "@/lib/theme";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useCloseGuard } from "@/lib/useCloseGuard";
+import { BrandArt } from "@/components/BrandArt";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
 import { DocumentListPanel } from "@/components/DocumentListPanel";
@@ -76,8 +82,8 @@ import type { DocumentWorkspaceHandle } from "./DrawingsWorkspace";
 import styles from "./CanvasWorkspace.module.css";
 
 const AUTOSAVE_DELAY = 1000;
-const NODE_WIDTH = 220;
-const NODE_HEIGHT = 96;
+const NODE_WIDTH = 264;
+const NODE_HEIGHT = 122;
 
 const nodeTypes = {
   note: NoteCanvasNode,
@@ -122,8 +128,8 @@ function toEdgeRecord(edge: Edge): CanvasEdgeRecord {
 
 function nodePosition(index: number): { x: number; y: number } {
   return {
-    x: 80 + (index % 4) * 260,
-    y: 80 + Math.floor(index / 4) * 180,
+    x: 80 + (index % 3) * 328,
+    y: 72 + Math.floor(index / 3) * 216,
   };
 }
 
@@ -177,6 +183,9 @@ export const CanvasWorkspace = forwardRef<
   const loadTokenRef = useRef(0);
   const nodesRef = useRef<CanvasFlowNode[]>([]);
   const edgesRef = useRef<Edge[]>([]);
+  const flowInstanceRef = useRef<ReactFlowInstance<CanvasFlowNode, Edge> | null>(
+    null,
+  );
   const selectionRef = useRef<{
     nodes: Set<string>;
     edges: Set<string>;
@@ -876,6 +885,10 @@ export const CanvasWorkspace = forwardRef<
     setPaletteNonce((value) => value + 1);
   }, []);
 
+  const fitCanvas = useCallback(() => {
+    void flowInstanceRef.current?.fitView({ maxZoom: 1, padding: 0.2 });
+  }, []);
+
   return (
     <main className={styles.workspace}>
       <header className={styles.topbar}>
@@ -1023,20 +1036,102 @@ export const CanvasWorkspace = forwardRef<
                         onConnect={handleConnect}
                         onNodeDoubleClick={(_event, node) => openNode(node.id)}
                         onSelectionChange={handleSelectionChange}
+                        onInit={(instance) => {
+                          flowInstanceRef.current = instance;
+                        }}
                         fitView
-                        minZoom={0.2}
+                        fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+                        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                        minZoom={0.4}
                         maxZoom={2}
+                        panOnDrag
+                        zoomOnScroll
+                        zoomOnPinch
+                        zoomOnDoubleClick={false}
+                        nodesDraggable
+                        nodesConnectable
+                        elementsSelectable
+                        selectionOnDrag={false}
+                        connectionRadius={28}
+                        connectionLineStyle={{
+                          stroke: "var(--action)",
+                          strokeWidth: 2.4,
+                        }}
+                        deleteKeyCode={["Backspace", "Delete"]}
                         forceColorMode={theme}
                         ariaLabelConfig={ariaLabels}
                       >
                         <Background
                           variant={BackgroundVariant.Dots}
-                          gap={20}
-                          size={1.4}
+                          gap={22}
+                          size={1.5}
                           color="var(--border-strong)"
                         />
                         <Controls position="bottom-right" showInteractive={false} />
                       </ReactFlow>
+
+                      <div
+                        className={styles.canvasToolbar}
+                        role="toolbar"
+                        aria-label={t("canvases.toolbarLabel")}
+                      >
+                        <button
+                          type="button"
+                          className={styles.toolButton}
+                          onClick={() => setPaletteOpen(true)}
+                        >
+                          <FileText aria-hidden="true" />
+                          <span>{t("canvases.addNote")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.toolButton}
+                          onClick={() => setPaletteOpen(true)}
+                        >
+                          <PenTool aria-hidden="true" />
+                          <span>{t("canvases.addDrawing")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.toolButton}
+                          onClick={fitCanvas}
+                          disabled={nodes.length === 0}
+                        >
+                          <Maximize2 aria-hidden="true" />
+                          <span>{t("canvases.fitView")}</span>
+                        </button>
+                        <span className={styles.zoomHelp}>
+                          <MousePointer2 aria-hidden="true" />
+                          {t("canvases.zoomHelp")}
+                        </span>
+                      </div>
+
+                      {nodes.length === 0 ? (
+                        <div className={styles.canvasEmpty}>
+                          <div className={styles.canvasEmptyCard}>
+                            <BrandArt size="sm" />
+                            <h3>{t("canvases.emptyCanvasTitle")}</h3>
+                            <p>{t("canvases.emptyCanvasBody")}</p>
+                            <div className={styles.canvasEmptyActions}>
+                              <Button
+                                size="sm"
+                                icon={<FileText aria-hidden="true" />}
+                                onClick={() => setPaletteOpen(true)}
+                              >
+                                {t("canvases.addNote")}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                icon={<PenTool aria-hidden="true" />}
+                                onClick={() => setPaletteOpen(true)}
+                              >
+                                {t("canvases.addDrawing")}
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                     {paletteOpen ? (
                       <aside
@@ -1118,6 +1213,7 @@ export const CanvasWorkspace = forwardRef<
           ) : (
             <section className={styles.hero} aria-labelledby="canvases-empty-title">
               <div className={styles.heroGlow} aria-hidden="true" />
+              <BrandArt size="md" className={styles.heroArt} />
               <span className={styles.heroIcon}>
                 <Sparkles aria-hidden="true" />
               </span>

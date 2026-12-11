@@ -1,12 +1,19 @@
 .panel {
   display: flex;
   flex-direction: column;
-  width: 260px;
+  width: 264px;
   flex: none;
   min-height: 0;
   overflow: auto;
   border-left: 1px solid var(--border-subtle);
-  background: var(--bg-sidebar);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg-surface) 46%, transparent),
+      transparent 30%
+    ),
+    var(--bg-sidebar);
+  box-shadow: inset 1px 0 0 var(--border-highlight);
 }
 
 .header {
@@ -183,12 +190,25 @@
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .panel {
     position: absolute;
     inset: 0 0 0 auto;
     z-index: var(--z-sticky);
     width: min(300px, 86vw);
+    border-left: 1px solid var(--border-subtle);
     box-shadow: var(--shadow-lg);
+    animation: panelIn var(--motion-normal) var(--ease-out);
+  }
+}
+
+@keyframes panelIn {
+  from {
+    transform: translateX(12px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
   }
 }

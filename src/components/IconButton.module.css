@@ -24,6 +24,15 @@
   color: var(--text-primary);
 }
 
+.default[aria-pressed="true"] {
+  background: var(--action-soft);
+  color: var(--action-text);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
 .danger:hover:not(:disabled) {
   background: var(--danger-soft);
   color: var(--danger);

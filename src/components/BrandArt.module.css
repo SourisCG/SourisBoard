@@ -1,0 +1,18 @@
+.art {
+  display: block;
+  height: auto;
+  flex: none;
+  overflow: visible;
+}
+
+.sm {
+  width: 104px;
+}
+
+.md {
+  width: 148px;
+}
+
+.lg {
+  width: 200px;
+}

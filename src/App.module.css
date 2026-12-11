@@ -3,7 +3,21 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: var(--bg-app);
+  height: 100dvh;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      900px 560px at 12% -8%,
+      var(--glow-violet),
+      transparent 62%
+    ),
+    radial-gradient(
+      760px 480px at 96% 0%,
+      var(--glow-cyan),
+      transparent 58%
+    ),
+    linear-gradient(180deg, var(--bg-app) 0%, var(--bg-app-deep) 100%);
 }
 
 .boot {
@@ -13,7 +27,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  background: var(--bg-app);
+  background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-sm);
 }
@@ -37,7 +51,7 @@
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
+  background: var(--surface-raised);
   box-shadow: var(--shadow-md);
   font-size: var(--text-sm);
   animation: noticeIn var(--motion-normal) var(--ease-out);
@@ -78,16 +92,12 @@
 }
 
 .body {
+  position: relative;
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-
-@media (max-width: 900px) {
-  .body {
-    flex-direction: column;
-  }
 }
 
 .collection {
@@ -101,17 +111,19 @@
   min-height: 0;
   padding: var(--space-8);
   text-align: center;
-  background: var(--bg-app);
+  background: transparent;
 }
 
 .collectionIcon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   margin-bottom: var(--space-2);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
-  background: var(--action-soft);
+  background: var(--gradient-brand-soft);
+  box-shadow: var(--shadow-sm);
   color: var(--action-text);
 }
 
@@ -131,6 +143,16 @@
 
 .collection p {
   max-width: 420px;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
+}
+
+@media (max-width: 600px) {
+  .collection {
+    padding: var(--space-6) var(--space-4);
+  }
+
+  .collection h1 {
+    font-size: var(--text-xl);
+  }
 }

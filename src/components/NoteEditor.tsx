@@ -21,6 +21,7 @@ export function NoteEditor({ defaultValue, label, onChange }: NoteEditorProps) {
   const onChangeRef = useRef(onChange);
   const initialValueRef = useRef(defaultValue);
   const placeholderRef = useRef(t("notes.editorPlaceholder"));
+  const labelRef = useRef(label);
   const [status, setStatus] = useState<EditorStatus>("loading");
   const [attempt, setAttempt] = useState(0);
 
@@ -31,6 +32,10 @@ export function NoteEditor({ defaultValue, label, onChange }: NoteEditorProps) {
   useEffect(() => {
     placeholderRef.current = t("notes.editorPlaceholder");
   }, [t]);
+
+  useEffect(() => {
+    labelRef.current = label;
+  }, [label]);
 
   useEffect(() => {
     let disposed = false;
@@ -81,6 +86,9 @@ export function NoteEditor({ defaultValue, label, onChange }: NoteEditorProps) {
           await crepe.destroy();
           return;
         }
+        root
+          .querySelector<HTMLElement>('[contenteditable="true"]')
+          ?.setAttribute("aria-label", labelRef.current);
         created = true;
         setStatus("ready");
       } catch {

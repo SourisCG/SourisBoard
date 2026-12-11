@@ -45,6 +45,7 @@ import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
 import { NoteListPanel } from "@/components/NoteListPanel";
 import { NoteEditor } from "@/components/NoteEditor";
+import { BrandArt } from "@/components/BrandArt";
 import { NoteSidePanel } from "@/components/NoteSidePanel";
 import { NoteDrawingReferences } from "@/components/NoteDrawingReferences";
 import { DrawingPickerDialog } from "@/components/DrawingPickerDialog";
@@ -53,6 +54,7 @@ import { CreateNoteDialog } from "@/components/CreateNoteDialog";
 import { DeleteNoteDialog } from "@/components/DeleteNoteDialog";
 import { CloseGuardDialog } from "@/components/CloseGuardDialog";
 import { useCloseGuard } from "@/lib/useCloseGuard";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cx } from "@/lib/cx";
 import type { DocumentWorkspaceHandle } from "./DrawingsWorkspace";
 import styles from "./Workspace.module.css";
@@ -185,6 +187,10 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [tagsError, setTagsError] = useState<string | null>(null);
     const [createOpen, setCreateOpen] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState<{
+      path: string;
+      title: string;
+    } | null>(null);
     const [listPanelOpen, setListPanelOpen] = useState(false);
     const [backlinksOpen, setBacklinksOpen] = useState(true);
     const [blockedSwitch, setBlockedSwitch] = useState<{
@@ -198,12 +204,13 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [drawingsLoaded, setDrawingsLoaded] = useState(false);
     const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
     const [activeDrawingPath, setActiveDrawingPath] = useState<string | null>(null);
+    const isNarrow = useMediaQuery("(max-width: 1100px)");
 
     useEffect(() => {
-      if (window.matchMedia("(max-width: 900px)").matches) {
+      if (isNarrow) {
         setBacklinksOpen(false);
       }
-    }, []);
+    }, [isNarrow]);
 
     const clearSaveTimer = useCallback(() => {
       if (saveTimerRef.current !== null) {
@@ -755,6 +762,29 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       void refreshTags();
     }, [enqueueSave, refreshTags, saveStatus]);
 
+    const requestDeleteNote = useCallback(
+      (path: string, title: string) => {
+        if (activeNoteRef.current?.path === path) {
+          setDeleteOpen(true);
+          return;
+        }
+        setPendingDelete({ path, title });
+      },
+      [],
+    );
+
+    const handleDeletePending = useCallback(async () => {
+      if (!pendingDelete) {
+        return;
+      }
+      await notesApi.deleteNote(pendingDelete.path);
+      setNotes((current) =>
+        current.filter((item) => item.path !== pendingDelete.path),
+      );
+      setPendingDelete(null);
+      void refreshTags();
+    }, [pendingDelete, refreshTags]);
+
     const handleManualSave = useCallback(() => {
       void enqueueSave(false);
     }, [enqueueSave]);
@@ -898,6 +928,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             onClearSearch={() => setQuery("")}
             searchInputRef={searchInputRef}
             open={listPanelOpen}
+            onDeleteNote={requestDeleteNote}
           />
 
           <section className={styles.editorPane} aria-label={t("notes.editorLabel")}>
@@ -1028,6 +1059,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             ) : (
               <section className={styles.hero} aria-labelledby="empty-title">
                 <div className={styles.heroGlow} aria-hidden="true" />
+                <BrandArt size="md" className={styles.heroArt} />
                 <span className={styles.heroIcon}>
                   <Sparkles aria-hidden="true" />
                 </span>
@@ -1094,6 +1126,16 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           }
           conflict={saveStatus === "conflict"}
           onConfirm={handleDelete}
+        />
+        <DeleteNoteDialog
+          open={Boolean(pendingDelete)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setPendingDelete(null);
+            }
+          }}
+          noteTitle={pendingDelete?.title ?? ""}
+          onConfirm={handleDeletePending}
         />
         <CloseGuardDialog guard={closeGuard} />
       </main>

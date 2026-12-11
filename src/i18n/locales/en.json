@@ -157,7 +157,15 @@
     "drawingPickerEmpty": "No drawings yet. Create one to get started.",
     "drawingPickerCreate": "Create new drawing",
     "drawingPickerCreateTitle": "New drawing",
-    "drawingEditorDescription": "Edit the drawing without changing the note."
+    "drawingEditorDescription": "Edit the drawing without changing the note.",
+    "contextMenuLabel": "Note actions for “{{title}}”",
+    "contextOpen": "Open note",
+    "contextCopyPath": "Copy path",
+    "contextCopyPathNamed": "Copy path for “{{title}}”",
+    "contextPathCopied": "Path copied to clipboard",
+    "contextPathCopyFailed": "Could not copy the path",
+    "contextDelete": "Delete note",
+    "openNoteNamed": "Open note “{{title}}”"
   },
   "documents": {
     "untitled": "Untitled",
@@ -247,7 +255,11 @@
     "titleRequired": "Enter a title for the canvas.",
     "createAction": "Create canvas",
     "deleteTitle": "Delete canvas?",
-    "deleteConfirm": "Delete canvas"
+    "deleteConfirm": "Delete canvas",
+    "toolbarLabel": "Canvas tools",
+    "zoomHelp": "Scroll to zoom · Drag to pan",
+    "emptyCanvasTitle": "This canvas is empty",
+    "emptyCanvasBody": "Add a note or drawing to start connecting ideas."
   },
   "graph": {
     "title": "Graph",
