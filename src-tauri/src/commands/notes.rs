@@ -4,7 +4,8 @@ use souris_core::{normalize_note_text, parse_note, Backlink, NoteFile, NoteServi
 use tauri::State;
 
 use crate::dto::{
-    BacklinkDto, NoteFileDto, NoteSummaryDto, SaveResultDto, SearchHitDto, TagCountDto,
+    BacklinkDto, NoteAnalysisDto, NoteFileDto, NoteSummaryDto, SaveResultDto, SearchHitDto,
+    TagCountDto,
 };
 use crate::state::{index_error, note_error, run_blocking, ActiveVault, AppState};
 
@@ -88,6 +89,46 @@ fn delete_note_in(active: &mut ActiveVault, path: &str) -> Result<(), String> {
         .index
         .remove_note(&deleted.path)
         .map_err(index_error)?;
+    Ok(())
+}
+
+fn list_note_folders_from(active: &mut ActiveVault) -> Result<Vec<String>, String> {
+    active.notes.list_folders().map_err(note_error)
+}
+
+fn rename_note_folder_in(
+    active: &mut ActiveVault,
+    old_folder: &str,
+    new_folder: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let moved = active
+        .notes
+        .rename_folder(old_folder, new_folder)
+        .map_err(note_error)?;
+    active
+        .index
+        .rename_folder_prefix(old_folder, new_folder)
+        .map_err(index_error)?;
+    Ok(moved)
+}
+
+fn delete_note_folder_in(active: &mut ActiveVault, folder: &str) -> Result<(), String> {
+    let normalized = folder.trim().replace('\\', "/");
+    let normalized = normalized.trim_matches('/');
+    let prefix = format!("{normalized}/");
+    let affected: Vec<String> = active
+        .notes
+        .list_notes()
+        .map_err(note_error)?
+        .into_iter()
+        .filter(|note| note.path == normalized || note.path.starts_with(&prefix))
+        .map(|note| note.path)
+        .collect();
+
+    active.notes.delete_folder(folder).map_err(note_error)?;
+    for path in affected {
+        active.index.remove_note(&path).map_err(index_error)?;
+    }
     Ok(())
 }
 
@@ -313,6 +354,39 @@ pub(crate) async fn create_note_folder(
         state.with_active(|active| create_note_folder_in(active, folder.as_deref()))
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_note_folders(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || state.with_active(list_note_folders_from)).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) async fn rename_note_folder(
+    old_folder: String,
+    new_folder: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<(String, String)>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| rename_note_folder_in(active, &old_folder, &new_folder))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_note_folder(
+    folder: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    run_blocking(move || state.with_active(|active| delete_note_folder_in(active, &folder))).await
+}
+
+#[tauri::command]
+pub(crate) fn analyze_note(markdown: String) -> NoteAnalysisDto {
+    NoteAnalysisDto::from(souris_core::markdown::analyze_note(&markdown))
 }
 
 #[tauri::command]

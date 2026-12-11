@@ -5,8 +5,17 @@ import type * as DocumentsModule from "@/shared/documents/documents";
 import type { FileDocument, FileSummary } from "@/shared/documents/documents";
 import type * as NotesModule from "@/features/notes/notes";
 import type { NoteSummary } from "@/features/notes/notes";
+import type * as TauriModule from "@/shared/lib/tauri";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import i18n from "@/i18n";
+import {
+  parseCanvasScene,
+  serializeCanvasScene,
+  type CanvasEdgeRecord,
+  type CanvasNodeRecord,
+  type CanvasScene,
+} from "@/features/canvas/canvasScene";
+import type * as CanvasSceneModule from "@/features/canvas/canvasScene";
 import {
   DrawingCanvasNode,
   NoteCanvasNode,
@@ -72,6 +81,41 @@ const docsMock = vi.hoisted(() => ({
 const notesMock = vi.hoisted(() => ({
   listNotes: vi.fn<() => Promise<NoteSummary[]>>(),
 }));
+
+const canvasSceneMocks = vi.hoisted(() => ({
+  parseCanvasSceneAsync: vi.fn<
+    (content: string) => Promise<CanvasScene | null>
+  >(),
+  serializeCanvasSceneAsync: vi.fn<
+    (
+      nodes: readonly CanvasNodeRecord[],
+      edges: readonly CanvasEdgeRecord[],
+    ) => Promise<string>
+  >(),
+}));
+
+const tauriState = vi.hoisted(() => ({ isTauri: true }));
+
+vi.mock("@/shared/lib/tauri", async (importOriginal) => {
+  const actual = await importOriginal<typeof TauriModule>();
+
+  return {
+    ...actual,
+    get isTauri() {
+      return tauriState.isTauri;
+    },
+  };
+});
+
+vi.mock("@/features/canvas/canvasScene", async (importOriginal) => {
+  const actual = await importOriginal<typeof CanvasSceneModule>();
+
+  return {
+    ...actual,
+    parseCanvasSceneAsync: canvasSceneMocks.parseCanvasSceneAsync,
+    serializeCanvasSceneAsync: canvasSceneMocks.serializeCanvasSceneAsync,
+  };
+});
 
 vi.mock("@/shared/documents/documents", async (importOriginal) => {
   const actual = await importOriginal<typeof DocumentsModule>();
@@ -321,6 +365,16 @@ beforeEach(async () => {
   docsMock.deleteCanvas.mockReset();
   docsMock.listDrawings.mockReset();
   notesMock.listNotes.mockReset();
+  canvasSceneMocks.parseCanvasSceneAsync.mockReset();
+  canvasSceneMocks.serializeCanvasSceneAsync.mockReset();
+  tauriState.isTauri = true;
+
+  canvasSceneMocks.parseCanvasSceneAsync.mockImplementation(
+    async (content) => parseCanvasScene(content),
+  );
+  canvasSceneMocks.serializeCanvasSceneAsync.mockImplementation(
+    async (nodes, edges) => serializeCanvasScene(nodes, edges),
+  );
 
   docsMock.listCanvases.mockResolvedValue([alphaSummary]);
   docsMock.createCanvas.mockResolvedValue(created);
@@ -720,6 +774,33 @@ describe("CanvasWorkspace", () => {
       />,
     );
     expect(handleSides()).toEqual(["bottom", "left", "right", "top"]);
+  });
+
+  it("routes canvas scene parsing and serialization through the Rust bridge in Tauri", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openCanvas(user);
+
+    await waitFor(() => {
+      expect(canvasSceneMocks.parseCanvasSceneAsync).toHaveBeenCalledWith(
+        alpha.content,
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Add to canvas" }));
+    const palette = await screen.findByRole("complementary", {
+      name: "Add to canvas",
+    });
+    await user.click(
+      within(palette).getByRole("button", { name: "Add note: Alpha note" }),
+    );
+
+    await waitFor(
+      () => {
+        expect(canvasSceneMocks.serializeCanvasSceneAsync).toHaveBeenCalled();
+      },
+      { timeout: 2500 },
+    );
   });
 
   it("uses loose connections and creates text cards", async () => {

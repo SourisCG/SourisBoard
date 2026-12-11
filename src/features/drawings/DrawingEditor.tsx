@@ -9,7 +9,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import "@excalidraw/excalidraw/index.css";
-import { mergeDrawingSceneExtras } from "@/features/drawings/drawingScene";
+import { mergeDrawingSceneExtrasAsync } from "@/features/drawings/drawingScene";
 import styles from "@/features/drawings/DrawingEditor.module.css";
 
 export interface DrawingEditorProps {
@@ -62,6 +62,7 @@ export default function DrawingEditor({
   const apiCallbackRef = useRef(onApiReady);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const lastSceneVersionRef = useRef<string | null>(null);
+  const changeTokenRef = useRef(0);
 
   useEffect(() => {
     onChangeRef.current = onChangeContent;
@@ -93,7 +94,20 @@ export default function DrawingEditor({
       }
       lastSceneVersionRef.current = nextSceneVersion;
       const serialized = serializeAsJSON(elements, appState, files, "local");
-      onChangeRef.current(mergeDrawingSceneExtras(serialized, extrasRef.current));
+      const token = ++changeTokenRef.current;
+      void mergeDrawingSceneExtrasAsync(serialized, extrasRef.current)
+        .then((merged) => {
+          if (token !== changeTokenRef.current) {
+            return;
+          }
+          onChangeRef.current(merged);
+        })
+        .catch(() => {
+          if (token !== changeTokenRef.current) {
+            return;
+          }
+          onChangeRef.current(serialized);
+        });
     },
     [],
   );

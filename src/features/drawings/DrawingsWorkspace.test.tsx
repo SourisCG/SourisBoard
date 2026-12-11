@@ -3,8 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as DocumentsModule from "@/shared/documents/documents";
 import type { FileDocument, FileSummary } from "@/shared/documents/documents";
+import type * as TauriModule from "@/shared/lib/tauri";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import i18n from "@/i18n";
+import {
+  parseDrawingScene,
+  type ParsedDrawingScene,
+} from "@/features/drawings/drawingScene";
+import type * as DrawingSceneModule from "@/features/drawings/drawingScene";
 import { DrawingsWorkspace } from "@/features/drawings/DrawingsWorkspace";
 
 interface FakeEditorProps {
@@ -36,6 +42,34 @@ const docsMock = vi.hoisted(() => ({
   >(),
   deleteDrawing: vi.fn<(path: string) => Promise<void>>(),
 }));
+
+const drawingSceneMocks = vi.hoisted(() => ({
+  parseDrawingSceneAsync: vi.fn<
+    (content: string) => Promise<ParsedDrawingScene | null>
+  >(),
+}));
+
+const tauriState = vi.hoisted(() => ({ isTauri: true }));
+
+vi.mock("@/shared/lib/tauri", async (importOriginal) => {
+  const actual = await importOriginal<typeof TauriModule>();
+
+  return {
+    ...actual,
+    get isTauri() {
+      return tauriState.isTauri;
+    },
+  };
+});
+
+vi.mock("@/features/drawings/drawingScene", async (importOriginal) => {
+  const actual = await importOriginal<typeof DrawingSceneModule>();
+
+  return {
+    ...actual,
+    parseDrawingSceneAsync: drawingSceneMocks.parseDrawingSceneAsync,
+  };
+});
 
 vi.mock("@/shared/documents/documents", async (importOriginal) => {
   const actual = await importOriginal<typeof DocumentsModule>();
@@ -172,6 +206,12 @@ beforeEach(async () => {
   docsMock.readDrawing.mockReset();
   docsMock.saveDrawing.mockReset();
   docsMock.deleteDrawing.mockReset();
+  drawingSceneMocks.parseDrawingSceneAsync.mockReset();
+  tauriState.isTauri = true;
+
+  drawingSceneMocks.parseDrawingSceneAsync.mockImplementation(
+    async (content) => parseDrawingScene(content),
+  );
 
   docsMock.listDrawings.mockResolvedValue([alphaSummary, betaSummary]);
   docsMock.readDrawing.mockImplementation(async (path) =>
@@ -269,6 +309,19 @@ describe("DrawingsWorkspace", () => {
     expect(
       within(listPanel()).getByRole("button", { name: /Alpha/ }),
     ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("routes drawing scene parsing through the Rust bridge in Tauri", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openDrawing(user, "Alpha");
+
+    await waitFor(() => {
+      expect(drawingSceneMocks.parseDrawingSceneAsync).toHaveBeenCalledWith(
+        alpha.content,
+      );
+    });
   });
 
   it("recovers from invalid document content with retry", async () => {

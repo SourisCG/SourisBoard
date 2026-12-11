@@ -36,18 +36,7 @@ export interface NoteEditorProps {
   suggestions?: EditorSuggestions;
   showToolbar?: boolean;
   showWordCount?: boolean;
-}
-
-function countWords(markdown: string): number {
-  const text = markdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/[#>*_`~\[\]()!-]/g, " ")
-    .replace(/<[^>]+>/g, " ")
-    .trim();
-  if (!text) {
-    return 0;
-  }
-  return text.split(/\s+/u).filter(Boolean).length;
+  wordCount?: number;
 }
 
 export function NoteEditor({
@@ -59,6 +48,7 @@ export function NoteEditor({
   suggestions,
   showToolbar = true,
   showWordCount = true,
+  wordCount = 0,
 }: NoteEditorProps) {
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -203,7 +193,7 @@ export function NoteEditor({
     setAttempt((value) => value + 1);
   }, []);
 
-  const words = useMemo(() => countWords(markdown), [markdown]);
+  const words = wordCount;
   const readingMinutes = Math.max(1, Math.ceil(words / 200));
   const suggestionList = useMemo(() => {
     const trimmed = markdown.trimEnd();

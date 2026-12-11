@@ -34,7 +34,7 @@ import {
   type FileSummary,
   type OpenDocumentRequest,
 } from "@/shared/documents/documents";
-import { parseDrawingScene } from "@/features/drawings/drawingScene";
+import { parseDrawingSceneAsync } from "@/features/drawings/drawingScene";
 import { useTheme } from "@/shared/lib/theme";
 import { useMediaQuery } from "@/shared/hooks/useMediaQuery";
 import { Button } from "@/shared/ui/Button";
@@ -169,14 +169,18 @@ export const DrawingsWorkspace = forwardRef<
   }, [loadDrawings]);
 
   const applyDocument = useCallback(
-    (document: FileDocument, title?: string): boolean => {
+    async (document: FileDocument, title?: string): Promise<boolean> => {
       clearSaveTimer();
-      loadTokenRef.current += 1;
+      const token = ++loadTokenRef.current;
       const resolvedTitle =
         document.title?.trim() ||
         title?.trim() ||
         activeTitleRef.current ||
         t("documents.untitled");
+      const parsed = await parseDrawingSceneAsync(document.content);
+      if (token !== loadTokenRef.current) {
+        return false;
+      }
       activeDocumentRef.current = document;
       editorApiRef.current = null;
       activeTitleRef.current = resolvedTitle;
@@ -193,7 +197,6 @@ export const DrawingsWorkspace = forwardRef<
       setBlockedSwitch(null);
       setEditorNonce((value) => value + 1);
 
-      const parsed = parseDrawingScene(document.content);
       if (!parsed) {
         setEditorData(null);
         setEditorExtras({});
@@ -441,7 +444,7 @@ export const DrawingsWorkspace = forwardRef<
         if (token !== loadTokenRef.current) {
           return;
         }
-        applyDocument(document, title);
+        await applyDocument(document, title);
       } catch (cause) {
         if (token === loadTokenRef.current) {
           setEditorError(documentErrorKey(cause));
@@ -494,7 +497,7 @@ export const DrawingsWorkspace = forwardRef<
           (left, right) => left.path.localeCompare(right.path),
         ),
       );
-      applyDocument(created, resolvedTitle);
+      await applyDocument(created, resolvedTitle);
       setListPanelOpen(false);
     },
     [applyDocument],
@@ -568,7 +571,7 @@ export const DrawingsWorkspace = forwardRef<
       if (token !== loadTokenRef.current) {
         return;
       }
-      applyDocument(fresh);
+      await applyDocument(fresh);
     } catch (cause) {
       if (token === loadTokenRef.current) {
         setEditorError(documentErrorKey(cause));
@@ -596,7 +599,7 @@ export const DrawingsWorkspace = forwardRef<
           if (token !== loadTokenRef.current) {
             return;
           }
-          applyDocument(document, title);
+          await applyDocument(document, title);
         } catch (cause) {
           if (token === loadTokenRef.current) {
             setEditorError(documentErrorKey(cause));

@@ -396,6 +396,191 @@ impl NoteService {
         })
     }
 
+    /// Lists every vault-relative note folder, including empty ones.
+    ///
+    /// Hidden directories (including `.trash/`) and symbolic links are skipped,
+    /// and the result is sorted in deterministic path order. The `notes` root is
+    /// included when it exists.
+    pub fn list_folders(&self) -> Result<Vec<String>, NoteError> {
+        let notes_root = self.root.join(NOTES_DIR);
+        if !notes_root.is_dir() {
+            return Ok(Vec::new());
+        }
+
+        let mut folders = Vec::new();
+        let walker = WalkDir::new(&notes_root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|entry| {
+                if entry.depth() == 0 {
+                    return true;
+                }
+                if entry.file_type().is_symlink() {
+                    return false;
+                }
+                if entry.file_type().is_dir() {
+                    let name = entry.file_name().to_string_lossy();
+                    return !name.starts_with('.');
+                }
+                true
+            });
+
+        for entry in walker {
+            let entry = entry.map_err(|error| {
+                let path = error
+                    .path()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| self.root.clone());
+                NoteError::Io {
+                    path,
+                    source: io::Error::other(error),
+                }
+            })?;
+            if entry.file_type().is_symlink() || !entry.file_type().is_dir() {
+                continue;
+            }
+            folders.push(relative_from_root(&self.root, entry.path())?);
+        }
+
+        folders.sort();
+        Ok(folders)
+    }
+
+    /// Atomically moves a folder subtree to a new vault-relative location.
+    ///
+    /// Missing parent directories are created, existing targets are never
+    /// overwritten, and the `notes` root cannot be renamed. Returns every moved
+    /// Markdown note as `(old_path, new_path)` pairs in deterministic order.
+    pub fn rename_folder(
+        &self,
+        old_folder: &str,
+        new_folder: &str,
+    ) -> Result<Vec<(String, String)>, NoteError> {
+        let old_relative = normalize_relative_path(old_folder, false)?;
+        if old_relative == NOTES_DIR {
+            return Err(NoteError::InvalidName {
+                reason: "the notes root cannot be renamed".to_owned(),
+            });
+        }
+        let (old_relative, source) = self.existing_directory(&old_relative)?;
+
+        let new_relative = normalize_relative_path(new_folder, false)?;
+        if new_relative == NOTES_DIR {
+            return Err(NoteError::InvalidName {
+                reason: "the notes root cannot be overwritten".to_owned(),
+            });
+        }
+        if new_relative == old_relative || new_relative.starts_with(&format!("{old_relative}/")) {
+            return Err(NoteError::InvalidName {
+                reason: format!("cannot move a folder into itself: {new_relative}"),
+            });
+        }
+
+        let target = self.root.join(&new_relative);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => {
+                return Err(NoteError::InvalidName {
+                    reason: format!("target already exists: {new_relative}"),
+                });
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(map_io(error, &target)),
+        }
+
+        let old_prefix = format!("{old_relative}/");
+        let mut moved = Vec::new();
+        let walker = WalkDir::new(&source)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|entry| {
+                if entry.depth() == 0 {
+                    return true;
+                }
+                if entry.file_type().is_symlink() {
+                    return false;
+                }
+                if entry.file_type().is_dir() {
+                    let name = entry.file_name().to_string_lossy();
+                    return !name.starts_with('.');
+                }
+                true
+            });
+
+        for entry in walker {
+            let entry = entry.map_err(|error| {
+                let path = error
+                    .path()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| source.clone());
+                NoteError::Io {
+                    path,
+                    source: io::Error::other(error),
+                }
+            })?;
+            if entry.file_type().is_symlink()
+                || !entry.file_type().is_file()
+                || !has_markdown_extension(entry.path())
+            {
+                continue;
+            }
+            let old_path = relative_from_root(&self.root, entry.path())?;
+            let suffix =
+                old_path
+                    .strip_prefix(&old_prefix)
+                    .ok_or_else(|| NoteError::InvalidName {
+                        reason: format!("path is outside the renamed folder: {old_path}"),
+                    })?;
+            let new_path = format!("{new_relative}/{suffix}");
+            moved.push((old_path, new_path));
+        }
+
+        moved.sort_by(|left, right| left.0.cmp(&right.0));
+        self.ensure_safe_parent(&target)?;
+        fs::rename(&source, &target).map_err(|error| map_io(error, &source))?;
+        Ok(moved)
+    }
+
+    /// Moves an entire note folder into `.trash/<timestamp>/<original-path>`.
+    ///
+    /// The `notes` root cannot be deleted and escaping paths are rejected.
+    pub fn delete_folder(&self, folder: &str) -> Result<(), NoteError> {
+        let relative = normalize_relative_path(folder, false)?;
+        if relative == NOTES_DIR {
+            return Err(NoteError::InvalidName {
+                reason: "the notes root cannot be deleted".to_owned(),
+            });
+        }
+        let (relative, source) = self.existing_directory(&relative)?;
+
+        let stamp = OffsetDateTime::now_utc()
+            .format(TRASH_TIMESTAMP_FORMAT)
+            .expect("the built-in trash timestamp format is valid");
+
+        let mut counter = 1usize;
+        let trash_path = loop {
+            let directory = if counter == 1 {
+                format!("{TRASH_DIR}/{stamp}")
+            } else {
+                format!("{TRASH_DIR}/{stamp}-{counter}")
+            };
+            let candidate = join_relative(&directory, &relative);
+            if !self.path_exists(&candidate)? {
+                break candidate;
+            }
+            counter += 1;
+            if counter > 1_000_000 {
+                return Err(NoteError::InvalidName {
+                    reason: "could not find a free trash path".to_owned(),
+                });
+            }
+        };
+
+        let destination = self.root.join(&trash_path);
+        self.ensure_safe_parent(&destination)?;
+        fs::rename(&source, &destination).map_err(|error| map_io(error, &source))?;
+        Ok(())
+    }
+
     /// Lists all notes below the vault root in deterministic path order.
     ///
     /// Hidden directories (including `.trash/` and `.sourisboard/`) and
@@ -487,6 +672,24 @@ impl NoteService {
                     reason: format!("path escapes the vault root: {relative}"),
                 });
             }
+        }
+
+        Ok((relative, path))
+    }
+
+    fn existing_directory(&self, relative_path: &str) -> Result<(String, PathBuf), NoteError> {
+        let relative = normalize_relative_path(relative_path, false)?;
+        let path = self.root.join(&relative);
+
+        let metadata = fs::symlink_metadata(&path).map_err(|error| map_io(error, &path))?;
+        let canonical = fs::canonicalize(&path).map_err(|error| map_io(error, &path))?;
+        if !canonical.starts_with(&self.root) {
+            return Err(NoteError::InvalidName {
+                reason: format!("path escapes the vault root: {relative}"),
+            });
+        }
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(NoteError::PathNotFound { path });
         }
 
         Ok((relative, path))

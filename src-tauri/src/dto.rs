@@ -3,8 +3,8 @@ use serde_json::{Map, Value};
 use souris_core::{
     format_rfc3339_millis, AppSettings, CanvasEdgeRecord, CanvasNodeKind, CanvasNodeRecord,
     CanvasPosition, CanvasScene, CollabIdentity, FileDocument, FileSummary, Graph,
-    GraphLayoutOptions, GraphNode, NoteSummary, ParsedDrawingScene, SaveDocumentResult, SaveResult,
-    SearchHit, TagCount, VaultRecord,
+    GraphLayoutOptions, GraphNode, NoteAnalysis, NoteSummary, ParsedDrawingScene,
+    SaveDocumentResult, SaveResult, SearchHit, TagCount, VaultRecord,
 };
 
 use crate::state::path_string;
@@ -43,6 +43,38 @@ impl From<NoteSummary> for NoteSummaryDto {
             path: summary.path,
             title: summary.title,
             mtime: summary.mtime,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NoteOutlineItemDto {
+    pub(crate) level: u8,
+    pub(crate) text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NoteAnalysisDto {
+    pub(crate) outline: Vec<NoteOutlineItemDto>,
+    pub(crate) word_count: usize,
+    pub(crate) drawing_references: Vec<String>,
+}
+
+impl From<NoteAnalysis> for NoteAnalysisDto {
+    fn from(analysis: NoteAnalysis) -> Self {
+        Self {
+            outline: analysis
+                .outline
+                .into_iter()
+                .map(|item| NoteOutlineItemDto {
+                    level: item.level,
+                    text: item.text,
+                })
+                .collect(),
+            word_count: analysis.word_count,
+            drawing_references: analysis.drawing_references,
         }
     }
 }

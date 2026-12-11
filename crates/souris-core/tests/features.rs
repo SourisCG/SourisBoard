@@ -60,6 +60,51 @@
 //!         new_path: &str,
 //!     ) -> Result<FileDocument, DocumentError>;
 //! }
+//!
+//! // crates/souris-core/src/notes.rs
+//! impl NoteService {
+//!     /// Lists every vault-relative note folder, including empty ones.
+//!     pub fn list_folders(&self) -> Result<Vec<String>, NoteError>;
+//!
+//!     /// Atomically moves a folder subtree, returning moved note paths as
+//!     /// `(old_path, new_path)` pairs. Rejects traversal and overwrites.
+//!     pub fn rename_folder(
+//!         &self,
+//!         old_folder: &str,
+//!         new_folder: &str,
+//!     ) -> Result<Vec<(String, String)>, NoteError>;
+//!
+//!     /// Moves an entire note folder below `.trash/<timestamp>/`.
+//!     /// Rejects deleting the `notes` root and escaping paths.
+//!     pub fn delete_folder(&self, folder: &str) -> Result<(), NoteError>;
+//! }
+//!
+//! // crates/souris-core/src/index.rs
+//! impl VaultIndex {
+//!     /// Re-points every indexed note, link, tag, heading, alias, and favorite
+//!     /// that lives below `old_folder` to the matching path below `new_folder`.
+//!     pub fn rename_folder_prefix(
+//!         &mut self,
+//!         old_folder: &str,
+//!         new_folder: &str,
+//!     ) -> Result<(), IndexError>;
+//! }
+//!
+//! // crates/souris-core/src/markdown.rs
+//! pub struct NoteOutlineItem {
+//!     pub level: u8,
+//!     pub text: String,
+//! }
+//!
+//! pub struct NoteAnalysis {
+//!     pub outline: Vec<NoteOutlineItem>,
+//!     pub word_count: usize,
+//!     pub drawing_references: Vec<String>,
+//! }
+//!
+//! /// Analyzes a Markdown note in one pass, ignoring fenced code blocks for
+//! /// headings and word counting.
+//! pub fn analyze_note(markdown: &str) -> NoteAnalysis;
 //! ```
 
 use std::collections::BTreeMap;
@@ -618,4 +663,343 @@ fn sync_note_path_resolves_incoming_links_after_deletion() {
         None
     );
     assert!(index.backlinks("notes/b.md").unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// 5. NoteService folder listing (empty folders included, unsafe paths skipped)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn list_folders_includes_empty_nested_folders_sorted_and_skips_hidden_and_trash() {
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("notes/archive")).unwrap();
+    fs::create_dir_all(dir.path().join("notes/projects/2026/empty")).unwrap();
+    fs::create_dir_all(dir.path().join("notes/zeta")).unwrap();
+    fs::create_dir_all(dir.path().join(".hidden/notes/secret")).unwrap();
+    fs::create_dir_all(dir.path().join(".trash/20200101T000000.000Z/notes/old")).unwrap();
+
+    let service = NoteService::new(dir.path()).unwrap();
+
+    assert_eq!(
+        service.list_folders().unwrap(),
+        vec![
+            "notes".to_owned(),
+            "notes/archive".to_owned(),
+            "notes/projects".to_owned(),
+            "notes/projects/2026".to_owned(),
+            "notes/projects/2026/empty".to_owned(),
+            "notes/zeta".to_owned(),
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn list_folders_does_not_follow_symlinks_that_escape_the_vault() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("notes/real")).unwrap();
+    let outside = tempdir().unwrap();
+    fs::create_dir_all(outside.path().join("escaped/nested")).unwrap();
+    symlink(
+        outside.path().join("escaped"),
+        dir.path().join("notes/outside-link"),
+    )
+    .unwrap();
+
+    let service = NoteService::new(dir.path()).unwrap();
+
+    assert_eq!(
+        service.list_folders().unwrap(),
+        vec!["notes".to_owned(), "notes/real".to_owned()]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 6. NoteService folder rename (whole subtree, deterministic moved paths)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn rename_folder_moves_nested_notes_and_reports_old_to_new_paths() {
+    let (dir, service) = note_service();
+    service
+        .save_note("notes/projects/a.md", "# A\n", None)
+        .unwrap();
+    service
+        .save_note("notes/projects/nested/b.md", "# B\n", None)
+        .unwrap();
+    service
+        .save_note("notes/keep.md", "# Keep\n", None)
+        .unwrap();
+
+    let moved = service
+        .rename_folder("notes/projects", "notes/archive/projects")
+        .unwrap();
+
+    assert_eq!(
+        moved,
+        vec![
+            (
+                "notes/projects/a.md".to_owned(),
+                "notes/archive/projects/a.md".to_owned(),
+            ),
+            (
+                "notes/projects/nested/b.md".to_owned(),
+                "notes/archive/projects/nested/b.md".to_owned(),
+            ),
+        ]
+    );
+    assert!(!dir.path().join("notes/projects").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("notes/archive/projects/a.md")).unwrap(),
+        "# A\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("notes/archive/projects/nested/b.md")).unwrap(),
+        "# B\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("notes/keep.md")).unwrap(),
+        "# Keep\n"
+    );
+}
+
+#[test]
+fn rename_folder_rejects_traversal_absolute_and_existing_targets() {
+    let (dir, service) = note_service();
+    service
+        .save_note("notes/projects/source.md", "# Source\n", None)
+        .unwrap();
+    service
+        .save_note("notes/existing/keep.md", "# Keep\n", None)
+        .unwrap();
+
+    for (old_folder, new_folder) in [
+        ("notes/projects", "../escape"),
+        ("notes/projects", "notes/../escape"),
+        ("notes/projects", "/absolute"),
+        ("notes/projects", "C:\\escape"),
+        ("notes/projects", "notes/existing"),
+    ] {
+        let error = service.rename_folder(old_folder, new_folder).unwrap_err();
+        assert_eq!(
+            error.code(),
+            "invalid_name",
+            "folder rename: {old_folder} -> {new_folder}"
+        );
+    }
+
+    assert_eq!(
+        service
+            .rename_folder("notes/missing", "notes/new")
+            .unwrap_err()
+            .code(),
+        "path_not_found"
+    );
+    assert!(dir.path().join("notes/projects/source.md").is_file());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("notes/existing/keep.md")).unwrap(),
+        "# Keep\n"
+    );
+    assert!(!dir.path().join("escape").exists());
+    assert!(!dir.path().join("absolute").exists());
+}
+
+// ---------------------------------------------------------------------------
+// 7. NoteService folder delete (whole subtree moved to `.trash/<timestamp>`)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn delete_folder_moves_the_whole_tree_into_trash() {
+    let (dir, service) = note_service();
+    service
+        .save_note("notes/projects/a.md", "# A\n", None)
+        .unwrap();
+    service
+        .save_note("notes/projects/nested/b.md", "# B\n", None)
+        .unwrap();
+    service
+        .save_note("notes/keep.md", "# Keep\n", None)
+        .unwrap();
+
+    service.delete_folder("notes/projects").unwrap();
+
+    assert!(!dir.path().join("notes/projects").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("notes/keep.md")).unwrap(),
+        "# Keep\n"
+    );
+
+    let trashed: Vec<String> = snapshot(dir.path())
+        .into_keys()
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert!(
+        trashed
+            .iter()
+            .any(|path| path.starts_with(".trash/") && path.ends_with("/notes/projects/a.md")),
+        "trash: {trashed:?}"
+    );
+    assert!(
+        trashed.iter().any(|path| path.starts_with(".trash/")
+            && path.ends_with("/notes/projects/nested/b.md")),
+        "trash: {trashed:?}"
+    );
+}
+
+#[test]
+fn delete_folder_rejects_the_notes_root_and_escaping_paths() {
+    let (dir, service) = note_service();
+    service
+        .save_note("notes/projects/a.md", "# A\n", None)
+        .unwrap();
+
+    for folder in ["notes", "../escape", "notes/../escape", "/absolute"] {
+        let error = service.delete_folder(folder).unwrap_err();
+        assert_eq!(error.code(), "invalid_name", "folder delete: {folder}");
+    }
+
+    assert_eq!(
+        service.delete_folder("notes/missing").unwrap_err().code(),
+        "path_not_found"
+    );
+    assert!(dir.path().join("notes/projects/a.md").is_file());
+}
+
+// ---------------------------------------------------------------------------
+// 8. VaultIndex folder-prefix rename (FTS5, backlinks, tags, favorites)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn index_rename_folder_prefix_updates_search_backlinks_tags_and_favorites() {
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("notes/projects")).unwrap();
+    fs::create_dir_all(dir.path().join("notes/projects-extra")).unwrap();
+    fs::write(
+        dir.path().join("notes/projects/a.md"),
+        "# A\n\nSee [[notes/projects/b.md]].\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("notes/projects/b.md"),
+        "# B\n\nunique archived word\n\n#rust\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("notes/keep.md"), "# Keep\n\n[[B]]\n").unwrap();
+    fs::write(
+        dir.path().join("notes/projects-extra/c.md"),
+        "# C\n\noutside prefix word\n",
+    )
+    .unwrap();
+
+    let mut index = VaultIndex::open_in_memory().unwrap();
+    index.rebuild(dir.path()).unwrap();
+    assert!(index.toggle_favorite("notes/projects/b.md").unwrap());
+    assert!(index.toggle_favorite("notes/keep.md").unwrap());
+
+    index
+        .rename_folder_prefix("notes/projects", "notes/archive/projects")
+        .unwrap();
+
+    // FTS5 rows point at the new prefix only.
+    let hits = index.search("unique", 10).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].path, "notes/archive/projects/b.md");
+    assert!(index.search("unique", 10).unwrap()[0].path.starts_with("notes/archive/"));
+
+    // The graph nodes moved without dropping or duplicating notes.
+    let node_paths: Vec<_> = index
+        .graph()
+        .unwrap()
+        .nodes
+        .into_iter()
+        .map(|node| node.path)
+        .collect();
+    assert!(node_paths.contains(&"notes/archive/projects/a.md".to_owned()));
+    assert!(node_paths.contains(&"notes/archive/projects/b.md".to_owned()));
+    assert!(!node_paths.contains(&"notes/projects/a.md".to_owned()));
+    assert!(!node_paths.contains(&"notes/projects/b.md".to_owned()));
+
+    // Links move with their source and resolve to the moved target.
+    let outgoing = index
+        .outgoing_links("notes/archive/projects/a.md")
+        .unwrap();
+    assert_eq!(
+        outgoing[0].target_path,
+        Some("notes/archive/projects/b.md".to_owned())
+    );
+    let backlinks = index.backlinks("notes/archive/projects/b.md").unwrap();
+    let backlink_paths: Vec<_> = backlinks.iter().map(|link| link.path.as_str()).collect();
+    assert!(backlink_paths.contains(&"notes/archive/projects/a.md"));
+    assert!(backlink_paths.contains(&"notes/keep.md"));
+
+    // Tags and favorites follow the notes that moved.
+    assert_eq!(
+        paths(&index.list_notes_by_tag("rust").unwrap()),
+        vec!["notes/archive/projects/b.md"]
+    );
+    assert_eq!(
+        index.list_favorites().unwrap(),
+        vec![
+            "notes/archive/projects/b.md".to_owned(),
+            "notes/keep.md".to_owned(),
+        ]
+    );
+
+    // A sibling folder that merely shares the string prefix is untouched.
+    assert_eq!(
+        index.search("outside", 10).unwrap()[0].path,
+        "notes/projects-extra/c.md"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 9. Markdown analysis (outline, word count, drawing references in one pass)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn analyze_note_extracts_outline_and_ignores_fenced_code_headings() {
+    let markdown = "# Title\n\nIntro text.\n\n```rust\n# not a heading\nfn hidden() {}\n```\n\n## Section\n\n### Deep ###\n";
+
+    let analysis: souris_core::markdown::NoteAnalysis =
+        souris_core::markdown::analyze_note(markdown);
+
+    let outline: Vec<(u8, &str)> = analysis
+        .outline
+        .iter()
+        .map(|item| (item.level, item.text.as_str()))
+        .collect();
+    assert_eq!(
+        outline,
+        vec![(1, "Title"), (2, "Section"), (3, "Deep")]
+    );
+}
+
+#[test]
+fn analyze_note_counts_words_outside_fenced_code_blocks() {
+    let markdown =
+        "alpha beta\n\n```rust\n# hidden\nfn not_counted() {}\n```\n\ngamma delta\n";
+
+    let analysis: souris_core::markdown::NoteAnalysis =
+        souris_core::markdown::analyze_note(markdown);
+
+    assert_eq!(analysis.word_count, 4);
+    assert!(analysis.drawing_references.is_empty());
+}
+
+#[test]
+fn analyze_note_collects_normalized_unique_drawing_references() {
+    let markdown = "# Board\n\n```excalidraw\ndrawings/one.excalidraw\n```\n\n```js\nconst ignored = true;\n```\n\n```excalidraw\n./drawings/two.excalidraw\n```\n\n~~~excalidraw\ndrawings/one.excalidraw\n~~~\n";
+
+    let analysis: souris_core::markdown::NoteAnalysis =
+        souris_core::markdown::analyze_note(markdown);
+
+    assert_eq!(
+        analysis.drawing_references,
+        vec![
+            "drawings/one.excalidraw".to_owned(),
+            "drawings/two.excalidraw".to_owned(),
+        ]
+    );
 }

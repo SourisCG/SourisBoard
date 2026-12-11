@@ -537,6 +537,97 @@ impl VaultIndex {
         Ok(())
     }
 
+    /// Re-points every note, link, tag, heading, alias, and favorite below
+    /// `old_folder` to the matching path below `new_folder`.
+    pub fn rename_folder_prefix(
+        &mut self,
+        old_folder: &str,
+        new_folder: &str,
+    ) -> Result<(), IndexError> {
+        let old = normalize_index_path(old_folder)
+            .trim_matches('/')
+            .to_owned();
+        let new = normalize_index_path(new_folder)
+            .trim_matches('/')
+            .to_owned();
+        if old.is_empty() || old == new {
+            return Ok(());
+        }
+
+        let old_prefix = format!("{old}/");
+        let pattern = format!("{}%", escape_like(&old_prefix));
+        let transaction = self.connection.transaction()?;
+
+        let mut moved_paths = Vec::new();
+        {
+            let mut statement = transaction.prepare(
+                "SELECT path FROM notes WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\' ORDER BY path",
+            )?;
+            let rows =
+                statement.query_map(params![&old, &pattern], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                moved_paths.push(row?);
+            }
+        }
+
+        for old_path in &moved_paths {
+            let new_path = rebase_index_path(old_path, &old, &new);
+            transaction.execute(
+                "UPDATE notes SET path = ?2 WHERE path = ?1",
+                params![old_path, &new_path],
+            )?;
+            transaction.execute(
+                "UPDATE tags SET note_path = ?2 WHERE note_path = ?1",
+                params![old_path, &new_path],
+            )?;
+            transaction.execute(
+                "UPDATE aliases SET note_path = ?2 WHERE note_path = ?1",
+                params![old_path, &new_path],
+            )?;
+            transaction.execute(
+                "UPDATE headings SET note_path = ?2 WHERE note_path = ?1",
+                params![old_path, &new_path],
+            )?;
+            transaction.execute(
+                "UPDATE links SET src_path = ?2 WHERE src_path = ?1",
+                params![old_path, &new_path],
+            )?;
+            transaction.execute(
+                "UPDATE links SET target_path = ?2 WHERE target_path = ?1",
+                params![old_path, &new_path],
+            )?;
+            transaction.execute(
+                "UPDATE OR IGNORE favorites SET path = ?2 WHERE path = ?1",
+                params![old_path, &new_path],
+            )?;
+            transaction.execute("DELETE FROM favorites WHERE path = ?1", params![old_path])?;
+        }
+
+        let mut raw_updates = Vec::new();
+        {
+            let mut statement = transaction.prepare("SELECT id, target_raw FROM links")?;
+            let rows = statement.query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (id, raw) = row?;
+                if let Some(updated) = rebase_link_target_raw(&raw, &old, &new) {
+                    raw_updates.push((id, updated));
+                }
+            }
+        }
+        for (id, raw) in raw_updates {
+            transaction.execute(
+                "UPDATE links SET target_raw = ?2 WHERE id = ?1",
+                params![id, &raw],
+            )?;
+        }
+
+        refresh_resolved_links(&transaction)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Incrementally indexes or removes one note for the file watcher.
     ///
     /// Returns `true` when the note is indexed afterwards and `false` when it
@@ -1178,6 +1269,58 @@ fn fts_query(input: &str) -> Option<String> {
     } else {
         Some(terms.join(" "))
     }
+}
+
+fn escape_like(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            output.push('\\');
+        }
+        output.push(ch);
+    }
+    output
+}
+
+fn rebase_index_path(path: &str, old: &str, new: &str) -> String {
+    let suffix = path.strip_prefix(old).unwrap_or(path);
+    let suffix = suffix.strip_prefix('/').unwrap_or(suffix);
+    if suffix.is_empty() {
+        new.to_owned()
+    } else {
+        format!("{new}/{suffix}")
+    }
+}
+
+fn rebase_link_target_raw(raw: &str, old: &str, new: &str) -> Option<String> {
+    let (path_part, anchor) = match raw.split_once('#') {
+        Some((path, anchor)) => (path, Some(anchor)),
+        None => (raw, None),
+    };
+
+    let mut normalized = path_part.trim().replace('\\', "/");
+    while let Some(rest) = normalized.strip_prefix("./") {
+        normalized = rest.to_owned();
+    }
+    let normalized = normalized.trim_start_matches('/');
+
+    let prefix = format!("{old}/");
+    let suffix = if normalized == old {
+        ""
+    } else {
+        normalized.strip_prefix(&prefix)?
+    };
+
+    let mut updated = if suffix.is_empty() {
+        new.to_owned()
+    } else {
+        format!("{new}/{suffix}")
+    };
+    if let Some(anchor) = anchor {
+        updated.push('#');
+        updated.push_str(anchor);
+    }
+    Some(updated)
 }
 
 fn normalize_index_path(path: &str) -> String {

@@ -33,8 +33,9 @@ pub use index::{
     SearchHit, TagCount, VaultIndex, INDEX_DIR, INDEX_SCHEMA_VERSION,
 };
 pub use markdown::{
-    append_drawing_reference, normalize_drawing_reference_path, parse_drawing_references,
-    parse_note, serialize_note, Heading, LinkKind, NoteLink, ParsedNote,
+    analyze_note, append_drawing_reference, normalize_drawing_reference_path,
+    parse_drawing_references, parse_note, serialize_note, Heading, LinkKind, NoteAnalysis,
+    NoteLink, NoteOutlineItem, ParsedNote,
 };
 pub use notes::{
     hash_content, hash_note_bytes, normalize_note_bytes, normalize_note_text, slugify,

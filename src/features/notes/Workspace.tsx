@@ -30,13 +30,14 @@ import {
   type OpenDocumentRequest,
 } from "@/shared/documents/documents";
 import {
-  appendDrawingReference,
-  parseDrawingReferences,
+  appendDrawingReferenceAsync,
+  parseDrawingReferencesAsync,
 } from "@/features/notes/drawingReferences";
 import {
   noteErrorKey,
   notesApi,
   type Backlink,
+  type NoteAnalysis,
   type NoteFile,
   type NoteSummary,
   type SearchHit,
@@ -65,26 +66,14 @@ const SEARCH_LIMIT = 20;
 
 type SaveStatus = "idle" | "saving" | "saved" | "unsaved" | "error" | "conflict";
 
-function parseOutline(markdown: string): NoteOutlineItem[] {
-  const items: NoteOutlineItem[] = [];
-  const lines = markdown.split(/\r?\n/);
-  let inFence = false;
-  lines.forEach((line, index) => {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      return;
-    }
-    if (inFence) {
-      return;
-    }
-    const match = /^(#{1,6})\s+(.*\S)\s*$/.exec(line);
-    if (match) {
-      const level = match[1]?.length ?? 1;
-      const text = (match[2] ?? "").replace(/\s+#+\s*$/, "").trim();
-      items.push({ id: `heading-${index}`, text, level });
-    }
-  });
-  return items;
+function toOutlineItems(
+  items: NoteAnalysis["outline"],
+): NoteOutlineItem[] {
+  return items.map((item, index) => ({
+    id: item.id ?? `heading-${index}`,
+    text: item.text,
+    level: item.level,
+  }));
 }
 
 export interface WorkspaceProps {
@@ -184,6 +173,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const lastSaveErrorRef = useRef<unknown>(null);
     const deletingRef = useRef(false);
     const loadTokenRef = useRef(0);
+    const analysisTokenRef = useRef(0);
 
     const [notes, setNotes] = useState<NoteSummary[]>([]);
     const [notesLoading, setNotesLoading] = useState(true);
@@ -229,6 +219,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [sortMode, setSortMode] = useState<NoteSortMode>("recent");
     const [favoritePaths, setFavoritePaths] = useState<string[]>([]);
     const [outline, setOutline] = useState<NoteOutlineItem[]>([]);
+    const [wordCount, setWordCount] = useState(0);
     const isNarrow = useMediaQuery("(max-width: 1100px)");
 
     useEffect(() => {
@@ -303,6 +294,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       void loadNotes();
       void refreshTags();
       void loadFavorites();
+      void notesApi.listFolders().catch(() => undefined);
     }, [loadNotes, refreshTags, loadFavorites]);
 
     useEffect(() => {
@@ -412,6 +404,36 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       };
     }, [query]);
 
+    const analyzeContent = useCallback((content: string) => {
+      const token = ++analysisTokenRef.current;
+      void notesApi
+        .analyzeNote(content)
+        .then((analysis) => {
+          if (token !== analysisTokenRef.current) {
+            return;
+          }
+          setOutline(toOutlineItems(analysis.outline));
+          setWordCount(analysis.wordCount);
+        })
+        .catch(() => undefined);
+      void parseDrawingReferencesAsync(content)
+        .then((references) => {
+          if (token !== analysisTokenRef.current) {
+            return;
+          }
+          setDrawingReferences((current) => {
+            if (
+              references.length === current.length &&
+              references.every((path, index) => path === current[index])
+            ) {
+              return current;
+            }
+            return references;
+          });
+        })
+        .catch(() => undefined);
+    }, []);
+
     const applyNote = useCallback(
       (note: NoteFile, title?: string) => {
         clearSaveTimer();
@@ -436,13 +458,15 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         setSaveStatus("saved");
         setSaveErrorKey(null);
         setBlockedSwitch(null);
-        setDrawingReferences(parseDrawingReferences(note.content));
-        setOutline(parseOutline(note.content));
+        setDrawingReferences([]);
+        setOutline([]);
+        setWordCount(0);
+        analyzeContent(note.content);
         setDrawingPickerOpen(false);
         setActiveDrawingPath(null);
         setEditorNonce((value) => value + 1);
       },
-      [clearSaveTimer, t],
+      [analyzeContent, clearSaveTimer, t],
     );
 
     const runSave = useCallback(
@@ -610,17 +634,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         draftRef.current = markdown;
         const dirty = markdown !== savedContentRef.current;
         dirtyRef.current = dirty;
-        setOutline(parseOutline(markdown));
-        setDrawingReferences((current) => {
-          const next = parseDrawingReferences(markdown);
-          if (
-            next.length === current.length &&
-            next.every((path, index) => path === current[index])
-          ) {
-            return current;
-          }
-          return next;
-        });
+        analyzeContent(markdown);
         if (dirty) {
           setSaveStatus("unsaved");
           setSaveErrorKey(null);
@@ -631,17 +645,20 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           setSaveErrorKey(null);
         }
       },
-      [clearSaveTimer, scheduleAutosaveIfDirty],
+      [analyzeContent, clearSaveTimer, scheduleAutosaveIfDirty],
     );
 
     const insertDrawingReference = useCallback(
       async (drawingPath: string): Promise<void> => {
-        const next = appendDrawingReference(draftRef.current, drawingPath);
+        const next = await appendDrawingReferenceAsync(
+          draftRef.current,
+          drawingPath,
+        );
         draftRef.current = next;
         setActiveNote((current) =>
           current ? { ...current, content: next } : current,
         );
-        setDrawingReferences(parseDrawingReferences(next));
+        analyzeContent(next);
         setDrawingPickerOpen(false);
 
         const dirty = next !== savedContentRef.current;
@@ -653,7 +670,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           await enqueueSave(false);
         }
       },
-      [enqueueSave],
+      [analyzeContent, enqueueSave],
     );
 
     const openDrawingPicker = useCallback(() => {
@@ -1221,6 +1238,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                         label={t("notes.editorLabel")}
                         onChange={handleEditorChange}
                         onInsertDrawing={openDrawingPicker}
+                        wordCount={wordCount}
                         suggestions={{
                           wikilinks: notes.map((note) => note.title),
                           tags: tags.map((tag) => tag.tag),

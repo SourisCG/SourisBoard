@@ -55,8 +55,8 @@ import {
 import { noteErrorKey, notesApi } from "@/features/notes/notes";
 import {
   createCanvasId,
-  parseCanvasScene,
-  serializeCanvasScene,
+  parseCanvasSceneAsync,
+  serializeCanvasSceneAsync,
   type CanvasEdgeRecord,
   type CanvasNodeRecord,
 } from "@/features/canvas/canvasScene";
@@ -298,14 +298,18 @@ export const CanvasWorkspace = forwardRef<
   }, [paletteNonce]);
 
   const applyCanvas = useCallback(
-    (document: FileDocument, title?: string): boolean => {
+    async (document: FileDocument, title?: string): Promise<boolean> => {
       clearSaveTimer();
-      loadTokenRef.current += 1;
+      const token = ++loadTokenRef.current;
       const resolvedTitle =
         document.title?.trim() ||
         title?.trim() ||
         activeTitleRef.current ||
         t("documents.untitled");
+      const parsed = await parseCanvasSceneAsync(document.content);
+      if (token !== loadTokenRef.current) {
+        return false;
+      }
       activeCanvasRef.current = document;
       activeTitleRef.current = resolvedTitle;
       savedContentRef.current = document.content;
@@ -322,7 +326,6 @@ export const CanvasWorkspace = forwardRef<
       setHasSelection(false);
       selectionRef.current = { nodes: new Set(), edges: new Set() };
 
-      const parsed = parseCanvasScene(document.content);
       if (!parsed) {
         sceneInvalidRef.current = true;
         nodesRef.current = [];
@@ -353,16 +356,16 @@ export const CanvasWorkspace = forwardRef<
       if (!document || sceneInvalidRef.current) {
         return true;
       }
-      const content = serializeCanvasScene(
-        nodesRef.current.map(toNodeRecord),
-        edgesRef.current.map(toEdgeRecord),
-      );
       const expectedMtime = force ? null : savedMtimeRef.current;
 
       setSaveStatus("saving");
       setSaveErrorKey(null);
 
       try {
+        const content = await serializeCanvasSceneAsync(
+          nodesRef.current.map(toNodeRecord),
+          edgesRef.current.map(toEdgeRecord),
+        );
         const result = await canvasesApi.saveCanvas(
           document.path,
           content,
@@ -381,7 +384,7 @@ export const CanvasWorkspace = forwardRef<
           ),
         );
 
-        const latest = serializeCanvasScene(
+        const latest = await serializeCanvasSceneAsync(
           nodesRef.current.map(toNodeRecord),
           edgesRef.current.map(toEdgeRecord),
         );
@@ -770,7 +773,7 @@ export const CanvasWorkspace = forwardRef<
         if (token !== loadTokenRef.current) {
           return;
         }
-        applyCanvas(document, title);
+        await applyCanvas(document, title);
       } catch (cause) {
         if (token === loadTokenRef.current) {
           setSceneError(documentErrorKey(cause));
@@ -823,7 +826,7 @@ export const CanvasWorkspace = forwardRef<
           (left, right) => left.path.localeCompare(right.path),
         ),
       );
-      applyCanvas(created, resolvedTitle);
+      await applyCanvas(created, resolvedTitle);
       setListPanelOpen(false);
     },
     [applyCanvas],
@@ -899,7 +902,7 @@ export const CanvasWorkspace = forwardRef<
       if (token !== loadTokenRef.current) {
         return;
       }
-      applyCanvas(fresh);
+      await applyCanvas(fresh);
     } catch (cause) {
       if (token === loadTokenRef.current) {
         setSceneError(documentErrorKey(cause));
@@ -925,7 +928,7 @@ export const CanvasWorkspace = forwardRef<
         if (token !== loadTokenRef.current) {
           return;
         }
-        applyCanvas(document, title);
+        await applyCanvas(document, title);
       } catch (cause) {
         if (token === loadTokenRef.current) {
           setSceneError(documentErrorKey(cause));

@@ -18,7 +18,7 @@ import {
   type FileDocument,
 } from "@/shared/documents/documents";
 import { drawingTitleFromPath } from "@/features/notes/drawingReferences";
-import { parseDrawingScene } from "@/features/drawings/drawingScene";
+import { parseDrawingSceneAsync } from "@/features/drawings/drawingScene";
 import { useTheme } from "@/shared/lib/theme";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -125,7 +125,10 @@ export function DrawingEditorDialog({
         setActiveDocument(document);
         setEditorNonce((value) => value + 1);
 
-        const parsed = parseDrawingScene(document.content);
+        const parsed = await parseDrawingSceneAsync(document.content);
+        if (token !== loadTokenRef.current) {
+          return;
+        }
         if (!parsed) {
           setLoadErrorKey("invalidContent");
           setSaveStatus("idle");

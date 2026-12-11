@@ -36,6 +36,18 @@ export interface TagCount {
   count: number;
 }
 
+export interface NoteOutlineItem {
+  id?: string;
+  text: string;
+  level: number;
+}
+
+export interface NoteAnalysis {
+  outline: NoteOutlineItem[];
+  wordCount: number;
+  drawingReferences: string[];
+}
+
 export function listNotes(): Promise<NoteSummary[]> {
   return invoke<NoteSummary[]>("list_notes");
 }
@@ -92,6 +104,28 @@ export function renameNote(oldPath: string, newPath: string): Promise<NoteFile> 
   return invoke<NoteFile>("rename_note", { oldPath, newPath });
 }
 
+export function listFolders(): Promise<string[]> {
+  return invoke<string[]>("list_note_folders");
+}
+
+export function renameFolder(
+  oldFolder: string,
+  newFolder: string,
+): Promise<Array<[string, string]>> {
+  return invoke<Array<[string, string]>>("rename_note_folder", {
+    oldFolder,
+    newFolder,
+  });
+}
+
+export function deleteFolder(folder: string): Promise<void> {
+  return invoke<void>("delete_note_folder", { folder });
+}
+
+export function analyzeNote(markdown: string): Promise<NoteAnalysis> {
+  return invoke<NoteAnalysis>("analyze_note", { markdown });
+}
+
 export const notesApi = {
   listNotes,
   createNote,
@@ -106,6 +140,10 @@ export const notesApi = {
   listNotesByTag,
   createNoteFolder,
   renameNote,
+  listFolders,
+  renameFolder,
+  deleteFolder,
+  analyzeNote,
 };
 
 const NOTE_ERROR_KEYS: Record<string, string> = {
