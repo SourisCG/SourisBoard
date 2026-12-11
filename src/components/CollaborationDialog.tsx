@@ -296,6 +296,22 @@ export function CollaborationDialog({
               <span>{t(statusKey(collab))}</span>
             </div>
 
+            {collab.diagnostics ? (
+              <p
+                className={styles.diagnostics}
+                data-testid="collab-diagnostics"
+                title={`${collab.diagnostics.signalingUrl} · peers: webrtc=${collab.diagnostics.peers.webrtcPeers.length} tab=${collab.diagnostics.peers.bcPeers.length}`}
+              >
+                <span>{`signaling=${collab.diagnostics.signaling}`}</span>
+                <span>{`webrtc=${collab.diagnostics.peers.webrtcPeers.length}`}</span>
+                <span>{`tab=${collab.diagnostics.peers.bcPeers.length}`}</span>
+                <span>{`synced=${collab.diagnostics.synced ? "yes" : "no"}`}</span>
+                {collab.diagnostics.error ? (
+                  <span>{`error=${collab.diagnostics.error}`}</span>
+                ) : null}
+              </p>
+            ) : null}
+
             {collab.followingName ? (
               <p className={styles.following}>
                 {t("collab.following", { name: collab.followingName })}

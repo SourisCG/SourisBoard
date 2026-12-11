@@ -1,13 +1,16 @@
 const BASE64URL_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-const ROOM_ID_BYTES = 16;
+const ROOM_ID_BYTES = 24;
 const ROOM_KEY_BYTES = 32;
 
 const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 const ROOM_KEY_PATTERN = /^[A-Za-z0-9._~-]{1,1024}$/;
 
 export const MAX_ROOM_KEY_LENGTH = 1024;
+export const ROOM_RESERVATION_PATH = "/rooms";
+export const ROOM_RESERVATION_TIMEOUT_MS = 5000;
+export const ROOM_RESERVATION_ATTEMPTS = 3;
 
 export interface RoomInfo {
   roomId: string;
@@ -72,6 +75,110 @@ export function createRoomKey(): string {
 
 export function createRoom(): RoomInfo {
   return { roomId: createRoomId(), roomKey: createRoomKey() };
+}
+
+export type RoomReservationStatus = "reserved" | "collision" | "unavailable";
+
+export interface RoomReservationResult {
+  status: RoomReservationStatus;
+}
+
+type ReservationFetchResponse = {
+  status: number;
+};
+
+type ReservationFetch = (
+  input: string,
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body: string;
+    signal?: AbortSignal;
+  },
+) => Promise<ReservationFetchResponse>;
+
+export interface ReserveRoomOptions {
+  timeoutMs?: number;
+  fetch?: ReservationFetch;
+}
+
+export interface CreateReservedRoomResult {
+  room: RoomInfo;
+  reserved: boolean;
+}
+
+/**
+ * Reserves a room id on the signaling worker so new rooms cannot collide.
+ * Failures are non-fatal: callers can keep the locally generated id because
+ * signaling does not require a reservation.
+ */
+export async function reserveRoomId(
+  baseUrl: string,
+  roomId: string,
+  options: ReserveRoomOptions = {},
+): Promise<RoomReservationResult> {
+  if (!isRoomId(roomId)) {
+    throw new CollabError("collab_invalid_room_id");
+  }
+  const base = normalizeBaseUrl(baseUrl);
+  const fetchImpl =
+    options.fetch ?? (typeof fetch === "function" ? (fetch as ReservationFetch) : null);
+  if (!fetchImpl) {
+    return { status: "unavailable" };
+  }
+
+  const controller =
+    typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(
+        () => controller.abort(),
+        options.timeoutMs ?? ROOM_RESERVATION_TIMEOUT_MS,
+      )
+    : null;
+
+  try {
+    const response = await fetchImpl(`${base}${ROOM_RESERVATION_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomId }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (response.status === 201 || response.status === 200) {
+      return { status: "reserved" };
+    }
+    if (response.status === 409) {
+      return { status: "collision" };
+    }
+    return { status: "unavailable" };
+  } catch {
+    return { status: "unavailable" };
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export async function createReservedRoom(
+  baseUrl: string,
+  options: ReserveRoomOptions & { attempts?: number } = {},
+): Promise<CreateReservedRoomResult> {
+  const attempts = Math.max(1, options.attempts ?? ROOM_RESERVATION_ATTEMPTS);
+  let lastRoom: RoomInfo | null = null;
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const room = createRoom();
+    lastRoom = room;
+    const result = await reserveRoomId(baseUrl, room.roomId, options);
+    if (result.status === "reserved") {
+      return { room, reserved: true };
+    }
+    if (result.status === "unavailable") {
+      return { room, reserved: false };
+    }
+  }
+
+  return { room: lastRoom ?? createRoom(), reserved: false };
 }
 
 export function isRoomId(value: string): boolean {

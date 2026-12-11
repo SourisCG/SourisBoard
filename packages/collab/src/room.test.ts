@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  ROOM_RESERVATION_PATH,
   buildRoomUrl,
+  createReservedRoom,
+  createRoomId,
+  isRoomId,
   normalizeBaseUrl,
   parseRoomInput,
   parseRoomInputResult,
+  reserveRoomId,
   signalingUrl,
 } from "./room";
 
@@ -105,5 +110,74 @@ describe("room URL parsing", () => {
     expect(parseRoomInputResult(`sourisboard://room/${roomId}?key=${roomKey}`)).toEqual(
       { ok: false, code: "collab_key_in_query" },
     );
+  });
+});
+
+describe("room id entropy and reservation", () => {
+  it("creates 192-bit URL-safe room ids", () => {
+    const id = createRoomId();
+    expect(id).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(isRoomId(id)).toBe(true);
+  });
+
+  it("reserves room ids with the signaling worker", async () => {
+    const fetchMock = vi.fn(async () => ({ status: 201 }));
+    const result = await reserveRoomId("https://collab.example.com", roomId, {
+      fetch: fetchMock,
+    });
+
+    expect(result).toEqual({ status: "reserved" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `https://collab.example.com${ROOM_RESERVATION_PATH}`,
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ roomId }),
+      }),
+    );
+  });
+
+  it("reports collisions and treats network failures as unavailable", async () => {
+    const collision = vi.fn(async () => ({ status: 409 }));
+    expect(
+      await reserveRoomId("https://collab.example.com", roomId, {
+        fetch: collision,
+      }),
+    ).toEqual({ status: "collision" });
+
+    const failure = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    expect(
+      await reserveRoomId("https://collab.example.com", roomId, {
+        fetch: failure,
+      }),
+    ).toEqual({ status: "unavailable" });
+  });
+
+  it("retries reserved rooms after collisions and falls back locally", async () => {
+    const statuses = [409, 201];
+    const fetchMock = vi.fn(async () => ({ status: statuses.shift() ?? 201 }));
+    const reserved = await createReservedRoom("https://collab.example.com", {
+      fetch: fetchMock,
+    });
+    expect(reserved.reserved).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const offline = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const fallback = await createReservedRoom("https://collab.example.com", {
+      fetch: offline,
+    });
+    expect(fallback.reserved).toBe(false);
+    expect(isRoomId(fallback.room.roomId)).toBe(true);
+  });
+
+  it("rejects invalid room ids before calling the worker", async () => {
+    const fetchMock = vi.fn(async () => ({ status: 201 }));
+    await expect(
+      reserveRoomId("https://collab.example.com", "short", { fetch: fetchMock }),
+    ).rejects.toThrow("collab_invalid_room_id");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

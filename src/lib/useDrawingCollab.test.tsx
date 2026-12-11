@@ -17,6 +17,7 @@ interface CapturedSessionOptions {
   user: CapturedUser;
   onSynced?: (synced: boolean) => void;
   onStatus?: (status: "connecting" | "connected" | "offline") => void;
+  onDiagnostics?: (diagnostics: unknown) => void;
 }
 
 interface FakeAwareness {
@@ -35,6 +36,7 @@ const collab = vi.hoisted(() => ({
   getCollabBaseUrl: vi.fn<() => string | null>(),
   getLocalCollabIdentity: vi.fn(),
   createRoom: vi.fn(),
+  createReservedRoom: vi.fn(),
   buildRoomUrl: vi.fn(),
   parseRoomInputResult: vi.fn(),
   roomUrlHost: vi.fn(),
@@ -62,6 +64,7 @@ vi.mock("./collabSettings", async (importOriginal) => {
 
 vi.mock("@souris/collab/room", () => ({
   createRoom: collab.createRoom,
+  createReservedRoom: collab.createReservedRoom,
   buildRoomUrl: collab.buildRoomUrl,
   parseRoomInputResult: collab.parseRoomInputResult,
   roomUrlHost: collab.roomUrlHost,
@@ -122,6 +125,7 @@ function setupDefaults(): void {
   collab.getLocalCollabIdentity.mockReturnValue(identity);
 
   collab.createRoom.mockReturnValue(room);
+  collab.createReservedRoom.mockResolvedValue({ room, reserved: true });
   collab.buildRoomUrl.mockImplementation(
     (baseUrl: string, nextRoom: { roomId: string; roomKey: string }) =>
       `${baseUrl}/r/${nextRoom.roomId}#${nextRoom.roomKey}`,
@@ -171,9 +175,28 @@ function setupDefaults(): void {
       get synced() {
         return false;
       },
+      get diagnostics() {
+        return {
+          roomId: room.roomId,
+          signalingUrl: "wss://collab.example.com/signal/room-id",
+          signaling: "connected" as const,
+          peers: { webrtcPeers: [], bcPeers: [] },
+          synced: false,
+          error: null,
+          online: true,
+        };
+      },
       onSynced: vi.fn(),
       onStatus: vi.fn(),
       onPeers: vi.fn(),
+      onDiagnostics: vi.fn(),
+      getDiagnostics: vi.fn(),
+      testSignaling: vi.fn().mockResolvedValue({
+        ok: true,
+        state: "connected" as const,
+        latencyMs: 5,
+        error: null,
+      }),
       destroy: collab.destroySession,
     };
   });
@@ -194,6 +217,7 @@ beforeEach(() => {
   collab.getCollabBaseUrl.mockReset();
   collab.getLocalCollabIdentity.mockReset();
   collab.createRoom.mockReset();
+  collab.createReservedRoom.mockReset();
   collab.buildRoomUrl.mockReset();
   collab.parseRoomInputResult.mockReset();
   collab.roomUrlHost.mockReset();
@@ -231,7 +255,9 @@ describe("useDrawingCollab room creation", () => {
       await result.current.createRoom();
     });
 
-    expect(collab.createRoom).toHaveBeenCalledTimes(1);
+    expect(collab.createReservedRoom).toHaveBeenCalledWith(
+      "https://collab.example.com",
+    );
     expect(collab.buildRoomUrl).toHaveBeenCalledWith(
       "https://collab.example.com",
       room,
@@ -325,6 +351,40 @@ describe("useDrawingCollab joining rooms", () => {
       { id: "1", name: "Alice", color: "#ff0000", isSelf: true },
       { id: "2", name: "Bob", color: "#00ff00", isSelf: false },
     ]);
+  });
+
+  it("exposes signaling diagnostics and runs a manual signaling test", async () => {
+    const { result } = renderHook(() => useDrawingCollab("doc:1", getApi));
+
+    await act(async () => {
+      await result.current.joinRoom("room-id:room-key");
+    });
+
+    expect(result.current.diagnostics).toMatchObject({
+      signaling: "connected",
+      peers: { webrtcPeers: [], bcPeers: [] },
+    });
+
+    act(() => {
+      collab.options?.onDiagnostics?.({
+        roomId: "room-id",
+        signalingUrl: "wss://collab.example.com/signal/room-id",
+        signaling: "error",
+        peers: { webrtcPeers: [], bcPeers: [] },
+        synced: false,
+        error: "signaling_socket_error",
+        online: true,
+      });
+    });
+    expect(result.current.diagnostics).toMatchObject({
+      signaling: "error",
+      error: "signaling_socket_error",
+    });
+
+    await act(async () => {
+      const outcome = await result.current.testSignaling(500);
+      expect(outcome.ok).toBe(true);
+    });
   });
 
   it("rejects a pasted URL whose host differs from the configured server", async () => {

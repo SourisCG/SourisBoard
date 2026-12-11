@@ -4,7 +4,9 @@ import type { RoomInfo } from "@souris/collab/room";
 import type {
   Awareness,
   CollabConnectionStatus,
+  CollabDiagnostics,
   CollabSession,
+  SignalingTestResult,
 } from "@souris/collab/session";
 import type {
   ExcalidrawCollaborationBinding,
@@ -31,6 +33,7 @@ interface AwarenessStateRecord {
 export interface DrawingCollabController {
   phase: DrawingCollabPhase;
   synced: boolean;
+  diagnostics: CollabDiagnostics | null;
   busy: boolean;
   participants: CollabParticipant[];
   followingName: string | null;
@@ -43,6 +46,7 @@ export interface DrawingCollabController {
   joinRoom: (input: string) => Promise<void>;
   start: () => Promise<void>;
   stop: () => void;
+  testSignaling: (timeoutMs?: number) => Promise<SignalingTestResult>;
   followParticipant: (participantId: string, name?: string) => void;
   onPointerUpdate: (payload: PointerUpdatePayload) => void;
   onUserFollow: (payload: {
@@ -132,6 +136,7 @@ export function useDrawingCollab(
 
   const [phase, setPhase] = useState<DrawingCollabPhase>("idle");
   const [synced, setSynced] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<CollabDiagnostics | null>(null);
   const [busy, setBusy] = useState(false);
   const [participants, setParticipants] = useState<CollabParticipant[]>([]);
   const [followingName, setFollowingName] = useState<string | null>(null);
@@ -170,6 +175,7 @@ export function useDrawingCollab(
 
     setPhase("idle");
     setSynced(false);
+    setDiagnostics(null);
     setBusy(false);
     setParticipants([]);
     setFollowingName(null);
@@ -209,6 +215,7 @@ export function useDrawingCollab(
       setBusy(true);
       setPhase("connecting");
       setSynced(false);
+      setDiagnostics(null);
       setParticipants([]);
       setErrorKey(null);
 
@@ -244,6 +251,11 @@ export function useDrawingCollab(
               setSynced(next);
             }
           },
+          onDiagnostics: (next) => {
+            if (token === startTokenRef.current) {
+              setDiagnostics(next);
+            }
+          },
         });
 
         docRef.current = doc;
@@ -266,6 +278,7 @@ export function useDrawingCollab(
 
         setPhase(session.status);
         setSynced(session.synced);
+        setDiagnostics(session.diagnostics);
       } catch {
         if (token === startTokenRef.current) {
           stopCurrent();
@@ -290,8 +303,10 @@ export function useDrawingCollab(
     stopCurrent();
     setErrorKey(null);
     try {
-      const { buildRoomUrl, createRoom: create } = await import("@souris/collab/room");
-      const nextRoom = create();
+      const { buildRoomUrl, createReservedRoom } = await import("@souris/collab/room");
+      // Registration is best-effort: if the worker is unreachable we keep the
+      // locally generated room id so offline links still work.
+      const { room: nextRoom } = await createReservedRoom(configuredBase);
       setRoom(nextRoom);
       setRoomUrl(buildRoomUrl(configuredBase, nextRoom));
       setRoomCode(`${nextRoom.roomId}:${nextRoom.roomKey}`);
@@ -369,6 +384,21 @@ export function useDrawingCollab(
     await startSession(room, configuredBase);
   }, [baseUrl, room, startSession, stopCurrent]);
 
+  const testSignaling = useCallback(async (timeoutMs?: number) => {
+    const session = sessionRef.current;
+    if (!session) {
+      return {
+        ok: false,
+        state: "offline" as const,
+        latencyMs: null,
+        error: "no_session",
+      };
+    }
+    const result = await session.testSignaling(timeoutMs);
+    setDiagnostics(session.diagnostics);
+    return result;
+  }, []);
+
   const followParticipant = useCallback((participantId: string, name?: string) => {
     bindingRef.current?.followUser(participantId, name);
     setFollowingName(name ?? null);
@@ -393,6 +423,7 @@ export function useDrawingCollab(
   return {
     phase,
     synced,
+    diagnostics,
     busy,
     participants,
     followingName,
@@ -405,6 +436,7 @@ export function useDrawingCollab(
     joinRoom,
     start,
     stop,
+    testSignaling,
     followParticipant,
     onPointerUpdate,
     onUserFollow,

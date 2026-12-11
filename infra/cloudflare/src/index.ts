@@ -11,6 +11,7 @@ import {
   consumeSubscribeRate,
   consumeUnsubscribeRate,
   createPublishRateState,
+  evaluateRoomReservation,
   isSocketIdle,
   isValidRoomId,
   isValidRoomTopic,
@@ -147,7 +148,12 @@ function roomLimitResponse(): Response {
 const jsonHeaders = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
 };
+
+const MAX_RESERVATION_BODY_BYTES = 4096;
 
 async function acquireRoom(
   registry: DurableObjectNamespace,
@@ -161,6 +167,53 @@ async function acquireRoom(
   return response.ok;
 }
 
+function invalidReservation(): Response {
+  return new Response(JSON.stringify({ error: "invalid_room_id" }), {
+    status: 400,
+    headers: jsonHeaders,
+  });
+}
+
+async function reserveRoom(request: Request, env: Env): Promise<Response> {
+  if (!env.SIGNAL_REGISTRY) {
+    return new Response(JSON.stringify({ error: "reservation_unavailable" }), {
+      status: 503,
+      headers: jsonHeaders,
+    });
+  }
+
+  let body: unknown;
+  try {
+    const text = await request.text();
+    if (text.length > MAX_RESERVATION_BODY_BYTES) {
+      return invalidReservation();
+    }
+    body = JSON.parse(text);
+  } catch {
+    return invalidReservation();
+  }
+
+  if (
+    !isRecord(body) ||
+    typeof body.roomId !== "string" ||
+    !isValidRoomId(body.roomId)
+  ) {
+    return invalidReservation();
+  }
+
+  const hashedRoomId = await hashRoomId(body.roomId);
+  const stub = env.SIGNAL_REGISTRY.get(env.SIGNAL_REGISTRY.idFromName("global"));
+  const response = await stub.fetch(
+    `https://registry.internal/reserve?room=${hashedRoomId}`,
+    { method: "POST" },
+  );
+  const payload = await response.text();
+  return new Response(payload, {
+    status: response.status,
+    headers: jsonHeaders,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -170,6 +223,19 @@ export default {
         status: 200,
         headers: jsonHeaders,
       });
+    }
+
+    if (url.pathname === "/rooms" || url.pathname === "/rooms/") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: jsonHeaders });
+      }
+      if (request.method !== "POST") {
+        return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+          status: 405,
+          headers: { ...jsonHeaders, Allow: "POST, OPTIONS" },
+        });
+      }
+      return await reserveRoom(request, env);
     }
 
     const match = /^\/signal\/([A-Za-z0-9_-]{16,128})\/?$/.exec(url.pathname);
@@ -440,6 +506,37 @@ export class SignalRegistry implements DurableObject {
       await this.state.storage.delete(key);
       return new Response(JSON.stringify({ ok: true }), {
         status: 200,
+        headers: jsonHeaders,
+      });
+    }
+    if (url.pathname === "/reserve") {
+      const now = Date.now();
+      const existing = await this.state.storage.get<number>(key);
+      if (evaluateRoomReservation(existing, now) === "exists") {
+        return new Response(JSON.stringify({ error: "room_exists" }), {
+          status: 409,
+          headers: jsonHeaders,
+        });
+      }
+      if (existing === undefined) {
+        const entries = await this.state.storage.list<number>({ prefix: "room:" });
+        let live = entries.size;
+        if (live >= MAX_TOTAL_ROOMS) {
+          for (const [entryKey, value] of entries) {
+            if (typeof value !== "number" || now - value > ROOM_REGISTRY_TTL_MS) {
+              await this.state.storage.delete(entryKey);
+              live -= 1;
+            }
+          }
+          if (live >= MAX_TOTAL_ROOMS) {
+            return roomLimitResponse();
+          }
+        }
+      }
+      await this.state.storage.put(key, now);
+      await this.state.storage.setAlarm(now + ROOM_REGISTRY_SWEEP_MS);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 201,
         headers: jsonHeaders,
       });
     }

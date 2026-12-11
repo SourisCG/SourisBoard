@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
@@ -13,6 +20,7 @@ function createCollab(
   return {
     phase: "idle",
     synced: false,
+    diagnostics: null,
     busy: false,
     participants: [],
     followingName: null,
@@ -25,6 +33,12 @@ function createCollab(
     joinRoom: vi.fn().mockResolvedValue(undefined),
     start: vi.fn().mockResolvedValue(undefined),
     stop: vi.fn(),
+    testSignaling: vi.fn().mockResolvedValue({
+      ok: true,
+      state: "connected",
+      latencyMs: 10,
+      error: null,
+    }),
     followParticipant: vi.fn(),
     onPointerUpdate: vi.fn(),
     onUserFollow: vi.fn(),
@@ -172,9 +186,7 @@ describe("CollaborationDialog", () => {
         "https://collab.example.com/r/room-id#room-key",
       );
     });
-    expect(
-      await screen.findByRole("button", { name: "Copied" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Copy" })[0]!);
 
@@ -193,9 +205,11 @@ describe("CollaborationDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
 
-    expect(await screen.findByText(
-      "Could not copy automatically. Select the text and copy it manually.",
-    )).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Could not copy automatically. Select the text and copy it manually.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("starts and stops the collaboration session", async () => {
@@ -228,9 +242,7 @@ describe("CollaborationDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Synced with participants",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Synced with participants");
     await user.click(screen.getByRole("button", { name: "Stop collaborating" }));
     expect(stop).toHaveBeenCalledTimes(1);
   });
@@ -239,21 +251,68 @@ describe("CollaborationDialog", () => {
     ["connecting", false, "Connecting to signaling…"],
     ["connected", false, "Connected. Waiting for participants…"],
     ["connected", true, "Synced with participants"],
-    ["offline", false, "Signaling or network offline. Changes stay local until the connection returns."],
-  ] as const)(
-    "renders the %s status (synced: %s)",
-    (phase, synced, label) => {
-      renderDialog(
-        createCollab({
-          phase,
-          synced,
-          roomUrl: "https://collab.example.com/r/room-id#key",
-        }),
-      );
+    [
+      "offline",
+      false,
+      "Signaling or network offline. Changes stay local until the connection returns.",
+    ],
+  ] as const)("renders the %s status (synced: %s)", (phase, synced, label) => {
+    renderDialog(
+      createCollab({
+        phase,
+        synced,
+        roomUrl: "https://collab.example.com/r/room-id#key",
+      }),
+    );
 
-      expect(screen.getByRole("status")).toHaveTextContent(label);
-    },
-  );
+    expect(screen.getByRole("status")).toHaveTextContent(label);
+  });
+
+  it("shows signaling diagnostics without leaking the room key", () => {
+    renderDialog(
+      createCollab({
+        phase: "connected",
+        roomUrl: "https://collab.example.com/r/room-id#room-key",
+        diagnostics: {
+          roomId: "room-id",
+          signalingUrl: "wss://collab.example.com/signal/room-id",
+          signaling: "connected",
+          peers: { webrtcPeers: ["peer-a"], bcPeers: [] },
+          synced: false,
+          error: null,
+          online: true,
+        },
+      }),
+    );
+
+    const diagnostics = screen.getByTestId("collab-diagnostics");
+    expect(diagnostics).toHaveTextContent("signaling=connected");
+    expect(diagnostics).toHaveTextContent("webrtc=1");
+    expect(diagnostics).toHaveTextContent("synced=no");
+    expect(diagnostics).not.toHaveTextContent("room-key");
+  });
+
+  it("shows signaling errors in the diagnostics detail", () => {
+    renderDialog(
+      createCollab({
+        phase: "offline",
+        roomUrl: "https://collab.example.com/r/room-id#room-key",
+        diagnostics: {
+          roomId: "room-id",
+          signalingUrl: "wss://collab.example.com/signal/room-id",
+          signaling: "error",
+          peers: { webrtcPeers: [], bcPeers: [] },
+          synced: false,
+          error: "signaling_socket_error",
+          online: true,
+        },
+      }),
+    );
+
+    expect(screen.getByTestId("collab-diagnostics")).toHaveTextContent(
+      "error=signaling_socket_error",
+    );
+  });
 
   it("submits a room link or code from the join tab", async () => {
     const user = userEvent.setup();
@@ -265,9 +324,7 @@ describe("CollaborationDialog", () => {
       }),
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "Join room", pressed: false }),
-    );
+    await user.click(screen.getByRole("button", { name: "Join room", pressed: false }));
 
     const joinSection = screen.getByRole("region", { name: "Join room" });
     const input = within(joinSection).getByLabelText("Room link or code");
@@ -291,9 +348,7 @@ describe("CollaborationDialog", () => {
       }),
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "Join room", pressed: false }),
-    );
+    await user.click(screen.getByRole("button", { name: "Join room", pressed: false }));
     const joinSection = screen.getByRole("region", { name: "Join room" });
     const submit = within(joinSection).getByRole("button", {
       name: "Join room",
@@ -377,6 +432,8 @@ describe("CollaborationDialog", () => {
     expect(screen.getByLabelText("Enlace de la sala")).toHaveValue(
       "https://collab.example.com/r/room-id#key",
     );
-    expect(screen.getByRole("button", { name: "Empezar a colaborar" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Empezar a colaborar" }),
+    ).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_MESSAGE_BYTES,
   PING_RATE_LIMIT,
+  ROOM_RESERVATION_TTL_MS,
   SOCKET_IDLE_TIMEOUT_MS,
   SUBSCRIBE_RATE_LIMIT,
   UNSUBSCRIBE_RATE_LIMIT,
@@ -10,6 +11,7 @@ import {
   consumeSubscribeRate,
   consumeUnsubscribeRate,
   createPublishRateState,
+  evaluateRoomReservation,
   isSocketIdle,
   isValidRoomId,
   isValidRoomTopic,
@@ -273,5 +275,22 @@ describe("room id from path", () => {
   it("returns null for invalid paths", () => {
     expect(roomIdFromPath("/signal/short")).toBeNull();
     expect(roomIdFromPath("/")).toBeNull();
+  });
+});
+
+describe("room reservations", () => {
+  it("reserves unused, expired, and invalid entries", () => {
+    const now = 1_000_000;
+    expect(evaluateRoomReservation(undefined, now)).toBe("reserved");
+    expect(evaluateRoomReservation(Number.NaN, now)).toBe("reserved");
+    expect(evaluateRoomReservation(now - ROOM_RESERVATION_TTL_MS - 1, now)).toBe(
+      "reserved",
+    );
+  });
+
+  it("reports a collision for a live reservation", () => {
+    const now = 1_000_000;
+    expect(evaluateRoomReservation(now - 1, now)).toBe("exists");
+    expect(evaluateRoomReservation(now, now)).toBe("exists");
   });
 });

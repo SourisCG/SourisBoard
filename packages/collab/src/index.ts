@@ -1,7 +1,11 @@
 export {
   CollabError,
   MAX_ROOM_KEY_LENGTH,
+  ROOM_RESERVATION_ATTEMPTS,
+  ROOM_RESERVATION_PATH,
+  ROOM_RESERVATION_TIMEOUT_MS,
   buildRoomUrl,
+  createReservedRoom,
   createRoom,
   createRoomId,
   createRoomKey,
@@ -13,15 +17,20 @@ export {
   normalizeBaseUrl,
   parseRoomInput,
   parseRoomInputResult,
+  reserveRoomId,
   roomUrlHost,
   signalingUrl,
 } from "./room";
 export type {
   CollabErrorCode,
+  CreateReservedRoomResult,
   ParsedRoomInput,
+  ReserveRoomOptions,
   RoomInfo,
   RoomInputFailureCode,
   RoomInputParseResult,
+  RoomReservationResult,
+  RoomReservationStatus,
 } from "./room";
 
 export { colorToHex, normalizeCollabUser, setLocalCollabUser } from "./presence";
@@ -35,9 +44,12 @@ export type {
 export { DEFAULT_STUN_SERVER, createCollabDoc, createCollabSession } from "./session";
 export type {
   CollabConnectionStatus,
+  CollabDiagnostics,
   CollabPeerState,
   CollabSession,
   CollabSessionOptions,
+  CollabSignalingState,
+  SignalingTestResult,
 } from "./session";
 
 export {

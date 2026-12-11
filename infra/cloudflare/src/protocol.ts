@@ -18,6 +18,23 @@ export const ROOM_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
 export const MAX_TOTAL_ROOMS = 1_000;
 export const ROOM_REGISTRY_SWEEP_MS = 60 * 60 * 1000;
 export const ROOM_REGISTRY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const ROOM_RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
+
+export type RoomReservationDecision = "reserved" | "exists";
+
+export function evaluateRoomReservation(
+  existing: unknown,
+  now: number,
+  ttlMs = ROOM_RESERVATION_TTL_MS,
+): RoomReservationDecision {
+  if (typeof existing !== "number" || !Number.isFinite(existing)) {
+    return "reserved";
+  }
+  if (!Number.isFinite(now) || now - existing >= ttlMs) {
+    return "reserved";
+  }
+  return "exists";
+}
 
 const ROOM_ID_PATTERN = new RegExp(
   `^[A-Za-z0-9_-]{${ROOM_ID_MIN_LENGTH},${ROOM_ID_MAX_LENGTH}}$`,
