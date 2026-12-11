@@ -17,10 +17,10 @@ SourisBoard is a local-first desktop app for notes, drawings, and canvases. A va
 | Notes, drawings, and canvases                              | Implemented and tested                          |
 | SQLite FTS5 search, backlinks, and tags                    | Implemented and tested                          |
 | Google Drive OAuth, selective sync, and conflict copies    | Implemented; live validation pending            |
-| Yjs/WebRTC collaboration, share page, and signaling Worker | Implemented; live deployment validation pending |
+| Yjs collaboration, encrypted relay, share page, and Worker | Implemented; live deployment validation pending |
 | Unsigned AppImage/deb/NSIS and manual release workflow     | Implemented; signing and updater pending        |
 | Playwright end-to-end and visual tests                     | Not implemented                                 |
-| Graph view and Excalidraw inside notes                     | Not implemented                                 |
+| Graph view and Excalidraw inside notes                     | Graph view implemented; drawings in notes pending |
 
 ## System overview
 
@@ -44,9 +44,9 @@ SourisBoard is a local-first desktop app for notes, drawings, and canvases. A va
 
 Collaboration:
   desktop app ─┐
-               ├─ Yjs document over y-webrtc ── WebRTC peers
+               ├─ encrypted Yjs relay ── WebSocket
   share page ──┘             │
-                             └─ wss://<domain>/signal/<roomId>
+                             └─ wss://<domain>/sync/<roomId>
                                   Cloudflare Worker/Durable Object
 ```
 
@@ -61,6 +61,8 @@ The webview owns presentation and UI state. The Rust backend owns filesystem acc
 - Radix UI primitives for dialogs, dropdown menus, and tooltips.
 - `src/lib/tauri.ts` wraps the Tauri command boundary and throws `not_tauri` outside the desktop host.
 - `src/lib/notes.ts`, `documents.ts`, and `drive.ts` expose typed command clients and error mapping.
+- `src/lib/graph.ts`, `drawingReferences.ts`, `canvasScene.ts`, and `drawingScene.ts` call Rust for graph layout, Markdown reference parsing, and scene parse/serialize/merge when running in Tauri, and fall back to their TypeScript implementations outside the desktop host.
+- `src/lib/collabSettings.ts` hydrates collaboration settings from `get_app_settings` and persists them through `save_app_settings` in Tauri; browser local storage remains the source of truth outside Tauri.
 - `src/i18n` provides English and Spanish strings, detects the system language, and falls back to Spanish for missing keys.
 - `src/components` holds shared primitives and the Drive cards; `src/pages` holds onboarding, notes, drawings, canvases, Drive, and the UI lab.
 - Milkdown Crepe is loaded lazily for notes. Excalidraw is loaded lazily for drawings. React Flow renders canvases.
@@ -70,7 +72,7 @@ State that belongs to the UI, such as theme, language, collaboration identity, a
 
 ### Tauri host (`src-tauri/`)
 
-The host is implemented in `src-tauri/src/lib.rs` and `src-tauri/src/drive/`. It resolves the vault registry and index from the app configuration directory and Drive manifests from the app data directory. It also owns OS keychain access, the OAuth loopback listener, the system browser opener, and Drive sync execution.
+The host is implemented in `src-tauri/src/lib.rs` and `src-tauri/src/drive/`. It resolves the vault registry and index from the app configuration directory and Drive manifests from the app data directory. It also owns OS keychain access, the OAuth loopback listener, the system browser opener, and Drive sync execution. New command handlers delegate graph layout to `crates/souris-core/src/graph.rs` and collaboration settings to `crates/souris-core/src/settings.rs`, which owns the atomic `settings.json` store.
 
 The frontend command contract is:
 
@@ -81,6 +83,9 @@ The frontend command contract is:
 | Drawings     | `list_drawings`, `create_drawing`, `read_drawing`, `save_drawing`, `delete_drawing`                                                                                                                               |
 | Canvases     | `list_canvases`, `create_canvas`, `read_canvas`, `save_canvas`, `delete_canvas`                                                                                                                                   |
 | Index        | `search_notes`, `get_backlinks`, `get_tags`                                                                                                                                                                       |
+| Graph        | `get_graph`, `get_graph_layout`                                                                                                                                                                                   |
+| Scenes       | `parse_drawing_references`, `append_drawing_reference`, `parse_canvas_scene`, `serialize_canvas_scene`, `parse_drawing_scene`, `merge_drawing_scene_extras`                                                       |
+| Settings     | `get_app_settings`, `save_app_settings`                                                                                                                                                                           |
 | Google Drive | `drive_get_settings`, `drive_set_client_id`, `drive_connect`, `drive_disconnect`, `drive_status`, `drive_get_selection`, `drive_set_selection`, `drive_sync_now`, `drive_get_conflicts`, `drive_resolve_conflict` |
 
 Drive commands emit `drive://progress`, `drive://conflict`, `drive://done`, and `drive://error` events. Errors cross the boundary as stable machine-readable codes such as `content_conflict`, `vault_not_found`, and `missing_client_id`.
@@ -91,20 +96,20 @@ Tauri capabilities are limited to the main window, dialog open, and the window a
 
 | Crate          | Responsibility                                                                                                                   | Status      |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `souris-core`  | Vault markers and lifecycle, registry, notes, drawings/canvases, Markdown parsing, path safety, atomic writes, SQLite FTS5 index | Implemented |
+| `souris-core`  | Vault markers and lifecycle, registry, notes, drawings/canvases, Markdown parsing, path safety, atomic writes, SQLite FTS5 index, graph layout (`graph.rs`), collaboration settings (`settings.rs`) | Implemented |
 | `souris-drive` | OAuth PKCE helpers, Drive v3 client, manifest, pure three-way sync decisions, conflict naming, tombstones                        | Implemented |
-| `src-tauri`    | Tauri commands, app state, keychain token store, loopback OAuth, Drive sync orchestration                                        | Implemented |
+| `src-tauri`    | Tauri commands for vaults, documents, graph, scenes, settings, keychain token store, loopback OAuth, and Drive sync orchestration | Implemented |
 
 The Cargo workspace contains `crates/souris-core`, `crates/souris-drive`, and `src-tauri`. `souris-core` and `souris-drive` forbid unsafe code.
 
 ### Collaboration package, share page, and infrastructure
 
-- `packages/collab/` is the `@souris/collab` TypeScript package. It creates room IDs and keys, builds and parses room URLs, creates Yjs documents, starts `y-webrtc` sessions, and binds Excalidraw elements, files, presence, pointers, and follow mode.
+- `packages/collab/` is the `@souris/collab` TypeScript package. It creates room IDs and keys, builds and parses room URLs, creates Yjs documents, runs the encrypted `RelayProvider`, and binds Excalidraw elements, files, presence, pointers, and follow mode.
 - `share/` is a static React/Vite page deployed to Cloudflare Workers. It validates `/r/<roomId>#<roomKey>`, asks for a display name, and joins the same Yjs room without installing the desktop app.
-- `infra/cloudflare/` is a Worker plus the `SignalRoom` Durable Object. It implements the `y-webrtc` WebSocket signaling protocol, hashes room IDs with SHA-256 for `idFromName`, enforces room and rate limits, and clears idle room storage with alarms.
-- Room links have the form `https://<domain>/r/<roomId>#<roomKey>`. The Worker handles `wss://<domain>/signal/<roomId>` on the same hostname. The key stays in the URL fragment and is never sent to Pages or the Worker.
-- The default ICE configuration uses `stun:stun.cloudflare.com:3478`. The session API accepts additional ICE servers for TURN, but the desktop UI does not expose TURN settings yet.
-- Cloudflare resources, the production domain, and TURN credentials are not configured in the repository. See [Collaboration](collaboration.md).
+- `infra/cloudflare/` is a Worker plus the `SyncRoom` Durable Object. It terminates the encrypted relay on `/sync/:roomId`, hashes room IDs with SHA-256 for `idFromName`, enforces room and rate limits, and clears idle room storage with alarms. The legacy `SignalRoom` Durable Object and `/signal/:roomId` route remain for the older signaling path.
+- Room links have the form `https://<domain>/r/<roomId>#<roomKey>`. The relay connects to `wss://<domain>/sync/<roomId>` on the same hostname. The key stays in the URL fragment and is never sent to Pages or the Worker.
+- Relay frames are AES-GCM 256 ciphertext. The room key is stretched with PBKDF2-SHA256 (100,000 iterations) and a room-specific salt, so the Worker only ever relays opaque encrypted frames.
+- Cloudflare resources and the production domain are not configured in the repository. See [Collaboration](collaboration.md).
 
 ## Repository layout
 
@@ -214,6 +219,16 @@ The SQLite FTS5 index lives outside the vault at `indexes/<blake3(vault-id)>.sql
 - OAuth tokens are stored in the OS keychain under the `sourisboard-drive` service, not in either file.
 - Sync compares MD5 hashes and modification times. It never writes Drive state inside the vault.
 
+### Collaboration settings
+
+`crates/souris-core/src/settings.rs` stores the collaboration server URL and local identity in `settings.json` in the app configuration directory.
+
+- Keys are camelCase: `collabBaseUrl` and `collabIdentity`.
+- `collabIdentity` contains a stable `id`, a display `name` capped at 40 characters, and a hex `color`.
+- Fresh settings seed a guest identity and a `null` server URL.
+- Writes are atomic. A corrupt file is preserved as `settings.json.corrupt-<timestamp>` and replaced with recovered defaults.
+- The Tauri layer exposes the file as `get_app_settings` / `save_app_settings` with `baseUrl` and `identity` fields; the webview mirrors the same values into local storage.
+
 ## Write and recovery model
 
 `souris-core` writes files through a shared atomic helper:
@@ -252,7 +267,7 @@ The user saves an OAuth client ID, connects through a loopback PKCE flow, and gr
 
 ### Live collaboration
 
-The desktop app or share page creates a Yjs document and a `y-webrtc` session with the room key as the password. Signaling goes to the Worker route on the same hostname as the share page. WebRTC peers synchronize Excalidraw elements and files and exchange awareness data. The share page has no vault or Drive access. The Worker stores only room metadata for idle cleanup and never needs the room key.
+The desktop app or share page creates a Yjs document and an encrypted `RelayProvider` session. The room key is stretched with PBKDF2-SHA256 into an AES-GCM key, and every relay frame is encrypted before it leaves the client. The relay connects to the Worker route `wss://<host>/sync/<roomId>` on the same hostname as the share page, so peers synchronize Excalidraw elements, files, and awareness data through the Worker without exposing plaintext. The share page has no vault or Drive access. The Worker stores only room metadata for idle cleanup and cannot decrypt the payloads because it never receives the room key.
 
 ## Security boundaries
 
@@ -262,8 +277,8 @@ The desktop app or share page creates a Yjs document and a `y-webrtc` session wi
 - Drive uses least-privilege `drive.file`, PKCE S256, loopback redirect validation, state validation, and keychain token storage. Client secrets are not required.
 - Drive sync aborts before applying a plan when the local scan is incomplete or when remote deletions exceed the mass-deletion guard, caps each transfer at 64 MiB with a per-run aggregate limit, and preserves local changes discovered during a download as conflict copies.
 - Collaboration links must use HTTPS except for localhost development, keep the room key in the URL fragment, and match the configured server host. Insecure URLs, `?key=` links, and cross-host invites are rejected.
-- Collaboration keys stay in the URL fragment. `y-webrtc` derives signaling encryption from the room password; WebRTC data channels are protected by DTLS.
-- The Worker limits message size, topics, connections, and publish rate, and does not log payloads or room keys.
+- Collaboration keys stay in the URL fragment and are never sent to the relay. Clients derive an AES-GCM 256 key with PBKDF2-SHA256, a room-specific salt, and 100,000 iterations; the Worker relays only opaque encrypted frames.
+- The Worker limits message size, rooms, connections, and frame rate, and does not log payloads or room keys.
 - The JavaScript and Rust dependency audits are clean for the current tree.
 - Full security claims and deferred verification are listed in [SECURITY.md](../../SECURITY.md).
 
@@ -273,7 +288,6 @@ The following work is intentionally not complete:
 
 - Code signing, notarization or platform-equivalent signing, an updater, and a public release.
 - Playwright end-to-end and visual regression tests.
-- Graph view.
 - Excalidraw drawings embedded inside notes.
 - Note rename/move and external file watchers.
 - Favorites and Tags collection screens.

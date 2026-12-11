@@ -13,6 +13,36 @@ import {
 } from "./collabSettings";
 import type { LocalCollabIdentity } from "./collabSettings";
 
+const invokeMock = vi.hoisted(() =>
+  vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(),
+);
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+type CollabSettingsAsyncExports = {
+  hydrateCollabSettingsFromBackend?: () => Promise<void>;
+  persistCollabSettingsToBackend?: () => Promise<void>;
+};
+
+async function loadCollabSettingsModule(): Promise<CollabSettingsAsyncExports> {
+  return (await import(
+    "./collabSettings"
+  )) as unknown as CollabSettingsAsyncExports;
+}
+
+function enterTauri(): void {
+  Object.defineProperty(window, "__TAURI_INTERNALS__", {
+    configurable: true,
+    value: {},
+  });
+}
+
+function leaveTauri(): void {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+}
+
 const COLLAB_IDENTITY_CHANGED_EVENT = "sourisboard:collab-identity";
 
 type SaveLocalCollabIdentity = {
@@ -43,10 +73,14 @@ function callSaveIdentity(
 }
 
 beforeEach(() => {
+  leaveTauri();
+  vi.resetModules();
+  invokeMock.mockReset();
   localStorage.clear();
 });
 
 afterEach(() => {
+  leaveTauri();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -272,5 +306,94 @@ describe("saveLocalCollabIdentity", () => {
 
     expect(saved.id).toBe(initial.id);
     expect(getLocalCollabIdentity().id).toBe(initial.id);
+  });
+});
+
+describe("collaboration settings backend bridge", () => {
+  const backendIdentity: LocalCollabIdentity = {
+    id: "user-1",
+    name: "Ada Lovelace",
+    color: "#00b5ff",
+  };
+
+  it("hydrates localStorage from get_app_settings in Tauri", async () => {
+    enterTauri();
+    const { hydrateCollabSettingsFromBackend } =
+      await loadCollabSettingsModule();
+
+    expect(typeof hydrateCollabSettingsFromBackend).toBe("function");
+
+    invokeMock.mockResolvedValueOnce({
+      baseUrl: "https://collab.example.com",
+      identity: backendIdentity,
+    });
+
+    await hydrateCollabSettingsFromBackend!();
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("get_app_settings");
+    expect(localStorage.getItem(COLLAB_BASE_URL_STORAGE_KEY)).toBe(
+      "https://collab.example.com",
+    );
+    expect(localStorage.getItem(COLLAB_IDENTITY_STORAGE_KEY)).toBe(
+      JSON.stringify(backendIdentity),
+    );
+    expect(getCollabBaseUrl()).toBe("https://collab.example.com");
+    expect(getLocalCollabIdentity()).toEqual(backendIdentity);
+  });
+
+  it("persists the current collab settings with save_app_settings in Tauri", async () => {
+    enterTauri();
+    const { persistCollabSettingsToBackend } = await loadCollabSettingsModule();
+
+    expect(typeof persistCollabSettingsToBackend).toBe("function");
+
+    saveCollabBaseUrl("https://collab.example.com");
+    localStorage.setItem(
+      COLLAB_IDENTITY_STORAGE_KEY,
+      JSON.stringify(backendIdentity),
+    );
+    invokeMock.mockResolvedValueOnce(undefined);
+
+    await persistCollabSettingsToBackend!();
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("save_app_settings", {
+      settings: {
+        baseUrl: "https://collab.example.com",
+        identity: backendIdentity,
+      },
+    });
+  });
+
+  it("leaves localStorage untouched outside Tauri without invoking IPC", async () => {
+    const { hydrateCollabSettingsFromBackend, persistCollabSettingsToBackend } =
+      await loadCollabSettingsModule();
+
+    saveCollabBaseUrl("https://local.example.com");
+    localStorage.setItem(
+      COLLAB_IDENTITY_STORAGE_KEY,
+      JSON.stringify(backendIdentity),
+    );
+
+    await hydrateCollabSettingsFromBackend!();
+    await persistCollabSettingsToBackend!();
+
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(getCollabBaseUrl()).toBe("https://local.example.com");
+    expect(getLocalCollabIdentity()).toEqual(backendIdentity);
+  });
+
+  it("keeps working when the backend has no stored settings", async () => {
+    enterTauri();
+    const { hydrateCollabSettingsFromBackend } =
+      await loadCollabSettingsModule();
+
+    invokeMock.mockResolvedValueOnce({ baseUrl: null, identity: null });
+
+    await hydrateCollabSettingsFromBackend!();
+
+    expect(invokeMock).toHaveBeenCalledWith("get_app_settings");
+    expect(getCollabBaseUrl()).toBeNull();
   });
 });

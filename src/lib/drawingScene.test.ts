@@ -1,10 +1,53 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   mergeDrawingSceneExtras,
   parseDrawing,
   parseDrawingScene,
   serializeDrawingExtras,
+  type ParsedDrawingScene,
 } from "./drawingScene";
+
+const invokeMock = vi.hoisted(() =>
+  vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(),
+);
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+type DrawingSceneAsyncExports = {
+  parseDrawingSceneAsync?: (content: string) => Promise<ParsedDrawingScene | null>;
+  mergeDrawingSceneExtrasAsync?: (
+    serialized: string,
+    extras: Record<string, unknown>,
+  ) => Promise<string>;
+};
+
+async function loadDrawingSceneModule(): Promise<DrawingSceneAsyncExports> {
+  return (await import("./drawingScene")) as unknown as DrawingSceneAsyncExports;
+}
+
+function enterTauri(): void {
+  Object.defineProperty(window, "__TAURI_INTERNALS__", {
+    configurable: true,
+    value: {},
+  });
+}
+
+function leaveTauri(): void {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+}
+
+beforeEach(() => {
+  leaveTauri();
+  vi.resetModules();
+  invokeMock.mockReset();
+});
+
+afterEach(() => {
+  leaveTauri();
+  vi.restoreAllMocks();
+});
 
 const scene = {
   type: "excalidraw",
@@ -165,5 +208,62 @@ describe("mergeDrawingSceneExtras", () => {
 
   it("exports serializeDrawingExtras as an alias", () => {
     expect(serializeDrawingExtras).toBe(mergeDrawingSceneExtras);
+  });
+});
+
+describe("drawing scene IPC bridges", () => {
+  it("invokes parse_drawing_scene with the content in Tauri", async () => {
+    enterTauri();
+    const { parseDrawingSceneAsync } = await loadDrawingSceneModule();
+
+    expect(typeof parseDrawingSceneAsync).toBe("function");
+
+    const content = serialize(scene);
+    const parsedScene: ParsedDrawingScene = {
+      initialData: scene as unknown as ParsedDrawingScene["initialData"],
+      extras: { customMeta: scene.customMeta },
+    };
+    invokeMock.mockResolvedValueOnce(parsedScene);
+
+    const parsed = await parseDrawingSceneAsync!(content);
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("parse_drawing_scene", { content });
+    expect(parsed).toEqual(parsedScene);
+  });
+
+  it("invokes merge_drawing_scene_extras with the serialized scene and extras in Tauri", async () => {
+    enterTauri();
+    const { mergeDrawingSceneExtrasAsync } = await loadDrawingSceneModule();
+
+    expect(typeof mergeDrawingSceneExtrasAsync).toBe("function");
+
+    const serialized = serialize(scene);
+    const extras = { customMeta: { board: "gamma" } };
+    const merged = serialize({ ...scene, ...extras });
+    invokeMock.mockResolvedValueOnce(merged);
+
+    const result = await mergeDrawingSceneExtrasAsync!(serialized, extras);
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("merge_drawing_scene_extras", {
+      serialized,
+      extras,
+    });
+    expect(result).toBe(merged);
+  });
+
+  it("falls back to the local parser and merger outside Tauri", async () => {
+    const { parseDrawingSceneAsync, mergeDrawingSceneExtrasAsync } =
+      await loadDrawingSceneModule();
+    const serialized = serialize(scene);
+    const extras = { customMeta: { board: "delta" } };
+
+    const parsed = await parseDrawingSceneAsync!(serialized);
+    const merged = await mergeDrawingSceneExtrasAsync!(serialized, extras);
+
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(parsed).toEqual(parseDrawingScene(serialized));
+    expect(merged).toBe(mergeDrawingSceneExtras(serialized, extras));
   });
 });

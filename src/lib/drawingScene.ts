@@ -1,5 +1,7 @@
 import type { ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 
+import { invoke, isTauri } from "./tauri";
+
 export interface ParsedDrawingScene {
   initialData: ExcalidrawInitialDataState;
   extras: Record<string, unknown>;
@@ -82,4 +84,23 @@ export function mergeDrawingSceneExtras(
   } catch {
     return serialized;
   }
+}
+
+export async function parseDrawingSceneAsync(
+  content: string,
+): Promise<ParsedDrawingScene | null> {
+  if (isTauri) {
+    return invoke<ParsedDrawingScene | null>("parse_drawing_scene", { content });
+  }
+  return parseDrawingScene(content);
+}
+
+export async function mergeDrawingSceneExtrasAsync(
+  serialized: string,
+  extras: Record<string, unknown>,
+): Promise<string> {
+  if (isTauri) {
+    return invoke<string>("merge_drawing_scene_extras", { serialized, extras });
+  }
+  return mergeDrawingSceneExtras(serialized, extras);
 }

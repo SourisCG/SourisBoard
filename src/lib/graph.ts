@@ -1,4 +1,4 @@
-import { errorCode, invoke } from "./tauri";
+import { errorCode, invoke, isTauri } from "./tauri";
 
 export interface GraphNode {
   id: string;
@@ -216,4 +216,30 @@ export function layoutGraph(
   }
 
   return result;
+}
+
+interface GraphLayoutPointRecord {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export async function getGraphLayout(
+  nodes: readonly GraphNode[],
+  edges: readonly GraphEdge[],
+  options: GraphLayoutOptions = {},
+): Promise<GraphLayout> {
+  if (isTauri) {
+    const points = await invoke<GraphLayoutPointRecord[]>("get_graph_layout", {
+      nodes,
+      edges,
+      options,
+    });
+    const layout: GraphLayout = new Map();
+    for (const point of points) {
+      layout.set(point.id, { x: point.x, y: point.y });
+    }
+    return layout;
+  }
+  return layoutGraph(nodes, edges, options);
 }

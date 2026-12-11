@@ -1,3 +1,5 @@
+import { invoke, isTauri } from "./tauri";
+
 export const EXCALIDRAW_REFERENCE_LANGUAGE = "excalidraw";
 
 const FENCE_PATTERN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -118,4 +120,23 @@ export function appendDrawingReference(markdown: string, path: string): string {
   const block = formatDrawingReference(path);
   const trimmed = markdown.replace(/\s+$/u, "");
   return trimmed.length > 0 ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+}
+
+export async function parseDrawingReferencesAsync(
+  markdown: string,
+): Promise<string[]> {
+  if (isTauri) {
+    return invoke<string[]>("parse_drawing_references", { markdown });
+  }
+  return parseDrawingReferences(markdown);
+}
+
+export async function appendDrawingReferenceAsync(
+  markdown: string,
+  path: string,
+): Promise<string> {
+  if (isTauri) {
+    return invoke<string>("append_drawing_reference", { markdown, path });
+  }
+  return appendDrawingReference(markdown, path);
 }

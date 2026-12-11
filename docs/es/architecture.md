@@ -17,10 +17,10 @@ SourisBoard es una app de escritorio local-first para notas, dibujos y lienzos. 
 | Notas, dibujos y lienzos                                                | Implementado y probado                                   |
 | Búsqueda SQLite FTS5, backlinks y etiquetas                             | Implementado y probado                                   |
 | OAuth de Google Drive, sincronización selectiva y copias de conflicto   | Implementado; validación en vivo pendiente               |
-| Colaboración Yjs/WebRTC, página para compartir y Worker de señalización | Implementado; validación de despliegue en vivo pendiente |
+| Colaboración Yjs, relay cifrado, página para compartir y Worker         | Implementado; validación de despliegue en vivo pendiente |
 | AppImage/deb/NSIS sin firmar y flujo de publicación manual              | Implementado; firma y actualizador pendientes            |
 | Pruebas de extremo a extremo y visuales con Playwright                  | No implementado                                          |
-| Vista de grafo y Excalidraw dentro de notas                             | No implementado                                          |
+| Vista de grafo y Excalidraw dentro de notas                             | Vista de grafo implementada; dibujos en notas pendientes |
 
 ## Descripción general del sistema
 
@@ -44,9 +44,9 @@ SourisBoard es una app de escritorio local-first para notas, dibujos y lienzos. 
 
 Colaboración:
   app de escritorio ─┐
-                     ├─ documento Yjs con y-webrtc ── pares WebRTC
+                     ├─ relay Yjs cifrado ── WebSocket
   página share ──────┘             │
-                                   └─ wss://<domain>/signal/<roomId>
+                                   └─ wss://<domain>/sync/<roomId>
                                       Cloudflare Worker/Durable Object
 ```
 
@@ -61,6 +61,8 @@ El webview se encarga de la presentación y del estado de la interfaz. El backen
 - Primitivas de Radix UI para diálogos, menús desplegables y tooltips.
 - `src/lib/tauri.ts` encapsula el límite de comandos de Tauri y lanza `not_tauri` fuera del host de escritorio.
 - `src/lib/notes.ts`, `documents.ts` y `drive.ts` exponen clientes tipados de comandos y mapeo de errores.
+- `src/lib/graph.ts`, `drawingReferences.ts`, `canvasScene.ts` y `drawingScene.ts` llaman a Rust para el layout del grafo, el análisis de referencias Markdown y el parseo/serialización/mezcla de escenas cuando corren en Tauri, y usan sus implementaciones TypeScript fuera del host de escritorio.
+- `src/lib/collabSettings.ts` hidrata los ajustes de colaboración desde `get_app_settings` y los persiste mediante `save_app_settings` en Tauri; el almacenamiento local del navegador sigue siendo la fuente de verdad fuera de Tauri.
 - `src/i18n` ofrece textos en inglés y español, detecta el idioma del sistema y usa español como respaldo para claves ausentes.
 - `src/components` contiene primitivas compartidas y las tarjetas de Drive; `src/pages` contiene bienvenida, notas, dibujos, lienzos, Drive y el laboratorio de UI.
 - Milkdown Crepe se carga de forma diferida para notas. Excalidraw se carga de forma diferida para dibujos. React Flow renderiza los lienzos.
@@ -70,7 +72,7 @@ El estado propio de la interfaz, como el tema, el idioma, la identidad de colabo
 
 ### Host de Tauri (`src-tauri/`)
 
-El host está implementado en `src-tauri/src/lib.rs` y `src-tauri/src/drive/`. Resuelve el registro y el índice del vault desde el directorio de configuración de la app y los manifiestos de Drive desde el directorio de datos. También controla el acceso al llavero del sistema, el listener loopback de OAuth, la apertura del navegador y la ejecución de la sincronización de Drive.
+El host está implementado en `src-tauri/src/lib.rs` y `src-tauri/src/drive/`. Resuelve el registro y el índice del vault desde el directorio de configuración de la app y los manifiestos de Drive desde el directorio de datos. También controla el acceso al llavero del sistema, el listener loopback de OAuth, la apertura del navegador y la ejecución de la sincronización de Drive. Los nuevos manejadores delegan el layout del grafo en `crates/souris-core/src/graph.rs` y los ajustes de colaboración en `crates/souris-core/src/settings.rs`, que es dueño del almacén atómico `settings.json`.
 
 El contrato de comandos del frontend es:
 
@@ -81,6 +83,9 @@ El contrato de comandos del frontend es:
 | Dibujos      | `list_drawings`, `create_drawing`, `read_drawing`, `save_drawing`, `delete_drawing`                                                                                                                               |
 | Lienzos      | `list_canvases`, `create_canvas`, `read_canvas`, `save_canvas`, `delete_canvas`                                                                                                                                   |
 | Índice       | `search_notes`, `get_backlinks`, `get_tags`                                                                                                                                                                       |
+| Grafo        | `get_graph`, `get_graph_layout`                                                                                                                                                                                   |
+| Escenas      | `parse_drawing_references`, `append_drawing_reference`, `parse_canvas_scene`, `serialize_canvas_scene`, `parse_drawing_scene`, `merge_drawing_scene_extras`                                                       |
+| Ajustes      | `get_app_settings`, `save_app_settings`                                                                                                                                                                           |
 | Google Drive | `drive_get_settings`, `drive_set_client_id`, `drive_connect`, `drive_disconnect`, `drive_status`, `drive_get_selection`, `drive_set_selection`, `drive_sync_now`, `drive_get_conflicts`, `drive_resolve_conflict` |
 
 Los comandos de Drive emiten los eventos `drive://progress`, `drive://conflict`, `drive://done` y `drive://error`. Los errores cruzan el límite como códigos estables como `content_conflict`, `vault_not_found` y `missing_client_id`.
@@ -91,20 +96,20 @@ Las capacidades de Tauri se limitan a la ventana principal, la apertura de diál
 
 | Crate          | Responsabilidad                                                                                                                                   | Estado       |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `souris-core`  | Marcadores y ciclo de vida del vault, registro, notas, dibujos/lienzos, análisis Markdown, rutas seguras, escrituras atómicas, índice SQLite FTS5 | Implementado |
+| `souris-core`  | Marcadores y ciclo de vida del vault, registro, notas, dibujos/lienzos, análisis Markdown, rutas seguras, escrituras atómicas, índice SQLite FTS5, layout del grafo (`graph.rs`), ajustes de colaboración (`settings.rs`) | Implementado |
 | `souris-drive` | Ayudantes OAuth PKCE, cliente de Drive v3, manifiesto, decisiones puras de sincronización a tres bandas, nombres de conflicto, lápidas            | Implementado |
-| `src-tauri`    | Comandos de Tauri, estado de la app, almacén de tokens en llavero, OAuth loopback, orquestación de sincronización                                 | Implementado |
+| `src-tauri`    | Comandos de Tauri para vaults, documentos, grafo, escenas y ajustes, almacén de tokens en llavero, OAuth loopback y orquestación de sincronización | Implementado |
 
 El workspace de Cargo contiene `crates/souris-core`, `crates/souris-drive` y `src-tauri`. `souris-core` y `souris-drive` prohíben el código inseguro.
 
 ### Paquete de colaboración, página para compartir e infraestructura
 
-- `packages/collab/` es el paquete TypeScript `@souris/collab`. Crea IDs y claves de sala, construye y analiza URL de sala, crea documentos Yjs, inicia sesiones `y-webrtc` y enlaza elementos, archivos, presencia, punteros y modo de seguimiento de Excalidraw.
+- `packages/collab/` es el paquete TypeScript `@souris/collab`. Crea IDs y claves de sala, construye y analiza URL de sala, crea documentos Yjs, ejecuta el `RelayProvider` cifrado y enlaza elementos, archivos, presencia, punteros y modo de seguimiento de Excalidraw.
 - `share/` es una página estática de React/Vite desplegada en Cloudflare Workers. Valida `/r/<roomId>#<roomKey>`, pide un nombre visible y se une a la misma sala Yjs sin instalar la app de escritorio.
-- `infra/cloudflare/` es un Worker y el Durable Object `SignalRoom`. Implementa el protocolo de señalización WebSocket de `y-webrtc`, hashea los IDs de sala con SHA-256 para `idFromName`, aplica límites de sala y de tasa, y limpia el almacenamiento de salas inactivas con alarmas.
-- Los enlaces de sala tienen la forma `https://<domain>/r/<roomId>#<roomKey>`. El Worker atiende `wss://<domain>/signal/<roomId>` en el mismo hostname. La clave permanece en el fragmento de la URL y nunca se envía a Pages ni al Worker.
-- La configuración ICE predeterminada usa `stun:stun.cloudflare.com:3478`. La API de sesión acepta servidores ICE adicionales para TURN, pero la interfaz de escritorio todavía no expone ajustes de TURN.
-- Los recursos de Cloudflare, el dominio de producción y las credenciales de TURN no están configurados en el repositorio. Consulta [Colaboración](collaboration.md).
+- `infra/cloudflare/` es un Worker y el Durable Object `SyncRoom`. Atiende el relay cifrado en `/sync/:roomId`, hashea los IDs de sala con SHA-256 para `idFromName`, aplica límites de sala y de tasa, y limpia el almacenamiento de salas inactivas con alarmas. El Durable Object `SignalRoom` y la ruta `/signal/:roomId` se conservan para la ruta de señalización anterior.
+- Los enlaces de sala tienen la forma `https://<domain>/r/<roomId>#<roomKey>`. El relay se conecta a `wss://<domain>/sync/<roomId>` en el mismo hostname. La clave permanece en el fragmento de la URL y nunca se envía a Pages ni al Worker.
+- Los frames del relay son ciphertext AES-GCM de 256 bits. La clave de sala se deriva con PBKDF2-SHA256 (100.000 iteraciones) y una sal específica de la sala, así que el Worker solo retransmite frames cifrados opacos.
+- Los recursos de Cloudflare y el dominio de producción no están configurados en el repositorio. Consulta [Colaboración](collaboration.md).
 
 ## Estructura del repositorio
 
@@ -214,6 +219,16 @@ El índice SQLite FTS5 vive fuera del vault en `indexes/<blake3(id-de-vault)>.sq
 - Los tokens OAuth se guardan en el llavero del sistema operativo bajo el servicio `sourisboard-drive`, no en ninguno de esos archivos.
 - La sincronización compara hashes MD5 y horas de modificación. Nunca escribe estado de Drive dentro del vault.
 
+### Ajustes de colaboración
+
+`crates/souris-core/src/settings.rs` guarda la URL del servidor de colaboración y la identidad local en `settings.json`, dentro del directorio de configuración de la app.
+
+- Las claves usan camelCase: `collabBaseUrl` y `collabIdentity`.
+- `collabIdentity` contiene un `id` estable, un `name` visible limitado a 40 caracteres y un `color` hexadecimal.
+- Los ajustes nuevos generan una identidad invitada y una URL de servidor `null`.
+- Las escrituras son atómicas. Un archivo dañado se conserva como `settings.json.corrupt-<marca-de-tiempo>` y se reemplaza por valores recuperados.
+- La capa de Tauri expone el archivo como `get_app_settings` / `save_app_settings` con los campos `baseUrl` e `identity`; el webview replica los mismos valores en el almacenamiento local.
+
 ## Modelo de escritura y recuperación
 
 `souris-core` escribe archivos mediante un helper atómico compartido:
@@ -252,7 +267,7 @@ El usuario guarda un ID de cliente OAuth, se conecta mediante un flujo PKCE loop
 
 ### Colaboración en vivo
 
-La app de escritorio o la página para compartir crea un documento Yjs y una sesión `y-webrtc` con la clave de sala como contraseña. La señalización va a la ruta del Worker en el mismo hostname que la página. Los pares WebRTC sincronizan elementos y archivos de Excalidraw e intercambian datos de presencia. La página para compartir no tiene acceso al vault ni a Drive. El Worker solo guarda metadatos de sala para la limpieza de inactividad y nunca necesita la clave.
+La app de escritorio o la página para compartir crea un documento Yjs y una sesión cifrada de `RelayProvider`. La clave de sala se deriva con PBKDF2-SHA256 a una clave AES-GCM, y cada frame del relay se cifra antes de salir del cliente. El relay se conecta a la ruta `wss://<host>/sync/<roomId>` del Worker en el mismo hostname que la página, así que los pares sincronizan elementos, archivos y presencia de Excalidraw a través del Worker sin exponer texto plano. La página para compartir no tiene acceso al vault ni a Drive. El Worker solo guarda metadatos de sala para la limpieza de inactividad y no puede descifrar las cargas porque nunca recibe la clave de sala.
 
 ## Límites de seguridad
 
@@ -262,8 +277,8 @@ La app de escritorio o la página para compartir crea un documento Yjs y una ses
 - Drive usa el permiso mínimo `drive.file`, PKCE S256, validación de redirección loopback, validación de estado y tokens en el llavero. No requiere secreto de cliente.
 - La sincronización de Drive se aborta antes de aplicar un plan cuando el escaneo local está incompleto o cuando los borrados remotos superan la protección contra borrados masivos, limita cada transferencia a 64 MiB con un límite agregado por ejecución y conserva los cambios locales detectados durante una descarga como copias de conflicto.
 - Los enlaces de colaboración deben usar HTTPS salvo en desarrollo en localhost, mantener la clave de sala en el fragmento de la URL y coincidir con el host del servidor configurado. Se rechazan las URL inseguras, los enlaces con `?key=` y las invitaciones de otro host.
-- Las claves de colaboración permanecen en el fragmento de la URL. `y-webrtc` deriva el cifrado de señalización de la contraseña de sala; los canales de datos WebRTC están protegidos por DTLS.
-- El Worker limita el tamaño de mensaje, los temas, las conexiones y la tasa de publicación, y no registra cargas ni claves de sala.
+- Las claves de colaboración permanecen en el fragmento de la URL y nunca se envían al relay. Los clientes derivan una clave AES-GCM de 256 bits con PBKDF2-SHA256, una sal específica de la sala y 100.000 iteraciones; el Worker solo retransmite frames cifrados opacos.
+- El Worker limita el tamaño de mensaje, las salas, las conexiones y la tasa de frames, y no registra cargas ni claves de sala.
 - Las auditorías de dependencias de JavaScript y Rust están limpias para el árbol actual.
 - Las afirmaciones de seguridad completas y la verificación pendiente están en [SECURITY.es.md](../../SECURITY.es.md).
 
@@ -273,7 +288,6 @@ El siguiente trabajo no está completo de forma intencionada:
 
 - Firma de código, notarización o firma equivalente por plataforma, actualizador y versión pública.
 - Pruebas de extremo a extremo y de regresión visual con Playwright.
-- Vista de grafo.
 - Dibujos de Excalidraw incrustados dentro de notas.
 - Renombrar/mover notas y vigilancia de cambios externos.
 - Pantallas de colección de Favoritos y Etiquetas.

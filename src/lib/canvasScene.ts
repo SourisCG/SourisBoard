@@ -1,6 +1,8 @@
+import { invoke, isTauri } from "./tauri";
+
 export const CANVAS_VERSION = 1;
 
-export type CanvasNodeKind = "note" | "drawing";
+export type CanvasNodeKind = "note" | "drawing" | "text";
 
 export interface CanvasNodeData extends Record<string, unknown> {
   label?: string;
@@ -10,7 +12,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
 
 export interface CanvasNodeRecord {
   id: string;
-  type: CanvasNodeKind;
+  type: Exclude<CanvasNodeKind, "text">;
   position: { x: number; y: number };
   data: CanvasNodeData;
 }
@@ -64,7 +66,7 @@ function parseNode(value: unknown): CanvasNodeRecord | null {
   if (typeof id !== "string" || id.length === 0) {
     return null;
   }
-  if (type !== "note" && type !== "drawing") {
+  if (type !== "note" && type !== "drawing" && type !== "text") {
     return null;
   }
   if (
@@ -76,7 +78,7 @@ function parseNode(value: unknown): CanvasNodeRecord | null {
   }
   return {
     id,
-    type,
+    type: type as CanvasNodeRecord["type"],
     position: { x: position.x, y: position.y },
     data: parseNodeData(value.data),
   };
@@ -184,4 +186,23 @@ export function createCanvasId(prefix: string): string {
     suffix += ID_ALPHABET.charAt(Math.floor(Math.random() * ID_ALPHABET.length));
   }
   return `${prefix}_${Date.now().toString(36)}_${suffix}`;
+}
+
+export async function parseCanvasSceneAsync(
+  content: string,
+): Promise<CanvasScene | null> {
+  if (isTauri) {
+    return invoke<CanvasScene | null>("parse_canvas_scene", { content });
+  }
+  return parseCanvasScene(content);
+}
+
+export async function serializeCanvasSceneAsync(
+  nodes: readonly CanvasNodeRecord[],
+  edges: readonly CanvasEdgeRecord[],
+): Promise<string> {
+  if (isTauri) {
+    return invoke<string>("serialize_canvas_scene", { nodes, edges });
+  }
+  return serializeCanvasScene(nodes, edges);
 }

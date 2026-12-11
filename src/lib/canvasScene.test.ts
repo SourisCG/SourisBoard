@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CANVAS_VERSION,
   createCanvasId,
@@ -9,7 +9,39 @@ import {
   serializeCanvasScene,
   type CanvasEdgeRecord,
   type CanvasNodeRecord,
+  type CanvasScene,
 } from "./canvasScene";
+
+const invokeMock = vi.hoisted(() =>
+  vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(),
+);
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+type CanvasAsyncExports = {
+  parseCanvasSceneAsync?: (content: string) => Promise<CanvasScene | null>;
+  serializeCanvasSceneAsync?: (
+    nodes: readonly CanvasNodeRecord[],
+    edges: readonly CanvasEdgeRecord[],
+  ) => Promise<string>;
+};
+
+async function loadCanvasSceneModule(): Promise<CanvasAsyncExports> {
+  return (await import("./canvasScene")) as unknown as CanvasAsyncExports;
+}
+
+function enterTauri(): void {
+  Object.defineProperty(window, "__TAURI_INTERNALS__", {
+    configurable: true,
+    value: {},
+  });
+}
+
+function leaveTauri(): void {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+}
 
 function serialize(value: unknown): string {
   return JSON.stringify(value);
@@ -40,7 +72,14 @@ const edges: CanvasEdgeRecord[] = [
   { id: "edge_2", source: "drawing_1", target: "note_1" },
 ];
 
+beforeEach(() => {
+  leaveTauri();
+  vi.resetModules();
+  invokeMock.mockReset();
+});
+
 afterEach(() => {
+  leaveTauri();
   vi.unstubAllGlobals();
 });
 
@@ -266,5 +305,56 @@ describe("createCanvasId", () => {
     expect(first).toMatch(/^edge_[a-z0-9]+_[a-z0-9]{10}$/);
     expect(second).toMatch(/^edge_[a-z0-9]+_[a-z0-9]{10}$/);
     expect(first).not.toBe(second);
+  });
+});
+
+describe("canvas scene IPC bridges", () => {
+  it("invokes parse_canvas_scene with the content in Tauri", async () => {
+    enterTauri();
+    const { parseCanvasSceneAsync } = await loadCanvasSceneModule();
+
+    expect(typeof parseCanvasSceneAsync).toBe("function");
+
+    const content = serialize({ version: CANVAS_VERSION, nodes, edges });
+    const scene: CanvasScene = { version: CANVAS_VERSION, nodes, edges };
+    invokeMock.mockResolvedValueOnce(scene);
+
+    const parsed = await parseCanvasSceneAsync!(content);
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("parse_canvas_scene", { content });
+    expect(parsed).toEqual(scene);
+  });
+
+  it("invokes serialize_canvas_scene with the nodes and edges in Tauri", async () => {
+    enterTauri();
+    const { serializeCanvasSceneAsync } = await loadCanvasSceneModule();
+
+    expect(typeof serializeCanvasSceneAsync).toBe("function");
+
+    const serialized = serializeCanvasScene(nodes, edges);
+    invokeMock.mockResolvedValueOnce(serialized);
+
+    const result = await serializeCanvasSceneAsync!(nodes, edges);
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("serialize_canvas_scene", {
+      nodes,
+      edges,
+    });
+    expect(result).toBe(serialized);
+  });
+
+  it("falls back to the local parser and serializer outside Tauri", async () => {
+    const { parseCanvasSceneAsync, serializeCanvasSceneAsync } =
+      await loadCanvasSceneModule();
+    const content = serialize({ version: CANVAS_VERSION, nodes, edges });
+
+    const parsed = await parseCanvasSceneAsync!(content);
+    const serialized = await serializeCanvasSceneAsync!(nodes, edges);
+
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(parsed).toEqual(parseCanvasScene(content));
+    expect(serialized).toBe(serializeCanvasScene(nodes, edges));
   });
 });
