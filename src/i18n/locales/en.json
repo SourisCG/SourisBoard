@@ -206,7 +206,20 @@
     "wordCount_other": "{{count}} words",
     "readingTime_one": "{{count}} min read",
     "readingTime_other": "{{count}} min read",
-    "outline": "Outline"
+    "outline": "Outline",
+    "slashMenuLabel": "Insert block",
+    "slashHeading1": "Heading 1",
+    "slashHeading2": "Heading 2",
+    "slashHeading3": "Heading 3",
+    "slashChecklist": "Checklist",
+    "slashBulletList": "Bullet list",
+    "slashOrderedList": "Numbered list",
+    "slashQuote": "Quote",
+    "slashCodeBlock": "Code block",
+    "slashDivider": "Divider",
+    "pageFolderLabel": "Folder",
+    "pageTagsLabel": "Tags",
+    "pageTitleLabel": "Note title"
   },
   "documents": {
     "untitled": "Untitled",

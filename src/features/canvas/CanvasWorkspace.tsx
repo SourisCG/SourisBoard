@@ -224,7 +224,7 @@ export const CanvasWorkspace = forwardRef<
   const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [listPanelOpen, setListPanelOpen] = useState(() => !isMobile);
+  const [listPanelOpen, setListPanelOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [blockedSwitch, setBlockedSwitch] = useState<{
     title: string;

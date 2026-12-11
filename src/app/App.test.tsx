@@ -295,8 +295,13 @@ describe("App", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Personal" }),
     ).toBeInTheDocument();
+    const noteListToggle = screen.getByRole("button", {
+      name: "Show note list",
+    });
+    expect(noteListToggle).toHaveAttribute("aria-pressed", "false");
+    await user.click(noteListToggle);
     expect(
-      screen.getByRole("complementary", { name: "Notes" }),
+      await screen.findByRole("complementary", { name: "Notes" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "SourisBoard" })).toBeInTheDocument();
     expect(tauriMock.openVault).toHaveBeenCalledWith(vault.path);

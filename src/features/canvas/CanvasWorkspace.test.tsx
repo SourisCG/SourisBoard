@@ -366,14 +366,30 @@ function renderWorkspace(
 }
 
 function listPanel(): HTMLElement {
-  return screen.getByRole("complementary", { name: "Canvases" });
+  return screen.getByRole("complementary", { name: i18n.t("canvases.title") });
+}
+
+async function showCanvasList(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<HTMLElement> {
+  if (
+    !screen.queryByRole("complementary", { name: i18n.t("canvases.title") })
+  ) {
+    await user.click(
+      screen.getByRole("button", { name: i18n.t("canvases.showList") }),
+    );
+  }
+  return screen.findByRole("complementary", { name: i18n.t("canvases.title") });
 }
 
 async function openCanvas(
   user: ReturnType<typeof userEvent.setup>,
   title = "Alpha",
 ): Promise<void> {
-  const list = await screen.findByRole("list", { name: "Canvases" });
+  const panel = await showCanvasList(user);
+  const list = await within(panel).findByRole("list", {
+    name: i18n.t("canvases.listLabel"),
+  });
   await user.click(within(list).getByRole("button", { name: new RegExp(title) }));
   await screen.findByRole("heading", { level: 2, name: title });
   await screen.findByTestId("mock-flow");
@@ -427,6 +443,7 @@ afterEach(async () => {
 
 describe("CanvasWorkspace", () => {
   it("shows the loading state, canvas list, and empty selection hero", async () => {
+    const user = userEvent.setup();
     let resolveList: ((value: FileSummary[]) => void) | undefined;
     docsMock.listCanvases.mockReturnValueOnce(
       new Promise<FileSummary[]>((resolve) => {
@@ -436,12 +453,13 @@ describe("CanvasWorkspace", () => {
 
     renderWorkspace();
 
-    expect(screen.getByText("Loading canvases…")).toBeInTheDocument();
+    const panel = await showCanvasList(user);
+    expect(within(panel).getByText("Loading canvases…")).toBeInTheDocument();
     act(() => {
       resolveList?.([alphaSummary]);
     });
 
-    const list = await screen.findByRole("list", { name: "Canvases" });
+    const list = await within(panel).findByRole("list", { name: "Canvases" });
     expect(within(list).getByRole("button", { name: /Alpha/ })).toBeInTheDocument();
     expect(screen.getByText("1 canvas")).toBeInTheDocument();
     expect(
@@ -449,7 +467,34 @@ describe("CanvasWorkspace", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the canvas list collapsed on desktop and toggles it from the topbar", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await waitFor(() => {
+      expect(docsMock.listCanvases).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      screen.queryByRole("complementary", { name: "Canvases" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("list", { name: "Canvases" }),
+    ).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show canvas list" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(toggle);
+
+    const panel = await screen.findByRole("complementary", { name: "Canvases" });
+    expect(
+      within(panel).getByRole("list", { name: "Canvases" }),
+    ).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows the empty-vault state when there are no canvases", async () => {
+    const user = userEvent.setup();
     docsMock.listCanvases.mockResolvedValueOnce([]);
     renderWorkspace();
 
@@ -458,8 +503,11 @@ describe("CanvasWorkspace", () => {
     ).toBeInTheDocument();
     expect(
       screen.getAllByText("Create your first canvas to connect notes and drawings."),
-    ).toHaveLength(2);
-    expect(screen.getByText("0 canvases")).toBeInTheDocument();
+    ).toHaveLength(1);
+    expect(screen.queryByText("0 canvases")).not.toBeInTheDocument();
+
+    const panel = await showCanvasList(user);
+    expect(await within(panel).findByText("0 canvases")).toBeInTheDocument();
   });
 
   it("shows a list error and retries", async () => {
@@ -467,6 +515,7 @@ describe("CanvasWorkspace", () => {
     docsMock.listCanvases.mockRejectedValueOnce("io_error");
     renderWorkspace();
 
+    await showCanvasList(user);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The note could not be read or written.");
 
@@ -488,6 +537,7 @@ describe("CanvasWorkspace", () => {
     expect(screen.getByTestId("flow-node-drawing_1")).toHaveTextContent("Sketch");
     expect(screen.getByTestId("flow-edge-edge_1")).toBeInTheDocument();
     expect(screen.getByText("Saved")).toBeInTheDocument();
+    await showCanvasList(user);
     expect(
       within(listPanel()).getByRole("button", { name: /Alpha/ }),
     ).toHaveAttribute("aria-current", "page");
@@ -498,7 +548,8 @@ describe("CanvasWorkspace", () => {
     docsMock.readCanvas.mockResolvedValueOnce({ ...alpha, content: "{not json" });
     renderWorkspace();
 
-    const list = await screen.findByRole("list", { name: "Canvases" });
+    const panel = await showCanvasList(user);
+    const list = await within(panel).findByRole("list", { name: "Canvases" });
     await user.click(within(list).getByRole("button", { name: /Alpha/ }));
 
     const alert = await screen.findByRole("alert");
@@ -516,7 +567,7 @@ describe("CanvasWorkspace", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Canvases" });
+    await showCanvasList(user);
     await user.click(
       within(listPanel()).getByRole("button", { name: "New canvas" }),
     );
@@ -545,6 +596,7 @@ describe("CanvasWorkspace", () => {
     ).toBeInTheDocument();
     expect(await screen.findByTestId("mock-flow")).toBeInTheDocument();
     expect(screen.getByTestId("mock-nodes")).toBeEmptyDOMElement();
+    await showCanvasList(user);
     expect(
       within(listPanel()).getByRole("button", { name: /Board/ }),
     ).toBeInTheDocument();
@@ -750,12 +802,12 @@ describe("CanvasWorkspace", () => {
     await i18n.changeLanguage("es");
     renderWorkspace();
 
-    const panel = await screen.findByRole("complementary", { name: "Lienzos" });
+    const panel = await showCanvasList(user);
     expect(
       within(panel).getByRole("button", { name: "Nuevo lienzo" }),
     ).toBeInTheDocument();
 
-    const list = screen.getByRole("list", { name: "Lienzos" });
+    const list = within(panel).getByRole("list", { name: "Lienzos" });
     await user.click(within(list).getByRole("button", { name: /Alpha/ }));
 
     expect(await screen.findByText("Guardado")).toBeInTheDocument();

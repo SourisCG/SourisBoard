@@ -4,35 +4,17 @@
   overflow: auto;
   display: flex;
   justify-content: center;
-  background:
-    radial-gradient(
-      900px 540px at 18% -8%,
-      var(--glow-violet),
-      transparent 64%
-    ),
-    radial-gradient(
-      800px 500px at 92% 0%,
-      var(--glow-cyan),
-      transparent 60%
-    ),
-    linear-gradient(180deg, var(--bg-app) 0%, var(--bg-app-deep) 100%);
+  background: var(--editorial-paper);
 }
 
 .glow {
   position: absolute;
-  inset: -20% -10% auto;
-  height: 520px;
-  background:
-    radial-gradient(
-      40% 55% at 28% 20%,
-      rgba(15, 118, 110, 0.1),
-      transparent 70%
-    ),
-    radial-gradient(
-      34% 50% at 72% 10%,
-      rgba(29, 78, 216, 0.08),
-      transparent 70%
-    );
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-app-deep) 55%, transparent) 0%,
+    transparent 42%
+  );
   pointer-events: none;
 }
 

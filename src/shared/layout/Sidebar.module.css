@@ -7,7 +7,7 @@
   flex: none;
   padding: var(--space-2) var(--space-1);
   gap: var(--space-1);
-  border-right: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-hairline);
   background: var(--bg-sidebar);
   transition:
     width var(--motion-normal) var(--ease-out),

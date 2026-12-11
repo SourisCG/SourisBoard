@@ -53,6 +53,9 @@ const notesMocks = vi.hoisted(() => ({
   searchNotes: vi.fn<
     (query: string, limit: number) => Promise<NotesModule.SearchHit[]>
   >(),
+  renameNote: vi.fn<
+    (oldPath: string, newPath: string) => Promise<NotesModule.NoteFile>
+  >(),
   getBacklinks: vi.fn<(path: string) => Promise<NotesModule.Backlink[]>>(),
   getTags: vi.fn<() => Promise<NotesModule.TagCount[]>>(),
   listFolders: vi.fn<() => Promise<string[]>>(),
@@ -218,17 +221,44 @@ async function waitForCrepe(minimum = 1): Promise<InstanceType<typeof crepeMock.
   return instance;
 }
 
+function notesPanelName(): string {
+  return i18n.t("notes.title");
+}
+
+async function showNoteList(user: User): Promise<HTMLElement> {
+  if (!screen.queryByRole("complementary", { name: notesPanelName() })) {
+    await user.click(
+      screen.getByRole("button", { name: i18n.t("notes.showList") }),
+    );
+  }
+  return screen.findByRole("complementary", { name: notesPanelName() });
+}
+
+function pageTitleInput(): HTMLElement {
+  const candidate = screen
+    .getAllByRole("textbox")
+    .find((element) =>
+      element instanceof HTMLInputElement
+        ? element.type !== "search" && element.type !== "checkbox"
+        : true,
+    );
+  if (!candidate) {
+    throw new Error("The note page title input was not rendered");
+  }
+  return candidate;
+}
+
 async function openNote(user: User, title: string) {
-  const list = await screen.findByRole("list", { name: "Notes" });
+  const panel = await showNoteList(user);
+  const list = await within(panel).findByRole("list", { name: "Notes" });
   const before = crepeMock.FakeCrepe.instances.length;
   await user.click(
     within(list).getByRole("button", { name: `Open note “${title}”` }),
   );
-  await screen.findByRole("heading", { level: 2, name: title });
-  const instance = await waitForCrepe(before + 1);
   await waitFor(() => {
     expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
   });
+  const instance = await waitForCrepe(before + 1);
   return instance;
 }
 
@@ -241,6 +271,7 @@ beforeEach(async () => {
   notesMocks.saveNote.mockReset();
   notesMocks.deleteNote.mockReset();
   notesMocks.searchNotes.mockReset();
+  notesMocks.renameNote.mockReset();
   notesMocks.getBacklinks.mockReset();
   notesMocks.getTags.mockReset();
   notesMocks.listFolders.mockReset();
@@ -254,6 +285,13 @@ beforeEach(async () => {
     { path: beta.path, title: beta.title, mtime: beta.mtime },
   ]);
   notesMocks.createNote.mockResolvedValue(createdNote);
+  notesMocks.renameNote.mockImplementation(async (_oldPath, newPath) => ({
+    path: newPath,
+    title: (newPath.split("/").at(-1) ?? newPath).replace(/\.md$/i, ""),
+    content: alpha.content,
+    hash: alpha.hash,
+    mtime: 4,
+  }));
   notesMocks.readNote.mockImplementation(async (path) =>
     path === beta.path ? beta : alpha,
   );
@@ -298,7 +336,8 @@ describe("Workspace notes orchestration", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    const list = await screen.findByRole("list", { name: "Notes" });
+    const panel = await showNoteList(user);
+    const list = await within(panel).findByRole("list", { name: "Notes" });
     expect(within(list).getByRole("button", { name: "Open note “Alpha”" })).toBeInTheDocument();
     expect(notesMocks.listNotes).toHaveBeenCalledTimes(1);
     expect(notesMocks.getTags).toHaveBeenCalledTimes(1);
@@ -309,6 +348,76 @@ describe("Workspace notes orchestration", () => {
     expect(editor.options.defaultValue).toBe(alpha.content);
     expect(screen.getByRole("group", { name: "Note editor" })).toBeInTheDocument();
     expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
+
+  it("keeps the note list collapsed on desktop and opens it from the header toggle", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await waitFor(() => {
+      expect(notesMocks.listNotes).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      screen.queryByRole("complementary", { name: "Notes" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("list", { name: "Notes" }),
+    ).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show note list" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(toggle);
+
+    const panel = await screen.findByRole("complementary", { name: "Notes" });
+    expect(
+      within(panel).getByRole("list", { name: "Notes" }),
+    ).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("renders an editable page title above the editor and renames the note on Enter", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openNote(user, "Alpha");
+
+    const titleInput = pageTitleInput();
+    expect(titleInput).toHaveValue("Alpha");
+    const editorGroup = screen.getByRole("group", { name: "Note editor" });
+    expect(
+      titleInput.compareDocumentPosition(editorGroup) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.clear(titleInput);
+    await user.type(titleInput, "Renamed{Enter}");
+
+    await waitFor(() => {
+      expect(notesMocks.renameNote).toHaveBeenCalledWith(
+        alpha.path,
+        expect.stringMatching(/renamed\.md$/i),
+      );
+    });
+  });
+
+  it("commits the page title rename on blur", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openNote(user, "Alpha");
+
+    const titleInput = pageTitleInput();
+    await user.clear(titleInput);
+    await user.type(titleInput, "Renamed by blur");
+    fireEvent.blur(titleInput);
+
+    await waitFor(() => {
+      expect(notesMocks.renameNote).toHaveBeenCalledWith(
+        alpha.path,
+        expect.stringMatching(/renamed[^/]*\.md$/i),
+      );
+    });
   });
 
   it("renders backlinks and tags for the active note and can hide the panel", async () => {
@@ -406,6 +515,7 @@ describe("Workspace notes orchestration", () => {
     notesMocks.listNotes.mockRejectedValueOnce("io_error");
     renderWorkspace();
 
+    await showNoteList(user);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The note could not be read or written.");
 
@@ -421,7 +531,8 @@ describe("Workspace notes orchestration", () => {
     notesMocks.readNote.mockRejectedValueOnce("path_not_found");
     renderWorkspace();
 
-    const list = await screen.findByRole("list", { name: "Notes" });
+    const panel = await showNoteList(user);
+    const list = await within(panel).findByRole("list", { name: "Notes" });
     await user.click(within(list).getByRole("button", { name: "Open note “Alpha”" }));
 
     const alert = await screen.findByRole("alert");
@@ -579,7 +690,8 @@ describe("Workspace notes orchestration", () => {
       editor.emitMarkdown("# Alpha draft");
     });
 
-    const list = screen.getByRole("list", { name: "Notes" });
+    const panel = await showNoteList(user);
+    const list = await within(panel).getByRole("list", { name: "Notes" });
     await user.click(within(list).getByRole("button", { name: "Open note “Beta”" }));
 
     await waitFor(() => {
@@ -611,7 +723,8 @@ describe("Workspace notes orchestration", () => {
       editor.emitMarkdown("# Unsaved Alpha");
     });
 
-    const list = screen.getByRole("list", { name: "Notes" });
+    const panel = await showNoteList(user);
+    const list = await within(panel).getByRole("list", { name: "Notes" });
     await user.click(within(list).getByRole("button", { name: "Open note “Beta”" }));
 
     await screen.findByText("Content conflict", {}, { timeout: 2500 });
@@ -629,7 +742,7 @@ describe("Workspace notes orchestration", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Notes" });
+    await showNoteList(user);
     await user.click(screen.getByRole("button", { name: "New note" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Create note" });
@@ -653,7 +766,8 @@ describe("Workspace notes orchestration", () => {
     });
 
     await screen.findByRole("heading", { level: 2, name: "New idea" });
-    const list = screen.getByRole("list", { name: "Notes" });
+    const panel = await showNoteList(user);
+    const list = await within(panel).getByRole("list", { name: "Notes" });
     expect(
       within(list).getByRole("button", { name: "Open note “New idea”" }),
     ).toBeInTheDocument();
@@ -695,7 +809,7 @@ describe("Workspace notes orchestration", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Notes" });
+    await showNoteList(user);
     const search = screen.getByRole("searchbox", { name: "Search notes" });
 
     fireEvent.change(search, { target: { value: "be" } });
@@ -754,7 +868,7 @@ describe("Workspace notes orchestration", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Notes" });
+    await showNoteList(user);
     await user.keyboard(shortcut);
 
     expect(
@@ -766,7 +880,7 @@ describe("Workspace notes orchestration", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Notes" });
+    await showNoteList(user);
     const search = screen.getByRole("searchbox", { name: "Search notes" });
     await user.keyboard("{Control>}p{/Control}");
 
@@ -778,7 +892,8 @@ describe("Workspace notes orchestration", () => {
     await i18n.changeLanguage("es");
     renderWorkspace();
 
-    const list = await screen.findByRole("list", { name: "Notas" });
+    const panel = await showNoteList(user);
+    const list = await within(panel).findByRole("list", { name: "Notas" });
     expect(screen.getByText("2 notas")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nueva nota" })).toBeInTheDocument();
     expect(
@@ -800,7 +915,7 @@ describe("Workspace notes orchestration", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Notes" });
+    await showNoteList(user);
     await waitFor(() => {
       expect(notesMocks.listFolders).toHaveBeenCalledTimes(1);
     });
@@ -822,10 +937,7 @@ describe("Workspace notes orchestration", () => {
     renderWorkspace();
 
     await openNote(user, "Alpha");
-    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
-    await user.click(
-      within(toolbar).getByRole("button", { name: "Insert drawing" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Insert drawing" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Insert drawing" });
     const drawingsList = await within(dialog).findByRole("list", {

@@ -582,7 +582,7 @@ async function bootWorkspace(
     page.getByRole("navigation", { name: "SourisBoard" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Open note \u201cProduct Overview\u201d" }),
+    page.getByRole("button", { name: "Show note list" }),
   ).toBeVisible();
 }
 
@@ -597,9 +597,17 @@ async function goToSection(
 }
 
 async function openNote(page: Page, title: string): Promise<void> {
-  await page
-    .getByRole("button", { name: `Open note \u201c${title}\u201d` })
-    .click();
+  const noteButton = page.getByRole("button", {
+    name: `Open note \u201c${title}\u201d`,
+  });
+  const listToggle = page.getByRole("button", { name: "Show note list" });
+
+  if (!(await noteButton.isVisible())) {
+    await listToggle.click();
+    await expect(noteButton).toBeVisible();
+  }
+
+  await noteButton.click();
   await expect(
     page.locator('[contenteditable="true"][aria-label="Note editor"]'),
   ).toBeVisible({
@@ -609,6 +617,13 @@ async function openNote(page: Page, title: string): Promise<void> {
     await document.fonts.ready;
   });
   await page.waitForTimeout(200);
+
+  if ((await listToggle.getAttribute("aria-pressed")) === "true") {
+    await listToggle.click();
+    await expect(
+      page.getByRole("complementary", { name: "Notes" }),
+    ).toBeHidden();
+  }
 }
 
 async function screenshot(page: Page, name: string): Promise<void> {
@@ -633,6 +648,9 @@ test.describe("workspace visual audit", () => {
     await goToSection(page, "Drawings");
     await expect(
       page.getByRole("complementary", { name: "Drawings" }),
+    ).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "Show drawing list" }),
     ).toBeVisible();
     await expect(
       page.locator('[class*="topbar"]', { hasText: "Git-friendly" }),
@@ -641,6 +659,9 @@ test.describe("workspace visual audit", () => {
     await goToSection(page, "Canvases");
     await expect(
       page.getByRole("complementary", { name: "Canvases" }),
+    ).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "Show canvas list" }),
     ).toBeVisible();
     await expect(
       page.locator('[class*="topbar"]', { hasText: "Git-friendly" }),
@@ -656,13 +677,13 @@ test.describe("workspace visual audit", () => {
     const listPanel = page.getByRole("complementary", { name: "Notes" });
 
     await expect(listToggle).toBeVisible();
-    await expect(listPanel).toBeVisible();
-
-    await listToggle.click();
     await expect(listPanel).toBeHidden();
 
     await listToggle.click();
     await expect(listPanel).toBeVisible();
+
+    await listToggle.click();
+    await expect(listPanel).toBeHidden();
   });
 
   test("Ctrl+\\ hides the sidebar to zero width and restores it", async ({
@@ -707,10 +728,12 @@ test.describe("workspace visual audit", () => {
       });
       await page.goto("/");
       await expect(
-        page.getByRole("button", {
-          name: "Open note \u201cProduct Overview\u201d",
-        }),
+        page.getByRole("navigation", { name: "SourisBoard" }),
       ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Show note list" }),
+      ).toBeVisible();
+      await openNote(page, "Product Overview");
 
       const metrics = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
@@ -731,6 +754,7 @@ test.describe("workspace visual audit", () => {
     await screenshot(page, "notes-light.png");
 
     await goToSection(page, "Drawings");
+    await page.getByRole("button", { name: "Show drawing list" }).click();
     await expect(
       page.getByRole("complementary", { name: "Drawings" }),
     ).toBeVisible();
@@ -742,6 +766,10 @@ test.describe("workspace visual audit", () => {
       timeout: 20_000,
     });
     await page.waitForTimeout(300);
+    await page.getByRole("button", { name: "Show drawing list" }).click();
+    await expect(
+      page.getByRole("complementary", { name: "Drawings" }),
+    ).toBeHidden();
     await screenshot(page, "drawings-light.png");
 
     await goToSection(page, "Favorites");
@@ -761,6 +789,7 @@ test.describe("workspace visual audit", () => {
     await screenshot(page, "notes-dark.png");
 
     await goToSection(page, "Canvases");
+    await page.getByRole("button", { name: "Show canvas list" }).click();
     await expect(
       page.getByRole("complementary", { name: "Canvases" }),
     ).toBeVisible();
@@ -773,6 +802,10 @@ test.describe("workspace visual audit", () => {
     });
     await expect(page.locator(".react-flow__node")).toHaveCount(2);
     await page.waitForTimeout(300);
+    await page.getByRole("button", { name: "Show canvas list" }).click();
+    await expect(
+      page.getByRole("complementary", { name: "Canvases" }),
+    ).toBeHidden();
     await screenshot(page, "canvas-dark.png");
 
     await goToSection(page, "Graph");

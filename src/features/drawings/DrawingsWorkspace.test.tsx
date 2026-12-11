@@ -172,14 +172,30 @@ function renderWorkspace() {
 }
 
 function listPanel(): HTMLElement {
-  return screen.getByRole("complementary", { name: "Drawings" });
+  return screen.getByRole("complementary", { name: i18n.t("drawings.title") });
+}
+
+async function showDrawingList(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<HTMLElement> {
+  if (
+    !screen.queryByRole("complementary", { name: i18n.t("drawings.title") })
+  ) {
+    await user.click(
+      screen.getByRole("button", { name: i18n.t("drawings.showList") }),
+    );
+  }
+  return screen.findByRole("complementary", { name: i18n.t("drawings.title") });
 }
 
 async function openDrawing(
   user: ReturnType<typeof userEvent.setup>,
   title: string,
 ): Promise<void> {
-  const list = await screen.findByRole("list", { name: "Drawings" });
+  const panel = await showDrawingList(user);
+  const list = await within(panel).findByRole("list", {
+    name: i18n.t("drawings.listLabel"),
+  });
   await user.click(within(list).getByRole("button", { name: new RegExp(title) }));
   await screen.findByRole("heading", { level: 2, name: title });
   await screen.findByTestId("fake-drawing-editor");
@@ -233,6 +249,7 @@ afterEach(async () => {
 
 describe("DrawingsWorkspace", () => {
   it("shows the loading state and then the drawing list", async () => {
+    const user = userEvent.setup();
     let resolveList: ((value: FileSummary[]) => void) | undefined;
     docsMock.listDrawings.mockReturnValueOnce(
       new Promise<FileSummary[]>((resolve) => {
@@ -242,13 +259,14 @@ describe("DrawingsWorkspace", () => {
 
     renderWorkspace();
 
-    expect(screen.getByText("Loading drawings…")).toBeInTheDocument();
+    const panel = await showDrawingList(user);
+    expect(within(panel).getByText("Loading drawings…")).toBeInTheDocument();
 
     act(() => {
       resolveList?.([alphaSummary, betaSummary]);
     });
 
-    const list = await screen.findByRole("list", { name: "Drawings" });
+    const list = await within(panel).findByRole("list", { name: "Drawings" });
     expect(within(list).getByRole("button", { name: /Alpha/ })).toBeInTheDocument();
     expect(within(list).getByRole("button", { name: /Beta/ })).toBeInTheDocument();
     expect(screen.getByText("2 drawings")).toBeInTheDocument();
@@ -258,7 +276,34 @@ describe("DrawingsWorkspace", () => {
     expect(docsMock.listDrawings).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the drawing list collapsed on desktop and toggles it from the topbar", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await waitFor(() => {
+      expect(docsMock.listDrawings).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      screen.queryByRole("complementary", { name: "Drawings" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("list", { name: "Drawings" }),
+    ).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show drawing list" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(toggle);
+
+    const panel = await screen.findByRole("complementary", { name: "Drawings" });
+    expect(
+      within(panel).getByRole("list", { name: "Drawings" }),
+    ).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows the empty-vault state when there are no drawings", async () => {
+    const user = userEvent.setup();
     docsMock.listDrawings.mockResolvedValueOnce([]);
     renderWorkspace();
 
@@ -267,8 +312,13 @@ describe("DrawingsWorkspace", () => {
     ).toBeInTheDocument();
     expect(
       screen.getAllByText("Create your first drawing to start sketching."),
-    ).toHaveLength(2);
-    expect(screen.getByText("0 drawings")).toBeInTheDocument();
+    ).toHaveLength(1);
+    expect(screen.queryByText("0 drawings")).not.toBeInTheDocument();
+
+    const panel = await showDrawingList(user);
+    expect(
+      await within(panel).findByText("0 drawings"),
+    ).toBeInTheDocument();
   });
 
   it("shows a list error and retries", async () => {
@@ -276,6 +326,7 @@ describe("DrawingsWorkspace", () => {
     docsMock.listDrawings.mockRejectedValueOnce("io_error");
     renderWorkspace();
 
+    await showDrawingList(user);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The note could not be read or written.");
 
@@ -306,6 +357,7 @@ describe("DrawingsWorkspace", () => {
       JSON.stringify({ customMeta: { board: "alpha" } }),
     );
     expect(screen.getByText("Saved")).toBeInTheDocument();
+    await showDrawingList(user);
     expect(
       within(listPanel()).getByRole("button", { name: /Alpha/ }),
     ).toHaveAttribute("aria-current", "page");
@@ -332,7 +384,8 @@ describe("DrawingsWorkspace", () => {
     });
     renderWorkspace();
 
-    const list = await screen.findByRole("list", { name: "Drawings" });
+    const panel = await showDrawingList(user);
+    const list = await within(panel).findByRole("list", { name: "Drawings" });
     await user.click(within(list).getByRole("button", { name: /Alpha/ }));
 
     const alert = await screen.findByRole("alert");
@@ -355,7 +408,7 @@ describe("DrawingsWorkspace", () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Drawings" });
+    await showDrawingList(user);
     await user.click(
       within(listPanel()).getByRole("button", { name: "New drawing" }),
     );
@@ -386,6 +439,7 @@ describe("DrawingsWorkspace", () => {
       "data-elements",
       "0",
     );
+    await showDrawingList(user);
     expect(
       within(listPanel()).getByRole("button", { name: /Sketch/ }),
     ).toBeInTheDocument();
@@ -396,7 +450,7 @@ describe("DrawingsWorkspace", () => {
     docsMock.createDrawing.mockRejectedValueOnce("invalid_name");
     renderWorkspace();
 
-    await screen.findByRole("list", { name: "Drawings" });
+    await showDrawingList(user);
     await user.click(
       within(listPanel()).getByRole("button", { name: "New drawing" }),
     );
@@ -452,7 +506,8 @@ describe("DrawingsWorkspace", () => {
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Overwrite" })).toBeInTheDocument();
 
-    const list = screen.getByRole("list", { name: "Drawings" });
+    const panel = await showDrawingList(user);
+    const list = await within(panel).getByRole("list", { name: "Drawings" });
     await user.click(within(list).getByRole("button", { name: /Beta/ }));
     expect(
       await screen.findByText(
@@ -512,7 +567,8 @@ describe("DrawingsWorkspace", () => {
     const content = editedScene("flush-diamond");
     emitEditorChange(content);
 
-    const list = screen.getByRole("list", { name: "Drawings" });
+    const panel = await showDrawingList(user);
+    const list = await within(panel).getByRole("list", { name: "Drawings" });
     await user.click(within(list).getByRole("button", { name: /Beta/ }));
 
     await waitFor(() => {
@@ -602,6 +658,7 @@ describe("DrawingsWorkspace", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+    await showDrawingList(user);
     expect(
       within(listPanel()).getByRole("button", { name: /Alpha/ }),
     ).toBeInTheDocument();
@@ -612,13 +669,13 @@ describe("DrawingsWorkspace", () => {
     await i18n.changeLanguage("es");
     renderWorkspace();
 
-    const panel = await screen.findByRole("complementary", { name: "Dibujos" });
+    const panel = await showDrawingList(user);
     expect(
       within(panel).getByRole("button", { name: "Nuevo dibujo" }),
     ).toBeInTheDocument();
     expect(screen.getByText("2 dibujos")).toBeInTheDocument();
 
-    const list = screen.getByRole("list", { name: "Dibujos" });
+    const list = within(panel).getByRole("list", { name: "Dibujos" });
     await user.click(within(list).getByRole("button", { name: /Alpha/ }));
 
     expect(await screen.findByText("Guardado")).toBeInTheDocument();

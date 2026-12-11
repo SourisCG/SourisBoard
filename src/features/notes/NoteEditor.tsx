@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -7,23 +10,35 @@ import {
   Clipboard,
   Code2,
   Copy,
+  Heading1,
   Heading2,
+  Heading3,
   Italic,
   Link2,
+  List,
   ListChecks,
+  ListOrdered,
   LoaderCircle,
+  Minus,
   PenTool,
+  Quote,
   Scissors,
+  SquareCode,
   Tag,
 } from "lucide-react";
 import type { Crepe as CrepeInstance } from "@milkdown/crepe";
 import type { Editor } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import {
+  createCodeBlockCommand,
+  insertHrCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleStrongCommand,
+  wrapInBlockquoteCommand,
+  wrapInBulletListCommand,
   wrapInHeadingCommand,
+  wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
 import { toggleTaskListCommand } from "@milkdown/kit/preset/gfm";
 import {
@@ -51,6 +66,19 @@ interface AutocompleteState {
   query: string;
 }
 
+interface SlashState {
+  from: number;
+  to: number;
+  query: string;
+}
+
+interface SlashCommand {
+  id: string;
+  label: string;
+  icon: JSX.Element;
+  run: () => void;
+}
+
 export interface EditorSuggestions {
   wikilinks?: string[];
   tags?: string[];
@@ -75,7 +103,7 @@ export function NoteEditor({
   value,
   onInsertDrawing,
   suggestions,
-  showToolbar = true,
+  showToolbar = false,
   showWordCount = true,
   wordCount = 0,
 }: NoteEditorProps) {
@@ -93,6 +121,9 @@ export function NoteEditor({
   const [autocomplete, setAutocomplete] = useState<AutocompleteState | null>(
     null,
   );
+  const [slash, setSlash] = useState<SlashState | null>(null);
+  const [activeSlashIndex, setActiveSlashIndex] = useState(0);
+  const [hasSelection, setHasSelection] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -158,16 +189,22 @@ export function NoteEditor({
             listener.selectionUpdated((_ctx, selection) => {
               if (!selection) {
                 setAutocomplete(null);
+                setSlash(null);
+                setHasSelection(false);
                 return;
               }
               const from = selection.from;
+              const to = selection.to ?? from;
+              setHasSelection(from !== to);
               const doc = selection.$from?.doc;
               if (!doc) {
                 setAutocomplete(null);
+                setSlash(null);
                 return;
               }
               const before = doc.textBetween(0, from);
               if (before.endsWith("[[")) {
+                setSlash(null);
                 setAutocomplete({
                   kind: "wikilink",
                   from: from - 2,
@@ -178,6 +215,7 @@ export function NoteEditor({
               }
               const tagMatch = /(^|\s)#([\p{L}\p{N}_-]*)$/u.exec(before);
               if (tagMatch) {
+                setSlash(null);
                 const query = tagMatch[2] ?? "";
                 setAutocomplete({
                   kind: "tag",
@@ -187,7 +225,20 @@ export function NoteEditor({
                 });
                 return;
               }
+              const slashMatch = /(?:^|\s)\/([\p{L}\p{N}_-]*)$/u.exec(before);
+              if (slashMatch) {
+                const query = slashMatch[1] ?? "";
+                setAutocomplete(null);
+                setSlash({
+                  from: from - query.length - 1,
+                  to: from,
+                  query,
+                });
+                setActiveSlashIndex(0);
+                return;
+              }
               setAutocomplete(null);
+              setSlash(null);
             });
           }
         });
@@ -414,8 +465,176 @@ export function NoteEditor({
     [autocomplete],
   );
 
+  const slashCommands = useMemo<SlashCommand[]>(
+    () => [
+      {
+        id: "heading-1",
+        label: t("notes.slashHeading1"),
+        icon: <Heading1 aria-hidden="true" />,
+        run: () => runCommand(callCommand(wrapInHeadingCommand.key, 1)),
+      },
+      {
+        id: "heading-2",
+        label: t("notes.slashHeading2"),
+        icon: <Heading2 aria-hidden="true" />,
+        run: () => runCommand(callCommand(wrapInHeadingCommand.key, 2)),
+      },
+      {
+        id: "heading-3",
+        label: t("notes.slashHeading3"),
+        icon: <Heading3 aria-hidden="true" />,
+        run: () => runCommand(callCommand(wrapInHeadingCommand.key, 3)),
+      },
+      {
+        id: "checklist",
+        label: t("notes.slashChecklist"),
+        icon: <ListChecks aria-hidden="true" />,
+        run: () => runCommand(callCommand(toggleTaskListCommand.key)),
+      },
+      {
+        id: "bullet-list",
+        label: t("notes.slashBulletList"),
+        icon: <List aria-hidden="true" />,
+        run: () => runCommand(callCommand(wrapInBulletListCommand.key)),
+      },
+      {
+        id: "ordered-list",
+        label: t("notes.slashOrderedList"),
+        icon: <ListOrdered aria-hidden="true" />,
+        run: () => runCommand(callCommand(wrapInOrderedListCommand.key)),
+      },
+      {
+        id: "quote",
+        label: t("notes.slashQuote"),
+        icon: <Quote aria-hidden="true" />,
+        run: () => runCommand(callCommand(wrapInBlockquoteCommand.key)),
+      },
+      {
+        id: "code-block",
+        label: t("notes.slashCodeBlock"),
+        icon: <SquareCode aria-hidden="true" />,
+        run: () => runCommand(callCommand(createCodeBlockCommand.key)),
+      },
+      {
+        id: "divider",
+        label: t("notes.slashDivider"),
+        icon: <Minus aria-hidden="true" />,
+        run: () => runCommand(callCommand(insertHrCommand.key)),
+      },
+      {
+        id: "insert-drawing",
+        label: t("notes.insertDrawing"),
+        icon: <PenTool aria-hidden="true" />,
+        run: () => onInsertDrawing?.(),
+      },
+    ],
+    [onInsertDrawing, runCommand, t],
+  );
+
+  const applySlashCommand = useCallback(
+    (command: SlashCommand) => {
+      const editor = editorRef.current;
+      if (editor && slash) {
+        editor.action(replaceRange("", { from: slash.from, to: slash.to }));
+      }
+      command.run();
+      setSlash(null);
+      setAutocomplete(null);
+    },
+    [slash],
+  );
+
+  const handleSlashKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (!slash) {
+        return;
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setActiveSlashIndex((index) =>
+          slashCommands.length === 0 ? 0 : (index + 1) % slashCommands.length,
+        );
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setActiveSlashIndex((index) =>
+          slashCommands.length === 0
+            ? 0
+            : (index - 1 + slashCommands.length) % slashCommands.length,
+        );
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const command = slashCommands[activeSlashIndex];
+        if (command) {
+          applySlashCommand(command);
+        }
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        setSlash(null);
+      }
+    },
+    [activeSlashIndex, applySlashCommand, slash, slashCommands],
+  );
+
   return (
     <div className={styles.wrapper} role="group" aria-label={label}>
+      {!showToolbar && hasSelection ? (
+        <div
+          className={styles.floatingToolbar}
+          role="toolbar"
+          aria-label={t("notes.formatToolbar")}
+        >
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.formatBold")}
+            title={t("notes.formatBold")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(toggleStrongCommand.key))}
+          >
+            <Bold aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.formatItalic")}
+            title={t("notes.formatItalic")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(toggleEmphasisCommand.key))}
+          >
+            <Italic aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.formatCode")}
+            title={t("notes.formatCode")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(toggleInlineCodeCommand.key))}
+          >
+            <Code2 aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.formatHeading")}
+            title={t("notes.formatHeading")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(wrapInHeadingCommand.key, 2))}
+          >
+            <Heading2 aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.formatTaskList")}
+            title={t("notes.formatTaskList")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(toggleTaskListCommand.key))}
+          >
+            <ListChecks aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {showToolbar ? (
         <div className={styles.toolbar} role="toolbar" aria-label={t("notes.formatToolbar")}>
           <button
@@ -500,6 +719,35 @@ export function NoteEditor({
           className={styles.canvas}
           onContextMenu={handleContextMenu}
         />
+        {slash && slashCommands.length > 0 ? (
+          <div
+            className={styles.slashMenu}
+            role="listbox"
+            aria-label={t("notes.slashMenuLabel")}
+            onKeyDown={handleSlashKeyDown}
+          >
+            {slashCommands.map((command, index) => (
+              <button
+                key={command.id}
+                type="button"
+                role="option"
+                aria-selected={index === activeSlashIndex}
+                className={cx(
+                  styles.slashItem,
+                  index === activeSlashIndex && styles.slashItemActive,
+                )}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActiveSlashIndex(index)}
+                onClick={() => applySlashCommand(command)}
+              >
+                <span className={styles.slashIcon} aria-hidden="true">
+                  {command.icon}
+                </span>
+                <span>{command.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         {suggestionList.length > 0 ? (
           <ul className={styles.autocomplete} aria-label={t("notes.autocompleteLabel")}>
             {suggestionList.map((suggestion) => (

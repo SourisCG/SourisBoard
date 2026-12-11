@@ -76,6 +76,36 @@ function toOutlineItems(
   }));
 }
 
+function slugifyTitle(title: string): string {
+  const slug = title
+    .trim()
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "untitled";
+}
+
+function notePathForTitle(path: string, title: string): string {
+  const folder = path.split(/[\\/]/).slice(0, -1).join("/");
+  const filename = `${slugifyTitle(title)}.md`;
+  return folder ? `${folder}/${filename}` : filename;
+}
+
+function extractNoteTags(content: string): string[] {
+  const tags = new Set<string>();
+  const pattern = /(^|\s)#([\p{L}\p{N}_-]+)/gu;
+  let match = pattern.exec(content);
+  while (match) {
+    if (match[2]) {
+      tags.add(match[2]);
+    }
+    match = pattern.exec(content);
+  }
+  return Array.from(tags);
+}
+
 export interface WorkspaceProps {
   vault: VaultSummary;
   onNewNote?: () => void;
@@ -207,7 +237,8 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     } | null>(null);
     const isNarrow = useMediaQuery("(max-width: 1100px)");
     const isMobile = useMediaQuery("(max-width: 900px)");
-    const [listPanelOpen, setListPanelOpen] = useState(() => !isMobile);
+    const [listPanelOpen, setListPanelOpen] = useState(false);
+    const [titleDraft, setTitleDraft] = useState("");
     const [backlinksOpen, setBacklinksOpen] = useState(false);
     const [blockedSwitch, setBlockedSwitch] = useState<{
       title: string;
@@ -224,12 +255,17 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [favoritePaths, setFavoritePaths] = useState<string[]>([]);
     const [outline, setOutline] = useState<NoteOutlineItem[]>([]);
     const [wordCount, setWordCount] = useState(0);
+    const [noteTags, setNoteTags] = useState<string[]>([]);
 
     useEffect(() => {
       if (isNarrow) {
         setBacklinksOpen(false);
       }
     }, [isNarrow]);
+
+    useEffect(() => {
+      setTitleDraft(activeTitle);
+    }, [activeTitle, activeNote?.path]);
 
     const clearSaveTimer = useCallback(() => {
       if (saveTimerRef.current !== null) {
@@ -430,6 +466,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           }
           setOutline(toOutlineItems(analysis.outline));
           setWordCount(analysis.wordCount);
+          setNoteTags(extractNoteTags(content));
         })
         .catch(() => undefined);
       void parseDrawingReferencesAsync(content)
@@ -898,6 +935,27 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       [applyNote, enqueueSave, refreshTags, selectedPath, t],
     );
 
+    const commitTitle = useCallback(() => {
+      const note = activeNoteRef.current;
+      if (!note) {
+        return;
+      }
+      const next = titleDraft.trim();
+      const current = activeTitleRef.current.trim();
+      if (!next) {
+        setTitleDraft(activeTitleRef.current);
+        return;
+      }
+      if (next === current) {
+        return;
+      }
+      const newPath = notePathForTitle(note.path, next);
+      if (newPath === note.path) {
+        return;
+      }
+      void renameNoteFile(note.path, newPath);
+    }, [renameNoteFile, titleDraft]);
+
     const moveNote = useCallback(
       (path: string, destinationFolder: string) => {
         const base = path.split(/[\\/]/).filter(Boolean).at(-1);
@@ -1140,6 +1198,11 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       setBacklinksNonce((value) => value + 1);
     }, []);
 
+    const activeFolder = activeNote
+      ? activeNote.path.split(/[\\/]/).slice(0, -1).join(" / ")
+      : "";
+    const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
+
     return (
       <main className={styles.workspace}>
         <h1 className="srOnly">{vault.name}</h1>
@@ -1298,31 +1361,66 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
               <div className={styles.contentRow}>
                   <div className={styles.editorScroll}>
                     <div className={styles.editorContainer}>
-                      <NoteEditor
-                        key={`${activeNote.path}:${editorNonce}`}
-                        defaultValue={activeNote.content}
-                        value={activeNote.content}
-                        label={t("notes.editorLabel")}
-                        onChange={handleEditorChange}
-                        onInsertDrawing={openDrawingPicker}
-                        wordCount={wordCount}
-                        suggestions={{
-                          wikilinks: notes.map((note) => note.title),
-                          tags: tags.map((tag) => tag.tag),
-                        }}
-                      />
-                      {drawingReferences.length > 0 ? (
-                        <NoteDrawingReferences
-                          references={drawingReferences}
-                          drawings={drawings}
-                          loading={drawingsLoading}
-                          errorKey={drawingsError}
-                          onEdit={setActiveDrawingPath}
-                          onRetry={() => {
-                            void loadDrawings();
+                      <div className={styles.documentPage}>
+                        <input
+                          type="text"
+                          className={styles.pageTitle}
+                          value={titleDraft}
+                          aria-label={t("notes.pageTitleLabel")}
+                          placeholder={t("notes.untitled")}
+                          spellCheck={false}
+                          onChange={(event) => setTitleDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              commitTitle();
+                            }
+                          }}
+                          onBlur={commitTitle}
+                        />
+                        <div className={styles.metaStrip}>
+                          {activeFolder ? (
+                            <span className={styles.folderBadge}>
+                              {t("notes.pageFolderLabel")}: {activeFolder}
+                            </span>
+                          ) : null}
+                          {noteTags.map((tag) => (
+                            <span key={tag} className={styles.tagPill}>
+                              #{tag}
+                            </span>
+                          ))}
+                          <span className={styles.metaCount}>
+                            {t("notes.wordCount", { count: wordCount })}
+                            <span aria-hidden="true"> · </span>
+                            {t("notes.readingTime", { count: readingMinutes })}
+                          </span>
+                        </div>
+                        <NoteEditor
+                          key={`${activeNote.path}:${editorNonce}`}
+                          defaultValue={activeNote.content}
+                          value={activeNote.content}
+                          label={t("notes.editorLabel")}
+                          onChange={handleEditorChange}
+                          onInsertDrawing={openDrawingPicker}
+                          wordCount={wordCount}
+                          suggestions={{
+                            wikilinks: notes.map((note) => note.title),
+                            tags: tags.map((tag) => tag.tag),
                           }}
                         />
-                      ) : null}
+                        {drawingReferences.length > 0 ? (
+                          <NoteDrawingReferences
+                            references={drawingReferences}
+                            drawings={drawings}
+                            loading={drawingsLoading}
+                            errorKey={drawingsError}
+                            onEdit={setActiveDrawingPath}
+                            onRetry={() => {
+                              void loadDrawings();
+                            }}
+                          />
+                        ) : null}
+                      </div>
                     </div>
                   </div>
                   {backlinksOpen ? (

@@ -139,6 +139,11 @@ const milkdownMocks = vi.hoisted(() => {
       toggleStrongCommand: command("toggleStrongCommand"),
       toggleEmphasisCommand: command("toggleEmphasisCommand"),
       wrapInHeadingCommand: command("wrapInHeadingCommand"),
+      wrapInBulletListCommand: command("wrapInBulletListCommand"),
+      wrapInOrderedListCommand: command("wrapInOrderedListCommand"),
+      wrapInBlockquoteCommand: command("wrapInBlockquoteCommand"),
+      createCodeBlockCommand: command("createCodeBlockCommand"),
+      insertHrCommand: command("insertHrCommand"),
       toggleTaskListCommand: command("toggleTaskListCommand"),
       toggleInlineCodeCommand: command("toggleInlineCodeCommand"),
       turnIntoTextCommand: command("turnIntoTextCommand"),
@@ -160,6 +165,11 @@ vi.mock("@milkdown/kit/preset/commonmark", () => ({
   toggleTaskListCommand: milkdownMocks.commands.toggleTaskListCommand,
   toggleInlineCodeCommand: milkdownMocks.commands.toggleInlineCodeCommand,
   turnIntoTextCommand: milkdownMocks.commands.turnIntoTextCommand,
+  wrapInBulletListCommand: milkdownMocks.commands.wrapInBulletListCommand,
+  wrapInOrderedListCommand: milkdownMocks.commands.wrapInOrderedListCommand,
+  wrapInBlockquoteCommand: milkdownMocks.commands.wrapInBlockquoteCommand,
+  createCodeBlockCommand: milkdownMocks.commands.createCodeBlockCommand,
+  insertHrCommand: milkdownMocks.commands.insertHrCommand,
 }));
 
 vi.mock("@milkdown/kit/preset/gfm", () => ({
@@ -169,6 +179,11 @@ vi.mock("@milkdown/kit/preset/gfm", () => ({
   toggleTaskListCommand: milkdownMocks.commands.toggleTaskListCommand,
   toggleInlineCodeCommand: milkdownMocks.commands.toggleInlineCodeCommand,
   turnIntoTextCommand: milkdownMocks.commands.turnIntoTextCommand,
+  wrapInBulletListCommand: milkdownMocks.commands.wrapInBulletListCommand,
+  wrapInOrderedListCommand: milkdownMocks.commands.wrapInOrderedListCommand,
+  wrapInBlockquoteCommand: milkdownMocks.commands.wrapInBlockquoteCommand,
+  createCodeBlockCommand: milkdownMocks.commands.createCodeBlockCommand,
+  insertHrCommand: milkdownMocks.commands.insertHrCommand,
 }));
 
 function commandKeyOf(value: unknown): unknown {
@@ -195,6 +210,10 @@ function expectCommandDispatched(
 }
 
 function selectionAfter(text: string, caretOffset: number): TextSelection {
+  return selectionRange(text, caretOffset, caretOffset);
+}
+
+function selectionRange(text: string, from: number, to: number): TextSelection {
   const schema = new Schema({
     nodes: {
       doc: { content: "block+" },
@@ -206,7 +225,7 @@ function selectionAfter(text: string, caretOffset: number): TextSelection {
   const doc = schema.node("doc", null, [
     schema.node("paragraph", null, [schema.text(text)]),
   ]);
-  return TextSelection.create(doc, caretOffset + 1);
+  return TextSelection.create(doc, from + 1, to + 1);
 }
 
 function applyReplacement(
@@ -226,6 +245,37 @@ async function waitForInstance(): Promise<InstanceType<typeof crepeMock.FakeCrep
     throw new Error("Crepe instance was not created");
   }
   return instance;
+}
+
+function querySlashMenu(): HTMLElement | null {
+  return (
+    screen.queryByRole("listbox", { name: /slash|command/i }) ??
+    screen.queryByRole("menu", { name: /slash|command/i }) ??
+    screen.queryByRole("listbox") ??
+    screen.queryByRole("menu")
+  );
+}
+
+async function findSlashMenu(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const menu = querySlashMenu();
+    if (!menu) {
+      throw new Error("Slash command menu was not found");
+    }
+    return menu;
+  });
+}
+
+function slashItem(
+  menu: HTMLElement,
+  name: string | RegExp,
+): HTMLElement {
+  const scope = within(menu);
+  return (
+    scope.queryByRole("option", { name }) ??
+    scope.queryByRole("menuitem", { name }) ??
+    scope.getByRole("button", { name })
+  );
 }
 
 beforeEach(async () => {
@@ -359,7 +409,14 @@ describe("NoteEditor", () => {
 
   it("dispatches the real Milkdown command for Bold instead of inserting literal markdown", async () => {
     const user = userEvent.setup();
-    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    render(
+      <NoteEditor
+        defaultValue=""
+        label="Note editor"
+        showToolbar
+        onChange={vi.fn()}
+      />,
+    );
     const instance = await waitForInstance();
     await waitFor(() => {
       expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
@@ -378,7 +435,14 @@ describe("NoteEditor", () => {
 
   it("dispatches the real Milkdown command for Italic instead of inserting literal markdown", async () => {
     const user = userEvent.setup();
-    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    render(
+      <NoteEditor
+        defaultValue=""
+        label="Note editor"
+        showToolbar
+        onChange={vi.fn()}
+      />,
+    );
     const instance = await waitForInstance();
     await waitFor(() => {
       expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
@@ -397,7 +461,14 @@ describe("NoteEditor", () => {
 
   it("dispatches the real Milkdown heading command instead of inserting literal hashes", async () => {
     const user = userEvent.setup();
-    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    render(
+      <NoteEditor
+        defaultValue=""
+        label="Note editor"
+        showToolbar
+        onChange={vi.fn()}
+      />,
+    );
     const instance = await waitForInstance();
     await waitFor(() => {
       expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
@@ -416,7 +487,14 @@ describe("NoteEditor", () => {
 
   it("dispatches the real Milkdown task-list command instead of inserting literal markdown", async () => {
     const user = userEvent.setup();
-    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    render(
+      <NoteEditor
+        defaultValue=""
+        label="Note editor"
+        showToolbar
+        onChange={vi.fn()}
+      />,
+    );
     const instance = await waitForInstance();
     await waitFor(() => {
       expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
@@ -435,7 +513,14 @@ describe("NoteEditor", () => {
 
   it("dispatches the real Milkdown inline-code command instead of inserting literal backticks", async () => {
     const user = userEvent.setup();
-    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    render(
+      <NoteEditor
+        defaultValue=""
+        label="Note editor"
+        showToolbar
+        onChange={vi.fn()}
+      />,
+    );
     const instance = await waitForInstance();
     await waitFor(() => {
       expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
@@ -547,5 +632,129 @@ describe("NoteEditor", () => {
       "Write #tagged then more",
     );
     expect(range.to).toBe("Write #ta".length + 1);
+  });
+
+  it("opens the slash menu at the start of a line and lists every block command", async () => {
+    const text = "/head";
+    render(<NoteEditor defaultValue={text} label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, text.length));
+    });
+
+    const menu = await findSlashMenu();
+    for (const name of [
+      "Heading 1",
+      "Heading 2",
+      "Heading 3",
+      "Checklist",
+      "Bullet list",
+      "Quote",
+      "Code block",
+      "Divider",
+      "Insert drawing",
+    ]) {
+      expect(slashItem(menu, name)).toBeInTheDocument();
+    }
+  });
+
+  it("opens the slash menu after whitespace", async () => {
+    const text = "Some text /head";
+    render(<NoteEditor defaultValue={text} label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, text.length));
+    });
+
+    expect(await findSlashMenu()).toBeInTheDocument();
+  });
+
+  it("applies a slash command with the real Milkdown command and closes the menu", async () => {
+    const user = userEvent.setup();
+    const text = "/head";
+    render(<NoteEditor defaultValue={text} label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, text.length));
+    });
+
+    const menu = await findSlashMenu();
+    await user.click(slashItem(menu, "Heading 1"));
+
+    await waitFor(() => {
+      expectCommandDispatched(milkdownMocks.commands.wrapInHeadingCommand, 1);
+    });
+    expect(milkdownMocks.replaceRange).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(querySlashMenu()).not.toBeInTheDocument();
+    });
+  });
+
+  it("applies the active slash command with Enter and closes the menu", async () => {
+    const text = "/head";
+    render(<NoteEditor defaultValue={text} label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, text.length));
+    });
+
+    const menu = await findSlashMenu();
+    fireEvent.keyDown(menu, { key: "Enter", code: "Enter" });
+
+    await waitFor(() => {
+      expect(milkdownMocks.callCommand).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(querySlashMenu()).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows no static formatting bar by default and reveals a floating toolbar for a text selection", async () => {
+    const text = "Hello world";
+    render(<NoteEditor defaultValue={text} label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+
+    act(() => {
+      instance.emitSelection(selectionRange(text, 0, "Hello".length));
+    });
+
+    const toolbar = await screen.findByRole("toolbar");
+    for (const name of [
+      "Bold",
+      "Italic",
+      /^(Code|Inline code)$/,
+      /^(Heading 2|Heading)$/,
+      /^(Checklist|Task list)$/,
+    ]) {
+      expect(within(toolbar).getByRole("button", { name })).toBeInTheDocument();
+    }
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, 2));
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    });
   });
 });

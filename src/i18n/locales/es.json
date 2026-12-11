@@ -206,7 +206,20 @@
     "wordCount_other": "{{count}} palabras",
     "readingTime_one": "{{count}} min de lectura",
     "readingTime_other": "{{count}} min de lectura",
-    "outline": "Esquema"
+    "outline": "Esquema",
+    "slashMenuLabel": "Insertar bloque",
+    "slashHeading1": "Encabezado 1",
+    "slashHeading2": "Encabezado 2",
+    "slashHeading3": "Encabezado 3",
+    "slashChecklist": "Lista de verificación",
+    "slashBulletList": "Lista con viñetas",
+    "slashOrderedList": "Lista numerada",
+    "slashQuote": "Cita",
+    "slashCodeBlock": "Bloque de código",
+    "slashDivider": "Separador",
+    "pageFolderLabel": "Carpeta",
+    "pageTagsLabel": "Etiquetas",
+    "pageTitleLabel": "Título de la nota"
   },
   "documents": {
     "untitled": "Sin título",
