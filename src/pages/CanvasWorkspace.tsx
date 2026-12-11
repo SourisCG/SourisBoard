@@ -10,6 +10,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
+  Eraser,
   FileText,
   FolderGit2,
   LayoutDashboard,
@@ -21,11 +22,13 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Type,
   X,
 } from "lucide-react";
 import {
   Background,
   BackgroundVariant,
+  ConnectionMode,
   Controls,
   ReactFlow,
   addEdge,
@@ -75,6 +78,8 @@ import { CanvasNodeActionsContext } from "@/components/canvas/CanvasNodeContext"
 import {
   DrawingCanvasNode,
   NoteCanvasNode,
+  TextCanvasNode,
+  TextNodeChangeContext,
   type CanvasFlowNode,
 } from "@/components/canvas/CanvasNodes";
 import { cx } from "@/lib/cx";
@@ -88,6 +93,7 @@ const NODE_HEIGHT = 122;
 const nodeTypes = {
   note: NoteCanvasNode,
   drawing: DrawingCanvasNode,
+  text: TextCanvasNode,
 };
 
 function toFlowNode(record: CanvasNodeRecord): CanvasFlowNode {
@@ -106,13 +112,19 @@ function toFlowEdge(record: CanvasEdgeRecord): Edge {
     id: record.id,
     source: record.source,
     target: record.target,
+    interactionWidth: 24,
   };
 }
 
 function toNodeRecord(node: CanvasFlowNode): CanvasNodeRecord {
   return {
     id: node.id,
-    type: node.type === "drawing" ? "drawing" : "note",
+    type:
+      node.type === "drawing"
+        ? "drawing"
+        : node.type === "text"
+          ? "text"
+          : "note",
     position: { x: node.position.x, y: node.position.y },
     data: node.data,
   };
@@ -557,6 +569,20 @@ export const CanvasWorkspace = forwardRef<
     markDirty();
   }, [markDirty, setEdges, setNodes]);
 
+  const deleteEdge = useCallback(
+    (edgeId: string) => {
+      setEdges((current) => current.filter((edge) => edge.id !== edgeId));
+      selectionRef.current = {
+        nodes: selectionRef.current.nodes,
+        edges: new Set(
+          [...selectionRef.current.edges].filter((id) => id !== edgeId),
+        ),
+      };
+      markDirty();
+    },
+    [markDirty, setEdges],
+  );
+
   const addNote = useCallback(
     (note: FileSummary) => {
       setNodes((current) => {
@@ -596,6 +622,38 @@ export const CanvasWorkspace = forwardRef<
         };
         return [...current, next];
       });
+      markDirty();
+    },
+    [markDirty, setNodes],
+  );
+
+  const addTextCard = useCallback(() => {
+    setNodes((current) => {
+      const next: CanvasFlowNode = {
+        id: createCanvasId("text"),
+        type: "text",
+        position: nodePosition(current.length),
+        initialWidth: 280,
+        initialHeight: 140,
+        data: {
+          label: "",
+          title: t("canvases.textNode", { defaultValue: "Text" }),
+        },
+      };
+      return [...current, next];
+    });
+    markDirty();
+  }, [markDirty, setNodes, t]);
+
+  const updateTextNode = useCallback(
+    (nodeId: string, text: string) => {
+      setNodes((current) =>
+        current.map((node) =>
+          node.id === nodeId
+            ? { ...node, data: { ...node.data, label: text } }
+            : node,
+        ),
+      );
       markDirty();
     },
     [markDirty, setNodes],
@@ -993,7 +1051,7 @@ export const CanvasWorkspace = forwardRef<
                   />
                   <IconButton
                     label={t("canvases.deleteSelection")}
-                    icon={<Trash2 aria-hidden="true" />}
+                    icon={<Eraser aria-hidden="true" />}
                     size="sm"
                     onClick={deleteSelection}
                     disabled={!hasSelection}
@@ -1026,49 +1084,57 @@ export const CanvasWorkspace = forwardRef<
                 ) : (
                   <CanvasNodeActionsContext.Provider value={nodeActions}>
                     <div className={styles.flowArea}>
-                      <ReactFlow
-                        key={activeCanvas.path}
-                        nodes={nodes}
-                        edges={edges}
-                        nodeTypes={nodeTypes}
-                        onNodesChange={handleNodesChange}
-                        onEdgesChange={handleEdgesChange}
-                        onConnect={handleConnect}
-                        onNodeDoubleClick={(_event, node) => openNode(node.id)}
-                        onSelectionChange={handleSelectionChange}
-                        onInit={(instance) => {
-                          flowInstanceRef.current = instance;
-                        }}
-                        fitView
-                        fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-                        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                        minZoom={0.4}
-                        maxZoom={2}
-                        panOnDrag
-                        zoomOnScroll
-                        zoomOnPinch
-                        zoomOnDoubleClick={false}
-                        nodesDraggable
-                        nodesConnectable
-                        elementsSelectable
-                        selectionOnDrag={false}
-                        connectionRadius={28}
-                        connectionLineStyle={{
-                          stroke: "var(--action)",
-                          strokeWidth: 2.4,
-                        }}
-                        deleteKeyCode={["Backspace", "Delete"]}
-                        forceColorMode={theme}
-                        ariaLabelConfig={ariaLabels}
-                      >
-                        <Background
-                          variant={BackgroundVariant.Dots}
-                          gap={22}
-                          size={1.5}
-                          color="var(--border-strong)"
-                        />
-                        <Controls position="bottom-right" showInteractive={false} />
-                      </ReactFlow>
+                      <TextNodeChangeContext.Provider value={updateTextNode}>
+                        <ReactFlow
+                          key={activeCanvas.path}
+                          nodes={nodes}
+                          edges={edges}
+                          nodeTypes={nodeTypes}
+                          onNodesChange={handleNodesChange}
+                          onEdgesChange={handleEdgesChange}
+                          onConnect={handleConnect}
+                          onNodeDoubleClick={(_event, node) => openNode(node.id)}
+                          onEdgeDoubleClick={(_event, edge) => deleteEdge(edge.id)}
+                          onSelectionChange={handleSelectionChange}
+                          onInit={(instance) => {
+                            flowInstanceRef.current = instance;
+                          }}
+                          connectionMode={ConnectionMode.Loose}
+                          proOptions={{ hideAttribution: true }}
+                          fitView
+                          fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+                          defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                          minZoom={0.4}
+                          maxZoom={2}
+                          panOnDrag
+                          zoomOnScroll
+                          zoomOnPinch
+                          zoomOnDoubleClick={false}
+                          nodesDraggable
+                          nodesConnectable
+                          elementsSelectable
+                          selectionOnDrag={false}
+                          connectionRadius={28}
+                          connectionLineStyle={{
+                            stroke: "var(--action)",
+                            strokeWidth: 2.4,
+                          }}
+                          deleteKeyCode={["Backspace", "Delete"]}
+                          forceColorMode={theme}
+                          ariaLabelConfig={ariaLabels}
+                        >
+                          <Background
+                            variant={BackgroundVariant.Dots}
+                            gap={22}
+                            size={1.5}
+                            color="var(--border-strong)"
+                          />
+                          <Controls
+                            position="bottom-right"
+                            showInteractive={false}
+                          />
+                        </ReactFlow>
+                      </TextNodeChangeContext.Provider>
 
                       <div
                         className={styles.canvasToolbar}
@@ -1094,6 +1160,18 @@ export const CanvasWorkspace = forwardRef<
                         <button
                           type="button"
                           className={styles.toolButton}
+                          onClick={addTextCard}
+                        >
+                          <Type aria-hidden="true" />
+                          <span>
+                            {t("canvases.addTextCard", {
+                              defaultValue: "Add text card",
+                            })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.toolButton}
                           onClick={fitCanvas}
                           disabled={nodes.length === 0}
                         >
@@ -1109,7 +1187,12 @@ export const CanvasWorkspace = forwardRef<
                       {nodes.length === 0 ? (
                         <div className={styles.canvasEmpty}>
                           <div className={styles.canvasEmptyCard}>
-                            <BrandArt size="sm" />
+                            <span
+                              className={styles.canvasEmptyIcon}
+                              aria-hidden="true"
+                            >
+                              <LayoutDashboard />
+                            </span>
                             <h3>{t("canvases.emptyCanvasTitle")}</h3>
                             <p>{t("canvases.emptyCanvasBody")}</p>
                             <div className={styles.canvasEmptyActions}>

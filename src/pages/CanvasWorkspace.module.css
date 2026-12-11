@@ -253,24 +253,34 @@
 }
 
 .flowArea :global(.react-flow__handle) {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border: 2px solid var(--bg-surface);
+  border-radius: var(--radius-full);
   background: var(--action);
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--action) 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--action) 45%, transparent);
+  z-index: 2;
   transition:
-    transform var(--motion-fast) var(--ease-out),
-    background-color var(--motion-fast) var(--ease-out);
+    background-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+}
+
+.flowArea :global(.react-flow__handle::after) {
+  position: absolute;
+  inset: -8px;
+  content: "";
+  border-radius: var(--radius-full);
 }
 
 .flowArea :global(.react-flow__handle:hover),
 .flowArea :global(.react-flow__handle.connectingto) {
   background: var(--accent-secondary);
-  transform: scale(1.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-secondary) 45%, transparent);
 }
 
 .flowArea :global(.react-flow__node) {
   border-radius: var(--radius-lg);
+  isolation: isolate;
 }
 
 .flowArea :global(.react-flow__node:focus-visible) {
@@ -443,6 +453,21 @@
   box-shadow: var(--shadow-lg);
   text-align: center;
   pointer-events: auto;
+}
+
+.canvasEmptyIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-xl);
+  background: var(--gradient-brand-soft);
+  color: var(--action-text);
+}
+
+.canvasEmptyIcon svg {
+  width: 20px;
+  height: 20px;
 }
 
 .canvasEmptyCard h3 {

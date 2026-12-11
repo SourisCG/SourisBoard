@@ -1,20 +1,56 @@
-import { useContext } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Node, NodeProps } from "@xyflow/react";
 import { Handle, Position } from "@xyflow/react";
-import { ExternalLink, FileText, PenTool } from "lucide-react";
+import { ExternalLink, FileText, PenTool, Type } from "lucide-react";
 import type { CanvasNodeData } from "@/lib/canvasScene";
 import { cx } from "@/lib/cx";
 import { CanvasNodeActionsContext } from "./CanvasNodeContext";
 import styles from "./CanvasNodes.module.css";
 
-export type CanvasFlowNode = Node<CanvasNodeData, "note" | "drawing">;
+export type CanvasFlowNode = Node<CanvasNodeData, "note" | "drawing" | "text">;
+
+export type TextNodeChangeHandler = (nodeId: string, text: string) => void;
+
+export const TextNodeChangeContext =
+  createContext<TextNodeChangeHandler | null>(null);
 
 function nodeLabel(data: CanvasNodeData): string {
   return (
     (typeof data.title === "string" && data.title.trim()) ||
     (typeof data.label === "string" && data.label.trim()) ||
     ""
+  );
+}
+
+function NodeHandles({ isConnectable }: { isConnectable?: boolean }) {
+  return (
+    <>
+      <Handle
+        id="top"
+        type="target"
+        position={Position.Top}
+        isConnectable={isConnectable}
+      />
+      <Handle
+        id="right"
+        type="source"
+        position={Position.Right}
+        isConnectable={isConnectable}
+      />
+      <Handle
+        id="bottom"
+        type="source"
+        position={Position.Bottom}
+        isConnectable={isConnectable}
+      />
+      <Handle
+        id="left"
+        type="target"
+        position={Position.Left}
+        isConnectable={isConnectable}
+      />
+    </>
   );
 }
 
@@ -40,7 +76,7 @@ function NodeShell({
 
   return (
     <div className={cx(styles.node, styles[kind], selected && styles.selected)}>
-      <Handle type="target" position={Position.Left} isConnectable={isConnectable} />
+      <NodeHandles isConnectable={isConnectable} />
       <div className={styles.header}>
         <span className={styles.kind}>
           {kind === "note" ? (
@@ -69,7 +105,48 @@ function NodeShell({
           {data.path}
         </span>
       ) : null}
-      <Handle type="source" position={Position.Right} isConnectable={isConnectable} />
+    </div>
+  );
+}
+
+export function TextCanvasNode({
+  id,
+  data,
+  selected,
+  isConnectable,
+}: NodeProps<CanvasFlowNode>) {
+  const { t } = useTranslation();
+  const onTextChange = useContext(TextNodeChangeContext);
+  const stored = typeof data.label === "string" ? data.label : "";
+  const [value, setValue] = useState(stored);
+
+  useEffect(() => {
+    setValue(stored);
+  }, [stored]);
+
+  return (
+    <div className={cx(styles.node, styles.text, selected && styles.selected)}>
+      <NodeHandles isConnectable={isConnectable} />
+      <div className={styles.header}>
+        <span className={styles.kind}>
+          <Type aria-hidden="true" />
+          {t("canvases.textNode", { defaultValue: "Text" })}
+        </span>
+      </div>
+      <textarea
+        className={cx(styles.textArea, "nodrag", "nopan")}
+        aria-label={t("canvases.textNode", { defaultValue: "Text" })}
+        placeholder={t("canvases.textNode", { defaultValue: "Text" })}
+        value={value}
+        rows={3}
+        onChange={(event) => {
+          const next = event.target.value;
+          setValue(next);
+          onTextChange?.(id, next);
+        }}
+        onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      />
     </div>
   );
 }

@@ -742,6 +742,53 @@ impl FileDocumentService {
         })
     }
 
+    /// Atomically moves a drawing or canvas document inside its service
+    /// directory.
+    ///
+    /// The source must exist, the target must use this service's full
+    /// extension, and existing targets are never overwritten. Returns the
+    /// document with refreshed title/hash/mtime metadata.
+    pub fn rename_document(
+        &self,
+        old_path: &str,
+        new_path: &str,
+    ) -> Result<FileDocument, DocumentError> {
+        let (_, _, source) = self.existing_document(old_path)?;
+        let new_relative = self.normalize_document_path(new_path)?;
+        let target = self.root.join(&new_relative);
+
+        match fs::symlink_metadata(&target) {
+            Ok(_) => {
+                return Err(DocumentError::InvalidName {
+                    reason: format!("target already exists: {new_relative}"),
+                });
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(map_io(error, &target)),
+        }
+
+        let destination = self.write_target(&new_relative)?;
+        fs::rename(&source, &destination).map_err(|error| map_io(error, &source))?;
+
+        let bytes = fs::read(&destination).map_err(|error| map_io(error, &destination))?;
+        let content = String::from_utf8(bytes).map_err(|error| DocumentError::InvalidContent {
+            reason: format!("document is not valid UTF-8: {error}"),
+        })?;
+        let metadata = fs::metadata(&destination).map_err(|error| map_io(error, &destination))?;
+        let title = self
+            .kind
+            .title_from_file_name(file_name_of(&new_relative))
+            .unwrap_or_else(|| file_name_of(&new_relative).to_owned());
+
+        Ok(FileDocument {
+            path: new_relative,
+            title,
+            hash: hash_content(&content),
+            content,
+            mtime: modified_millis(&metadata),
+        })
+    }
+
     /// Reads a document by vault-relative path or bare file name.
     pub fn read_document(&self, path: &str) -> Result<FileDocument, DocumentError> {
         let (relative, _, resolved) = self.existing_document(path)?;

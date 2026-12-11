@@ -17,8 +17,17 @@ import { CanvasWorkspace } from "@/pages/CanvasWorkspace";
 import { DriveWorkspace } from "@/pages/DriveWorkspace";
 import { GraphWorkspace } from "@/pages/GraphWorkspace";
 import { UiLab } from "@/pages/UiLab";
-import type { OpenDocumentRequest } from "@/lib/documents";
-import { LoaderCircle, Star, Tag, X } from "lucide-react";
+import { Collections } from "@/pages/Collections";
+import { CommandPalette } from "@/components/CommandPalette";
+import {
+  canvasesApi,
+  drawingsApi,
+  type FileSummary,
+  type OpenDocumentRequest,
+} from "@/lib/documents";
+import { noteErrorKey, notesApi, type NoteSummary } from "@/lib/notes";
+import { hydrateCollabSettingsFromBackend } from "@/lib/collabSettings";
+import { LoaderCircle, X } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { useTheme } from "@/lib/theme";
 import {
@@ -95,6 +104,14 @@ export function App() {
   );
   const [drawingOpenRequest, setDrawingOpenRequest] =
     useState<OpenDocumentRequest | null>(null);
+  const [canvasOpenRequest, setCanvasOpenRequest] =
+    useState<OpenDocumentRequest | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteNotes, setPaletteNotes] = useState<NoteSummary[]>([]);
+  const [paletteDrawings, setPaletteDrawings] = useState<FileSummary[]>([]);
+  const [paletteCanvases, setPaletteCanvases] = useState<FileSummary[]>([]);
+  const [paletteLoading, setPaletteLoading] = useState(false);
+  const [paletteError, setPaletteError] = useState<string | null>(null);
   const notesRef = useRef<DocumentWorkspaceHandle>(null);
   const drawingsRef = useRef<DocumentWorkspaceHandle>(null);
   const canvasesRef = useRef<DocumentWorkspaceHandle>(null);
@@ -170,7 +187,68 @@ export function App() {
   useEffect(() => {
     setNoteOpenRequest(null);
     setDrawingOpenRequest(null);
+    setCanvasOpenRequest(null);
   }, [activeVault?.id, activeVault?.path]);
+
+  useEffect(() => {
+    if (!isTauri) {
+      return;
+    }
+    void hydrateCollabSettingsFromBackend().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      if (target.closest('input, textarea, [contenteditable="true"]')) {
+        return;
+      }
+      event.preventDefault();
+    };
+    document.addEventListener("contextmenu", handler);
+    return () => document.removeEventListener("contextmenu", handler);
+  }, []);
+
+  useEffect(() => {
+    if (!paletteOpen || !activeVault) {
+      return;
+    }
+    let cancelled = false;
+    setPaletteLoading(true);
+    setPaletteError(null);
+    void Promise.allSettled([
+      notesApi.listNotes(),
+      drawingsApi.listDrawings(),
+      canvasesApi.listCanvases(),
+    ]).then(([notesResult, drawingsResult, canvasesResult]) => {
+      if (cancelled) {
+        return;
+      }
+      if (notesResult.status === "fulfilled") {
+        setPaletteNotes(notesResult.value);
+      }
+      if (drawingsResult.status === "fulfilled") {
+        setPaletteDrawings(drawingsResult.value);
+      }
+      if (canvasesResult.status === "fulfilled") {
+        setPaletteCanvases(canvasesResult.value);
+      }
+      const failure = [notesResult, drawingsResult, canvasesResult].find(
+        (result) => result.status === "rejected",
+      );
+      if (failure && failure.status === "rejected") {
+        const key = noteErrorKey(failure.reason);
+        setPaletteError(key === "notTauri" ? null : key);
+      }
+      setPaletteLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [paletteOpen, activeVault]);
 
   const flushSection = useCallback(async (target: SidebarSection) => {
     if (target === "notes") {
@@ -432,6 +510,27 @@ export function App() {
     [nextOpenRequest],
   );
 
+  const handleOpenCanvasFromPalette = useCallback(
+    (path: string, title: string) => {
+      setCanvasOpenRequest(nextOpenRequest(path, title));
+      setSection("canvases");
+    },
+    [nextOpenRequest],
+  );
+
+  const handlePaletteCreateNote = useCallback(() => {
+    setSection("notes");
+    setNewNoteRequest((value) => value + 1);
+  }, []);
+
+  const handlePaletteCreateDrawing = useCallback(() => {
+    setSection("drawings");
+  }, []);
+
+  const handlePaletteCreateCanvas = useCallback(() => {
+    setSection("canvases");
+  }, []);
+
   const noticeIsError = Boolean(activeVault && error);
   const noticeVisible = Boolean(successKey || noticeIsError);
 
@@ -505,6 +604,7 @@ export function App() {
                 key={`${activeVault.id}:${activeVault.path}`}
                 ref={canvasesRef}
                 vault={activeVault}
+                openRequest={canvasOpenRequest}
                 onOpenNote={handleOpenNoteFromCanvas}
                 onOpenDrawing={handleOpenDrawingFromCanvas}
               />
@@ -517,7 +617,11 @@ export function App() {
                 onOpenNote={handleOpenNoteFromCanvas}
               />
             ) : section === "favorites" || section === "tags" ? (
-              <CollectionPlaceholder section={section} />
+              <Collections
+                vault={activeVault}
+                section={section}
+                onOpenNote={handleOpenNoteFromCanvas}
+              />
             ) : (
               <Workspace
                 key={`${activeVault.id}:${activeVault.path}`}
@@ -575,22 +679,22 @@ export function App() {
         theme={preference}
         onThemeChange={setPreference}
       />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        notes={paletteNotes}
+        drawings={paletteDrawings}
+        canvases={paletteCanvases}
+        loading={paletteLoading}
+        errorKey={paletteError}
+        onOpenNote={handleOpenNoteFromCanvas}
+        onOpenDrawing={handleOpenDrawingFromCanvas}
+        onOpenCanvas={handleOpenCanvasFromPalette}
+        onCreateNote={handlePaletteCreateNote}
+        onCreateDrawing={handlePaletteCreateDrawing}
+        onCreateCanvas={handlePaletteCreateCanvas}
+        onNavigate={handleNavigate}
+      />
     </div>
-  );
-}
-
-function CollectionPlaceholder({ section }: { section: "favorites" | "tags" }) {
-  const { t } = useTranslation();
-  const Icon = section === "favorites" ? Star : Tag;
-
-  return (
-    <main className={styles.collection} aria-labelledby="collection-title">
-      <span className={styles.collectionIcon} aria-hidden="true">
-        <Icon />
-      </span>
-      <h1 id="collection-title">{t(`${section}.title`)}</h1>
-      <h2>{t(`${section}.emptyTitle`)}</h2>
-      <p>{t(`${section}.emptyBody`)}</p>
-    </main>
   );
 }

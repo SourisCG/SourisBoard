@@ -60,6 +60,13 @@ export function deleteDrawing(path: string): Promise<void> {
   return invoke<void>("delete_drawing", { path });
 }
 
+export function renameDrawing(
+  oldPath: string,
+  newPath: string,
+): Promise<FileDocument> {
+  return invoke<FileDocument>("rename_drawing", { oldPath, newPath });
+}
+
 export function listCanvases(): Promise<FileSummary[]> {
   return invoke<FileSummary[]>("list_canvases");
 }
@@ -88,12 +95,20 @@ export function deleteCanvas(path: string): Promise<void> {
   return invoke<void>("delete_canvas", { path });
 }
 
+export function renameCanvas(
+  oldPath: string,
+  newPath: string,
+): Promise<FileDocument> {
+  return invoke<FileDocument>("rename_canvas", { oldPath, newPath });
+}
+
 export const drawingsApi = {
   listDrawings,
   createDrawing,
   readDrawing,
   saveDrawing,
   deleteDrawing,
+  renameDrawing,
 };
 
 export const canvasesApi = {
@@ -102,6 +117,7 @@ export const canvasesApi = {
   readCanvas,
   saveCanvas,
   deleteCanvas,
+  renameCanvas,
 };
 
 const DOCUMENT_ERROR_KEYS: Record<string, string> = {

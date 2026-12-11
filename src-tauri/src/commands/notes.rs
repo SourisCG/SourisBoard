@@ -91,6 +91,49 @@ fn delete_note_in(active: &mut ActiveVault, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn rename_note_in(
+    active: &mut ActiveVault,
+    old_path: &str,
+    new_path: &str,
+) -> Result<NoteFileDto, String> {
+    let file = active
+        .notes
+        .rename_note(old_path, new_path)
+        .map_err(note_error)?;
+    let parsed = parse_note(&note_stem(&file.path), &file.content);
+    active
+        .index
+        .rename_note(old_path, &file.path, &parsed, &file.hash, file.mtime)
+        .map_err(index_error)?;
+    Ok(NoteFileDto {
+        path: file.path,
+        title: parsed.title,
+        content: file.content,
+        hash: file.hash,
+        mtime: file.mtime,
+    })
+}
+
+fn create_note_folder_in(active: &mut ActiveVault, folder: Option<&str>) -> Result<String, String> {
+    active.notes.create_folder(folder).map_err(note_error)
+}
+
+fn list_favorites_from(active: &mut ActiveVault) -> Result<Vec<String>, String> {
+    active.index.list_favorites().map_err(index_error)
+}
+
+fn toggle_favorite_in(active: &mut ActiveVault, path: &str) -> Result<bool, String> {
+    active.index.toggle_favorite(path).map_err(index_error)
+}
+
+fn list_notes_by_tag_in(
+    active: &mut ActiveVault,
+    tag: &str,
+) -> Result<Vec<NoteSummaryDto>, String> {
+    let notes = active.index.list_notes_by_tag(tag).map_err(index_error)?;
+    Ok(notes.into_iter().map(NoteSummaryDto::from).collect())
+}
+
 fn search_notes_in(
     active: &mut ActiveVault,
     query: &str,
@@ -247,6 +290,53 @@ pub(crate) async fn save_note(
 pub(crate) async fn delete_note(path: String, state: State<'_, AppState>) -> Result<(), String> {
     let state = state.inner().clone();
     run_blocking(move || state.with_active(|active| delete_note_in(active, &path))).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) async fn rename_note(
+    old_path: String,
+    new_path: String,
+    state: State<'_, AppState>,
+) -> Result<NoteFileDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || state.with_active(|active| rename_note_in(active, &old_path, &new_path)))
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn create_note_folder(
+    folder: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| create_note_folder_in(active, folder.as_deref()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_favorites(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || state.with_active(list_favorites_from)).await
+}
+
+#[tauri::command]
+pub(crate) async fn toggle_favorite(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let state = state.inner().clone();
+    run_blocking(move || state.with_active(|active| toggle_favorite_in(active, &path))).await
+}
+
+#[tauri::command]
+pub(crate) async fn list_notes_by_tag(
+    tag: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<NoteSummaryDto>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || state.with_active(|active| list_notes_by_tag_in(active, &tag))).await
 }
 
 #[tauri::command]

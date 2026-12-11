@@ -88,3 +88,83 @@
     padding: var(--space-4) var(--space-4) var(--space-10);
   }
 }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.toolButton {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.toolButton:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.toolButton svg {
+  width: 15px;
+  height: 15px;
+}
+
+.editorArea {
+  position: relative;
+}
+
+.autocomplete {
+  position: absolute;
+  bottom: var(--space-6);
+  left: var(--space-8);
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-height: 220px;
+  margin: 0;
+  padding: var(--space-1);
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.autocompleteItem {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.autocompleteItem:hover {
+  background: var(--bg-hover);
+}
+
+.wordCount {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3) 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+}
+
+.wordCountDivider {
+  opacity: 0.6;
+}

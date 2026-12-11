@@ -69,6 +69,19 @@ fn delete_document_in(
     Ok(())
 }
 
+fn rename_document_in(
+    active: &mut ActiveVault,
+    kind: DocumentKind,
+    old_path: &str,
+    new_path: &str,
+) -> Result<FileDocumentDto, String> {
+    let document = active
+        .documents(kind)
+        .rename_document(old_path, new_path)
+        .map_err(document_error)?;
+    Ok(FileDocumentDto::from(document))
+}
+
 #[tauri::command]
 pub(crate) fn parse_canvas_scene(content: String) -> Option<CanvasSceneDto> {
     souris_core::parse_canvas_scene(&content).map(CanvasSceneDto::from)
@@ -170,6 +183,21 @@ pub(crate) async fn delete_drawing(path: String, state: State<'_, AppState>) -> 
     .await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) async fn rename_drawing(
+    old_path: String,
+    new_path: String,
+    state: State<'_, AppState>,
+) -> Result<FileDocumentDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            rename_document_in(active, DocumentKind::Drawing, &old_path, &new_path)
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn list_canvases(
     state: State<'_, AppState>,
@@ -232,6 +260,21 @@ pub(crate) async fn delete_canvas(path: String, state: State<'_, AppState>) -> R
     let state = state.inner().clone();
     run_blocking(move || {
         state.with_active(|active| delete_document_in(active, DocumentKind::Canvas, &path))
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) async fn rename_canvas(
+    old_path: String,
+    new_path: String,
+    state: State<'_, AppState>,
+) -> Result<FileDocumentDto, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            rename_document_in(active, DocumentKind::Canvas, &old_path, &new_path)
+        })
     })
     .await
 }

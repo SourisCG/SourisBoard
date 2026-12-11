@@ -7,6 +7,10 @@ import type * as NotesModule from "@/lib/notes";
 import type { NoteSummary } from "@/lib/notes";
 import type { VaultSummary } from "@/lib/tauri";
 import i18n from "@/i18n";
+import {
+  DrawingCanvasNode,
+  NoteCanvasNode,
+} from "@/components/canvas/CanvasNodes";
 import { CanvasWorkspace } from "./CanvasWorkspace";
 
 interface MockNode {
@@ -184,16 +188,36 @@ vi.mock("@xyflow/react", async () => {
     );
   }
 
+  function Handle(props: { type?: string; position?: string }) {
+    return React.createElement("div", {
+      "data-testid": `handle-${props.type ?? "unknown"}-${props.position ?? "unknown"}`,
+    });
+  }
+
   return {
     ReactFlow,
     Background: () => null,
     BackgroundVariant: { Dots: "dots" },
     Controls: () => null,
+    Handle,
+    Position: {
+      Top: "top",
+      Right: "right",
+      Bottom: "bottom",
+      Left: "left",
+    },
+    ConnectionMode: {
+      Strict: "strict",
+      Loose: "loose",
+    },
     addEdge: (edge: MockEdge, edges: MockEdge[]) => [...edges, edge],
     useNodesState,
     useEdgesState,
   };
 });
+
+const NODE_WIDTH_FOR_TEST = 264;
+const NODE_HEIGHT_FOR_TEST = 122;
 
 const vault: VaultSummary = {
   id: "vault-1",
@@ -653,5 +677,82 @@ describe("CanvasWorkspace", () => {
     expect(
       screen.getByRole("region", { name: "Editor de lienzo" }),
     ).toBeInTheDocument();
+  });
+
+  it("renders four connection handles on every card side", () => {
+    const nodeProps = {
+      id: "node-1",
+      type: "note",
+      data: { label: "Alpha", title: "Alpha", path: "notes/alpha.md" },
+      selected: false,
+      isConnectable: true,
+      positionAbsoluteX: 0,
+      positionAbsoluteY: 0,
+      zIndex: 0,
+      dragging: false,
+      draggable: true,
+      selectable: true,
+      deletable: true,
+      sourcePosition: "right",
+      targetPosition: "left",
+      width: NODE_WIDTH_FOR_TEST,
+      height: NODE_HEIGHT_FOR_TEST,
+    };
+
+    function handleSides(): string[] {
+      return screen
+        .getAllByTestId(/^handle-/)
+        .map((handle) => handle.getAttribute("data-testid")?.split("-").at(-1) ?? "")
+        .sort();
+    }
+
+    const note = render(
+      <NoteCanvasNode
+        {...(nodeProps as unknown as Parameters<typeof NoteCanvasNode>[0])}
+      />,
+    );
+    expect(handleSides()).toEqual(["bottom", "left", "right", "top"]);
+    note.unmount();
+
+    render(
+      <DrawingCanvasNode
+        {...(nodeProps as unknown as Parameters<typeof DrawingCanvasNode>[0])}
+      />,
+    );
+    expect(handleSides()).toEqual(["bottom", "left", "right", "top"]);
+  });
+
+  it("uses loose connections and creates text cards", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openCanvas(user);
+
+    expect(flowMock.latest?.connectionMode).toBe("loose");
+
+    await user.click(screen.getByRole("button", { name: "Add text card" }));
+
+    await waitFor(() => {
+      expect(flowMock.latest?.nodes.some((node) => node.type === "text")).toBe(
+        true,
+      );
+    });
+  });
+
+  it("keeps selection deletion visually distinct from canvas deletion", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openCanvas(user);
+
+    const selectionDelete = screen.getByRole("button", {
+      name: "Delete selected nodes and edges",
+    });
+    const canvasDelete = screen.getByRole("button", { name: "Delete canvas" });
+
+    expect(selectionDelete.querySelector("svg")?.getAttribute("class") ?? "").not.toContain(
+      "lucide-trash2",
+    );
+    expect(canvasDelete.querySelector("svg")?.getAttribute("class") ?? "").toContain(
+      "lucide-trash2",
+    );
   });
 });

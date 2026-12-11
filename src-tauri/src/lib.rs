@@ -6,6 +6,7 @@ mod commands;
 mod drive;
 mod dto;
 mod state;
+mod watcher;
 
 pub(crate) use crate::state::AppState;
 
@@ -33,7 +34,9 @@ pub fn run() {
             if let Some(summary) = state.restore_active() {
                 eprintln!("restored active vault: {}", summary.path);
             }
+            let watcher_state = state.clone();
             app.manage(state);
+            watcher::spawn(app.handle().clone(), watcher_state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -49,16 +52,23 @@ pub fn run() {
             commands::notes::read_note,
             commands::notes::save_note,
             commands::notes::delete_note,
+            commands::notes::rename_note,
+            commands::notes::create_note_folder,
+            commands::notes::list_favorites,
+            commands::notes::toggle_favorite,
+            commands::notes::list_notes_by_tag,
             commands::documents::list_drawings,
             commands::documents::create_drawing,
             commands::documents::read_drawing,
             commands::documents::save_drawing,
             commands::documents::delete_drawing,
+            commands::documents::rename_drawing,
             commands::documents::list_canvases,
             commands::documents::create_canvas,
             commands::documents::read_canvas,
             commands::documents::save_canvas,
             commands::documents::delete_canvas,
+            commands::documents::rename_canvas,
             commands::documents::parse_canvas_scene,
             commands::documents::serialize_canvas_scene,
             commands::documents::parse_drawing_scene,

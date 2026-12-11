@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
-  WheelEvent as ReactWheelEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,11 +18,13 @@ import {
 } from "lucide-react";
 import type { VaultSummary } from "@/lib/tauri";
 import {
+  getGraphLayout,
   graphApi,
   graphErrorKey,
   graphNodeRadius,
   layoutGraph,
   type GraphData,
+  type GraphLayout,
 } from "@/lib/graph";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
@@ -62,6 +63,7 @@ function clamp(value: number, minimum: number, maximum: number): number {
 export function GraphWorkspace({ vault, onOpenNote }: GraphWorkspaceProps) {
   const { t } = useTranslation();
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const wheelTargetRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<GraphDrag | null>(null);
   const loadTokenRef = useRef(0);
 
@@ -134,13 +136,30 @@ export function GraphWorkspace({ vault, onOpenNote }: GraphWorkspaceProps) {
     );
   }, [graph, visibleIds]);
 
-  const positions = useMemo(
-    () =>
-      graph
-        ? layoutGraph(graph.nodes, graph.edges)
-        : new Map<string, { x: number; y: number }>(),
-    [graph],
-  );
+  const [positions, setPositions] = useState<GraphLayout>(() => new Map());
+
+  useEffect(() => {
+    if (!graph) {
+      setPositions(new Map());
+      return;
+    }
+    let cancelled = false;
+    setPositions(layoutGraph(graph.nodes, graph.edges));
+    void getGraphLayout(graph.nodes, graph.edges)
+      .then((layout) => {
+        if (!cancelled) {
+          setPositions(layout);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPositions(layoutGraph(graph.nodes, graph.edges));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [graph]);
 
   const degrees = useMemo(() => {
     const counts = new Map<string, number>();
@@ -190,30 +209,43 @@ export function GraphWorkspace({ vault, onOpenNote }: GraphWorkspaceProps) {
     setView({ scale: 1, x: 0, y: 0 });
   }, []);
 
-  const handleWheel = useCallback(
-    (event: ReactWheelEvent<SVGSVGElement>) => {
-      if (!graph || graph.nodes.length === 0) {
-        return;
+  const handleWheel = useCallback((event: WheelEvent) => {
+    const svg = svgRef.current;
+    const rect = svg?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    event.preventDefault();
+    const cursorX = ((event.clientX - rect.left) / rect.width) * VIEW_WIDTH;
+    const cursorY = ((event.clientY - rect.top) / rect.height) * VIEW_HEIGHT;
+    const factor = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+    setView((current) => {
+      const nextScale = clamp(current.scale * factor, MIN_ZOOM, MAX_ZOOM);
+      if (nextScale === current.scale) {
+        return current;
       }
-      const svg = svgRef.current;
-      const rect = svg?.getBoundingClientRect();
-      if (!rect || rect.width <= 0 || rect.height <= 0) {
-        return;
+      const ratio = nextScale / current.scale;
+      return {
+        scale: nextScale,
+        x: cursorX - (cursorX - current.x) * ratio,
+        y: cursorY - (cursorY - current.y) * ratio,
+      };
+    });
+  }, []);
+
+  const setSvgRef = useCallback(
+    (node: SVGSVGElement | null) => {
+      if (wheelTargetRef.current) {
+        wheelTargetRef.current.removeEventListener("wheel", handleWheel);
+        wheelTargetRef.current = null;
       }
-      const cursorX = ((event.clientX - rect.left) / rect.width) * VIEW_WIDTH;
-      const cursorY = ((event.clientY - rect.top) / rect.height) * VIEW_HEIGHT;
-      const factor = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
-      setView((current) => {
-        const nextScale = clamp(current.scale * factor, MIN_ZOOM, MAX_ZOOM);
-        const ratio = nextScale / current.scale;
-        return {
-          scale: nextScale,
-          x: cursorX - (cursorX - current.x) * ratio,
-          y: cursorY - (cursorY - current.y) * ratio,
-        };
-      });
+      svgRef.current = node;
+      if (node) {
+        node.addEventListener("wheel", handleWheel, { passive: false });
+        wheelTargetRef.current = node;
+      }
     },
-    [graph],
+    [handleWheel],
   );
 
   const handlePointerDown = useCallback(
@@ -432,12 +464,11 @@ export function GraphWorkspace({ vault, onOpenNote }: GraphWorkspaceProps) {
           </div>
         ) : (
           <svg
-            ref={svgRef}
+            ref={setSvgRef}
             className={styles.canvas}
             viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
             role="group"
             aria-label={t("graph.canvasLabel")}
-            onWheel={handleWheel}
           >
             <rect
               className={styles.panSurface}
@@ -522,6 +553,11 @@ export function GraphWorkspace({ vault, onOpenNote }: GraphWorkspaceProps) {
                       <title>
                         {t("graph.openNoteNamed", { title: node.title })}
                       </title>
+                      <circle
+                        r={radius + 10}
+                        className={styles.nodeHit}
+                        aria-hidden="true"
+                      />
                       <circle r={radius} className={styles.nodeCircle} />
                       <text
                         x={radius + 8}

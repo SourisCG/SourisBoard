@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
 use crate::markdown::{parse_note, LinkKind, ParsedNote};
-use crate::notes::{hash_note_bytes, normalize_note_bytes};
+use crate::notes::{hash_note_bytes, normalize_note_bytes, NoteSummary};
 
 /// Current on-disk index schema version.
 pub const INDEX_SCHEMA_VERSION: i64 = 1;
@@ -68,6 +68,10 @@ CREATE TABLE IF NOT EXISTS headings (
     level INTEGER NOT NULL,
     text TEXT NOT NULL,
     PRIMARY KEY (note_path, position)
+);
+
+CREATE TABLE IF NOT EXISTS favorites (
+    path TEXT NOT NULL PRIMARY KEY
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -418,6 +422,179 @@ impl VaultIndex {
         transaction.commit()?;
 
         Ok(existed)
+    }
+
+    /// Toggles a vault-relative path in the per-vault favorites table.
+    ///
+    /// Returns `true` when the path is now favorited and `false` when it was
+    /// removed. Favorites live in the index SQLite file outside the vault and
+    /// are never cleared by [`VaultIndex::rebuild`].
+    pub fn toggle_favorite(&mut self, relative_path: &str) -> Result<bool, IndexError> {
+        let path = normalize_index_path(relative_path);
+        let transaction = self.connection.transaction()?;
+        let exists = transaction
+            .query_row("SELECT 1 FROM favorites WHERE path = ?1", [&path], |_| {
+                Ok(())
+            })
+            .optional()?
+            .is_some();
+
+        if exists {
+            transaction.execute("DELETE FROM favorites WHERE path = ?1", [&path])?;
+            transaction.commit()?;
+            Ok(false)
+        } else {
+            transaction.execute("INSERT OR IGNORE INTO favorites(path) VALUES (?1)", [&path])?;
+            transaction.commit()?;
+            Ok(true)
+        }
+    }
+
+    /// Returns favorited vault-relative paths in deterministic sorted order.
+    pub fn list_favorites(&self) -> Result<Vec<String>, IndexError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT path FROM favorites ORDER BY path")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+
+        let mut favorites = Vec::new();
+        for row in rows {
+            favorites.push(row?);
+        }
+        Ok(favorites)
+    }
+
+    /// Returns notes carrying `tag`, matched case-insensitively by body
+    /// `#tag` or frontmatter `tags:` entries, ordered by path.
+    pub fn list_notes_by_tag(&self, tag: &str) -> Result<Vec<NoteSummary>, IndexError> {
+        let tag = tag.trim().trim_start_matches('#').to_lowercase();
+        if tag.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut statement = self.connection.prepare(
+            "SELECT notes.path, notes.title, notes.hash, notes.mtime \
+             FROM tags \
+             JOIN notes ON notes.path = tags.note_path \
+             WHERE lower(tags.tag) = ?1 \
+             ORDER BY notes.path",
+        )?;
+        let rows = statement.query_map([&tag], |row| {
+            Ok(NoteSummary {
+                path: row.get(0)?,
+                title: row.get(1)?,
+                hash: row.get(2)?,
+                mtime: row.get(3)?,
+            })
+        })?;
+
+        let mut notes = Vec::new();
+        for row in rows {
+            notes.push(row?);
+        }
+        Ok(notes)
+    }
+
+    /// Re-points an already indexed note from `old_path` to `new_path`.
+    ///
+    /// Tags, aliases, headings, links, and favorite state move with the note,
+    /// FTS5 rows are refreshed, and link resolution is recomputed.
+    pub fn rename_note(
+        &mut self,
+        old_path: &str,
+        new_path: &str,
+        parsed: impl Borrow<ParsedNote>,
+        hash: &str,
+        mtime: i64,
+    ) -> Result<(), IndexError> {
+        let old = normalize_index_path(old_path);
+        let new = normalize_index_path(new_path);
+        let parsed = parsed.borrow();
+        let transaction = self.connection.transaction()?;
+
+        transaction.execute(
+            "UPDATE links SET target_path = NULL WHERE target_path = ?1",
+            [&old],
+        )?;
+        transaction.execute("DELETE FROM links WHERE src_path = ?1", [&old])?;
+        transaction.execute("DELETE FROM tags WHERE note_path = ?1", [&old])?;
+        transaction.execute("DELETE FROM aliases WHERE note_path = ?1", [&old])?;
+        transaction.execute("DELETE FROM headings WHERE note_path = ?1", [&old])?;
+        transaction.execute("DELETE FROM notes WHERE path = ?1", [&old])?;
+
+        // Move favorite state when present. `OR IGNORE` keeps the target row
+        // when both paths were favorited; the old row is dropped below.
+        transaction.execute(
+            "UPDATE OR IGNORE favorites SET path = ?1 WHERE path = ?2",
+            params![&new, &old],
+        )?;
+        if old != new {
+            transaction.execute("DELETE FROM favorites WHERE path = ?1", [&old])?;
+        }
+
+        upsert_note_connection(&transaction, &new, parsed, hash, mtime)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Incrementally indexes or removes one note for the file watcher.
+    ///
+    /// Returns `true` when the note is indexed afterwards and `false` when it
+    /// was removed or does not exist.
+    pub fn sync_note_path(
+        &mut self,
+        vault_root: impl AsRef<Path>,
+        relative_path: &str,
+    ) -> Result<bool, IndexError> {
+        let root = vault_root.as_ref();
+        let relative = normalize_index_path(relative_path);
+        if relative.is_empty() {
+            return Ok(false);
+        }
+
+        let path = match crate::fsutil::resolve_within(root, &relative) {
+            Ok(path) => path,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.remove_note(&relative)?;
+                return Ok(false);
+            }
+            Err(source) => {
+                return Err(IndexError::Io {
+                    path: root.to_path_buf(),
+                    source,
+                });
+            }
+        };
+
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.remove_note(&relative)?;
+                return Ok(false);
+            }
+            Err(source) => {
+                return Err(IndexError::Io { path, source });
+            }
+        };
+
+        if !metadata.is_file() || !has_markdown_extension(&path) {
+            self.remove_note(&relative)?;
+            return Ok(false);
+        }
+
+        let bytes = fs::read(&path).map_err(|source| IndexError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        let content = normalize_note_bytes(&bytes);
+        let stem = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let parsed = parse_note(&stem, &content);
+        let hash = hash_note_bytes(&bytes);
+        self.upsert_note(&relative, &parsed, &hash, modified_millis(&metadata))?;
+        Ok(true)
     }
 
     /// Runs a full-text search with FTS5 ranking.

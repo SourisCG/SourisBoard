@@ -12,7 +12,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
 
 export interface CanvasNodeRecord {
   id: string;
-  type: Exclude<CanvasNodeKind, "text">;
+  type: CanvasNodeKind;
   position: { x: number; y: number };
   data: CanvasNodeData;
 }

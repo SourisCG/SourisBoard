@@ -72,6 +72,26 @@ export function getTags(): Promise<TagCount[]> {
   return invoke<TagCount[]>("get_tags");
 }
 
+export function listFavorites(): Promise<string[]> {
+  return invoke<string[]>("list_favorites");
+}
+
+export function toggleFavorite(path: string): Promise<boolean> {
+  return invoke<boolean>("toggle_favorite", { path });
+}
+
+export function listNotesByTag(tag: string): Promise<NoteSummary[]> {
+  return invoke<NoteSummary[]>("list_notes_by_tag", { tag });
+}
+
+export function createNoteFolder(folder: string | null): Promise<string> {
+  return invoke<string>("create_note_folder", { folder });
+}
+
+export function renameNote(oldPath: string, newPath: string): Promise<NoteFile> {
+  return invoke<NoteFile>("rename_note", { oldPath, newPath });
+}
+
 export const notesApi = {
   listNotes,
   createNote,
@@ -81,6 +101,11 @@ export const notesApi = {
   searchNotes,
   getBacklinks,
   getTags,
+  listFavorites,
+  toggleFavorite,
+  listNotesByTag,
+  createNoteFolder,
+  renameNote,
 };
 
 const NOTE_ERROR_KEYS: Record<string, string> = {

@@ -1,11 +1,24 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Link2, LoaderCircle, Tag, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Link2,
+  ListTree,
+  LoaderCircle,
+  Tag,
+  X,
+} from "lucide-react";
 import type { Backlink, TagCount } from "@/lib/notes";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
 import { SnippetText } from "./SnippetText";
 import styles from "./NoteSidePanel.module.css";
+
+export interface NoteOutlineItem {
+  id: string;
+  text: string;
+  level: number;
+}
 
 export interface NoteSidePanelProps {
   backlinks: Backlink[];
@@ -18,6 +31,8 @@ export interface NoteSidePanelProps {
   onRetryBacklinks: () => void;
   onRetryTags: () => void;
   onClose: () => void;
+  outline?: NoteOutlineItem[];
+  onSelectHeading?: (item: NoteOutlineItem) => void;
 }
 
 export function NoteSidePanel({
@@ -31,10 +46,13 @@ export function NoteSidePanel({
   onRetryBacklinks,
   onRetryTags,
   onClose,
+  outline = [],
+  onSelectHeading,
 }: NoteSidePanelProps) {
   const { t } = useTranslation();
   const backlinksTitleId = useId();
   const tagsTitleId = useId();
+  const outlineTitleId = useId();
 
   return (
     <aside className={styles.panel} aria-label={t("notes.details")}>
@@ -47,6 +65,32 @@ export function NoteSidePanel({
           onClick={onClose}
         />
       </div>
+
+      {outline.length > 0 ? (
+        <section className={styles.section} aria-labelledby={outlineTitleId}>
+          <div className={styles.sectionHeader}>
+            <ListTree aria-hidden="true" />
+            <h4 id={outlineTitleId} className={styles.sectionTitle}>
+              {t("notes.outline")}
+            </h4>
+            <span className={styles.badge}>{outline.length}</span>
+          </div>
+          <ul className={styles.list}>
+            {outline.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className={styles.itemButton}
+                  style={{ paddingLeft: `calc(var(--space-3) + ${item.level - 1} * var(--space-3))` }}
+                  onClick={() => onSelectHeading?.(item)}
+                >
+                  <span className={styles.itemTitle}>{item.text}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className={styles.section} aria-labelledby={backlinksTitleId}>
         <div className={styles.sectionHeader}>

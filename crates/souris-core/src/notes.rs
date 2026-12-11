@@ -219,6 +219,77 @@ impl NoteService {
         })
     }
 
+    /// Creates `notes/<folder>` (or `notes/` for `None`) safely.
+    ///
+    /// Returns the normalized vault-relative directory path. Existing folders
+    /// are accepted, traversal/absolute paths are rejected, and symlinks that
+    /// escape the vault root are refused before anything is created.
+    pub fn create_folder(&self, folder: Option<&str>) -> Result<String, NoteError> {
+        let relative = match folder {
+            None => NOTES_DIR.to_owned(),
+            Some(folder) => {
+                let folder = folder.trim();
+                if folder.is_empty() {
+                    NOTES_DIR.to_owned()
+                } else {
+                    let normalized = normalize_relative_path(folder, false)?;
+                    if normalized == NOTES_DIR || normalized.starts_with("notes/") {
+                        normalized
+                    } else {
+                        format!("{NOTES_DIR}/{normalized}")
+                    }
+                }
+            }
+        };
+
+        let path = self.root.join(&relative);
+        self.ensure_safe_parent(&path)?;
+        fs::create_dir_all(&path).map_err(|error| map_io(error, &path))?;
+        let canonical = fs::canonicalize(&path).map_err(|error| map_io(error, &path))?;
+        if !canonical.starts_with(&self.root) {
+            return Err(NoteError::InvalidName {
+                reason: format!("path escapes the vault root: {relative}"),
+            });
+        }
+
+        Ok(relative)
+    }
+
+    /// Atomically moves a note to a new vault-relative path.
+    ///
+    /// The source must exist and the target must be a new `.md` file; existing
+    /// targets are never overwritten. Returns the note with refreshed
+    /// title/hash/mtime metadata.
+    pub fn rename_note(&self, old_path: &str, new_path: &str) -> Result<NoteFile, NoteError> {
+        let (_, source) = self.existing_note(old_path)?;
+        let new_relative = normalize_relative_path(new_path, true)?;
+        let target = self.root.join(&new_relative);
+
+        match fs::symlink_metadata(&target) {
+            Ok(_) => {
+                return Err(NoteError::InvalidName {
+                    reason: format!("target already exists: {new_relative}"),
+                });
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(map_io(error, &target)),
+        }
+
+        self.ensure_safe_parent(&target)?;
+        fs::rename(&source, &target).map_err(|error| map_io(error, &source))?;
+
+        let bytes = fs::read(&target).map_err(|error| map_io(error, &target))?;
+        let content = normalize_note_bytes(&bytes);
+        let metadata = fs::metadata(&target).map_err(|error| map_io(error, &target))?;
+
+        Ok(NoteFile {
+            path: new_relative,
+            hash: hash_content(&content),
+            content,
+            mtime: modified_millis(&metadata),
+        })
+    }
+
     /// Reads a note by vault-relative path.
     pub fn read_note(&self, relative_path: &str) -> Result<NoteFile, NoteError> {
         let (relative, path) = self.existing_note(relative_path)?;

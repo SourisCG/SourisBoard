@@ -83,8 +83,26 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
 });
 
+function dispatchContextMenu(target: Element): boolean {
+  const event = new MouseEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+function appendContextMenuFixture(element: HTMLElement): HTMLElement {
+  element.dataset.ctxTest = "true";
+  document.body.appendChild(element);
+  return element;
+}
+
 afterEach(async () => {
   cleanup();
+  document
+    .querySelectorAll("[data-ctx-test]")
+    .forEach((element) => element.remove());
   window.history.replaceState({}, "", "/");
   localStorage.clear();
   await i18n.changeLanguage("en");
@@ -323,6 +341,68 @@ describe("App", () => {
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(dialog).toHaveAccessibleDescription("Appearance");
     expect(screen.getByRole("heading", { name: "Theme" })).toBeInTheDocument();
+  });
+
+  it("suppresses the native WebKit context menu on non-editable UI", async () => {
+    renderApp();
+
+    const button = await screen.findByRole("button", { name: "Create vault" });
+    expect(dispatchContextMenu(button)).toBe(true);
+
+    const panel = appendContextMenuFixture(document.createElement("div"));
+    expect(dispatchContextMenu(panel)).toBe(true);
+  });
+
+  it("keeps native text editing context menus inside editable fields", async () => {
+    renderApp();
+    await screen.findByRole("button", { name: "Create vault" });
+
+    const input = appendContextMenuFixture(document.createElement("input"));
+    const textarea = appendContextMenuFixture(
+      document.createElement("textarea"),
+    );
+    const editable = appendContextMenuFixture(document.createElement("div"));
+    editable.setAttribute("contenteditable", "true");
+    const nested = document.createElement("strong");
+    nested.textContent = "Nested";
+    editable.appendChild(nested);
+
+    expect(dispatchContextMenu(input)).toBe(false);
+    expect(dispatchContextMenu(textarea)).toBe(false);
+    expect(dispatchContextMenu(editable)).toBe(false);
+    expect(dispatchContextMenu(nested)).toBe(false);
+  });
+
+  it("opens the global command palette with Ctrl+K and Cmd+K from any section", async () => {
+    const user = userEvent.setup();
+    tauriMock.listVaults.mockResolvedValue([vault]);
+    tauriMock.openVault.mockResolvedValue(vault);
+
+    renderApp();
+
+    await user.click(await screen.findByRole("button", { name: /Personal/ }));
+    await screen.findByRole("heading", { level: 1, name: "Personal" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    expect(
+      await screen.findByRole("dialog", { name: "Command palette" }),
+    ).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Command palette" }),
+      ).not.toBeInTheDocument();
+    });
+
+    const navigation = screen.getByRole("navigation", { name: "SourisBoard" });
+    await user.click(within(navigation).getByRole("button", { name: "Graph" }));
+    await screen.findByRole("heading", { level: 1, name: "Graph" });
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    expect(
+      await screen.findByRole("dialog", { name: "Command palette" }),
+    ).toBeInTheDocument();
   });
 
   it("renders the UI Lab when ?lab=1 is present", async () => {

@@ -230,10 +230,16 @@
   transition: opacity var(--motion-fast) var(--ease-out);
 }
 
+.nodeHit {
+  fill: transparent;
+  pointer-events: all;
+}
+
 .nodeCircle {
   fill: var(--bg-surface);
   stroke: var(--action-text);
   stroke-width: 2;
+  pointer-events: none;
   filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--action) 22%, transparent));
   transition:
     fill var(--motion-fast) var(--ease-out),

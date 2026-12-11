@@ -18,6 +18,7 @@ import {
   PenTool,
   Save,
   Sparkles,
+  Star,
   Trash2,
 } from "lucide-react";
 import type { VaultSummary } from "@/lib/tauri";
@@ -43,10 +44,10 @@ import {
 } from "@/lib/notes";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
-import { NoteListPanel } from "@/components/NoteListPanel";
+import { NoteListPanel, type NoteSortMode } from "@/components/NoteListPanel";
 import { NoteEditor } from "@/components/NoteEditor";
 import { BrandArt } from "@/components/BrandArt";
-import { NoteSidePanel } from "@/components/NoteSidePanel";
+import { NoteSidePanel, type NoteOutlineItem } from "@/components/NoteSidePanel";
 import { NoteDrawingReferences } from "@/components/NoteDrawingReferences";
 import { DrawingPickerDialog } from "@/components/DrawingPickerDialog";
 import { DrawingEditorDialog } from "@/components/DrawingEditorDialog";
@@ -64,6 +65,28 @@ const SEARCH_DELAY = 200;
 const SEARCH_LIMIT = 20;
 
 type SaveStatus = "idle" | "saving" | "saved" | "unsaved" | "error" | "conflict";
+
+function parseOutline(markdown: string): NoteOutlineItem[] {
+  const items: NoteOutlineItem[] = [];
+  const lines = markdown.split(/\r?\n/);
+  let inFence = false;
+  lines.forEach((line, index) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence) {
+      return;
+    }
+    const match = /^(#{1,6})\s+(.*\S)\s*$/.exec(line);
+    if (match) {
+      const level = match[1]?.length ?? 1;
+      const text = (match[2] ?? "").replace(/\s+#+\s*$/, "").trim();
+      items.push({ id: `heading-${index}`, text, level });
+    }
+  });
+  return items;
+}
 
 export interface WorkspaceProps {
   vault: VaultSummary;
@@ -204,6 +227,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [drawingsLoaded, setDrawingsLoaded] = useState(false);
     const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
     const [activeDrawingPath, setActiveDrawingPath] = useState<string | null>(null);
+    const [sortMode, setSortMode] = useState<NoteSortMode>("recent");
+    const [favoritePaths, setFavoritePaths] = useState<string[]>([]);
+    const [outline, setOutline] = useState<NoteOutlineItem[]>([]);
     const isNarrow = useMediaQuery("(max-width: 1100px)");
 
     useEffect(() => {
@@ -247,6 +273,18 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       }
     }, []);
 
+    const loadFavorites = useCallback(async () => {
+      try {
+        const list = await notesApi.listFavorites();
+        setFavoritePaths(list);
+      } catch (cause) {
+        const key = noteErrorKey(cause);
+        if (key !== "notTauri") {
+          setFavoritePaths([]);
+        }
+      }
+    }, []);
+
     const loadDrawings = useCallback(async () => {
       setDrawingsLoading(true);
       setDrawingsError(null);
@@ -265,7 +303,36 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     useEffect(() => {
       void loadNotes();
       void refreshTags();
-    }, [loadNotes, refreshTags]);
+      void loadFavorites();
+    }, [loadNotes, refreshTags, loadFavorites]);
+
+    useEffect(() => {
+      if (!isTauri) {
+        return;
+      }
+      let unlisten: (() => void) | undefined;
+      let disposed = false;
+      void import("@tauri-apps/api/event")
+        .then(({ listen }) =>
+          listen("vault://changed", () => {
+            void loadNotes();
+            void refreshTags();
+            void loadFavorites();
+          }),
+        )
+        .then((stop) => {
+          if (disposed) {
+            stop();
+          } else {
+            unlisten = stop;
+          }
+        })
+        .catch(() => undefined);
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
+    }, [loadNotes, refreshTags, loadFavorites]);
 
     useEffect(() => {
       if (drawingReferences.length === 0 || drawingsLoaded || drawingsLoading) {
@@ -371,6 +438,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         setSaveErrorKey(null);
         setBlockedSwitch(null);
         setDrawingReferences(parseDrawingReferences(note.content));
+        setOutline(parseOutline(note.content));
         setDrawingPickerOpen(false);
         setActiveDrawingPath(null);
         setEditorNonce((value) => value + 1);
@@ -543,6 +611,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         draftRef.current = markdown;
         const dirty = markdown !== savedContentRef.current;
         dirtyRef.current = dirty;
+        setOutline(parseOutline(markdown));
         setDrawingReferences((current) => {
           const next = parseDrawingReferences(markdown);
           if (
@@ -574,7 +643,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           current ? { ...current, content: next } : current,
         );
         setDrawingReferences(parseDrawingReferences(next));
-        setEditorNonce((value) => value + 1);
         setDrawingPickerOpen(false);
 
         const dirty = next !== savedContentRef.current;
@@ -711,6 +779,59 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         void refreshTags();
       },
       [applyNote, refreshTags],
+    );
+
+    const toggleFavorite = useCallback(
+      async (path: string, favorite: boolean) => {
+        setFavoritePaths((current) =>
+          favorite
+            ? Array.from(new Set([...current, path]))
+            : current.filter((item) => item !== path),
+        );
+        try {
+          const result = await notesApi.toggleFavorite(path);
+          setFavoritePaths((current) =>
+            result
+              ? Array.from(new Set([...current, path]))
+              : current.filter((item) => item !== path),
+          );
+        } catch {
+          void loadFavorites();
+        }
+      },
+      [loadFavorites],
+    );
+
+    const handleCreateFolder = useCallback(
+      async (folder: string | null) => {
+        try {
+          await notesApi.createNoteFolder(folder);
+        } catch {
+          // The list refresh below keeps the panel consistent.
+        }
+        await loadNotes();
+        void refreshTags();
+      },
+      [loadNotes, refreshTags],
+    );
+
+    const scrollToHeading = useCallback(
+      (item: NoteOutlineItem) => {
+        const container = document.querySelector<HTMLElement>(
+          `[aria-label="${t("notes.editorLabel")}"] [contenteditable="true"]`,
+        );
+        if (!container) {
+          return;
+        }
+        const headings = Array.from(
+          container.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6"),
+        );
+        const target = headings.find(
+          (heading) => heading.textContent?.trim() === item.text.trim(),
+        );
+        target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      },
+      [t],
     );
 
     const handleDelete = useCallback(async () => {
@@ -929,6 +1050,12 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             searchInputRef={searchInputRef}
             open={listPanelOpen}
             onDeleteNote={requestDeleteNote}
+            sortMode={sortMode}
+            onSortChange={setSortMode}
+            favoritePaths={favoritePaths}
+            onCreateFolder={(folder) => {
+              void handleCreateFolder(folder);
+            }}
           />
 
           <section className={styles.editorPane} aria-label={t("notes.editorLabel")}>
@@ -962,6 +1089,22 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                         void handleReload();
                       }}
                       onOverwrite={handleOverwrite}
+                    />
+                    <IconButton
+                      label={
+                        favoritePaths.includes(activeNote.path)
+                          ? t("notes.favoriteRemove", { title: activeTitle })
+                          : t("notes.favoriteAdd", { title: activeTitle })
+                      }
+                      icon={<Star aria-hidden="true" />}
+                      size="sm"
+                      aria-pressed={favoritePaths.includes(activeNote.path)}
+                      onClick={() => {
+                        void toggleFavorite(
+                          activeNote.path,
+                          !favoritePaths.includes(activeNote.path),
+                        );
+                      }}
                     />
                     <IconButton
                       label={t("notes.save")}
@@ -999,8 +1142,14 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                       <NoteEditor
                         key={`${activeNote.path}:${editorNonce}`}
                         defaultValue={activeNote.content}
+                        value={activeNote.content}
                         label={t("notes.editorLabel")}
                         onChange={handleEditorChange}
+                        onInsertDrawing={openDrawingPicker}
+                        suggestions={{
+                          wikilinks: notes.map((note) => note.title),
+                          tags: tags.map((tag) => tag.tag),
+                        }}
                       />
                       {drawingReferences.length > 0 ? (
                         <NoteDrawingReferences
@@ -1024,6 +1173,8 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                       tags={tags}
                       tagsLoading={tagsLoading}
                       tagsErrorKey={tagsError}
+                      outline={outline}
+                      onSelectHeading={scrollToHeading}
                       onOpenNote={(path, title) => {
                         void selectNote(path, title);
                       }}
