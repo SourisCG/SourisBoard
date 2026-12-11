@@ -37,6 +37,11 @@ type Phase3NoteListPanelProps = NoteListPanelProps & {
   onCreateFolder?: (folder: string | null) => void;
   onRenameNote?: (oldPath: string, newPath: string) => void;
   onMoveNote?: (path: string, destinationFolder: string) => void;
+  folders?: string[];
+  onNewNoteInFolder?: (folder: string) => void;
+  onCreateNoteInFolder?: (folder: string) => void;
+  onRenameFolder?: (oldFolder: string, newFolder: string) => void;
+  onDeleteFolder?: (folder: string) => void;
 };
 
 const Phase3NoteListPanel = NoteListPanel as unknown as ComponentType<Phase3NoteListPanelProps>;
@@ -65,6 +70,11 @@ function renderPanel(overrides: Partial<Phase3NoteListPanelProps> = {}) {
     onCreateFolder: vi.fn(),
     onRenameNote: vi.fn(),
     onMoveNote: vi.fn(),
+    folders: [],
+    onNewNoteInFolder: vi.fn(),
+    onCreateNoteInFolder: vi.fn(),
+    onRenameFolder: vi.fn(),
+    onDeleteFolder: vi.fn(),
     ...overrides,
   };
 
@@ -367,5 +377,162 @@ describe("NoteListPanel", () => {
         "notes/archive",
       );
     });
+  });
+
+  it("renders empty folders from the folders prop even when they contain no notes", () => {
+    renderPanel({
+      notes: [],
+      folders: ["notes/empty-folder", "notes/work/sub"],
+    });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const emptyFolder = within(list).getByRole("button", {
+      name: "empty-folder",
+    });
+    expect(emptyFolder).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(list).getByRole("button", { name: "work" }),
+    ).toBeInTheDocument();
+    expect(
+      within(list).getByRole("button", { name: "sub" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens a folder context menu on right-click", async () => {
+    renderPanel({ notes: [], folders: ["notes/work"] });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const folderButton = within(list).getByRole("button", { name: "work" });
+    fireEvent.contextMenu(folderButton.parentElement ?? folderButton);
+
+    expect(
+      await screen.findByRole("menuitem", {
+        name: /rename folder|renameFolder/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("menuitem", {
+        name: /delete folder|deleteFolder/i,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("creates a note inside a folder from the folder context menu", async () => {
+    const user = userEvent.setup();
+    const onNewNoteInFolder = vi.fn();
+    const onCreateNoteInFolder = vi.fn();
+    renderPanel({
+      notes: [],
+      folders: ["notes/work"],
+      onNewNoteInFolder,
+      onCreateNoteInFolder,
+    });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const folderButton = within(list).getByRole("button", { name: "work" });
+    fireEvent.contextMenu(folderButton.parentElement ?? folderButton);
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: /new note in folder|newNoteInFolder/i,
+      }),
+    );
+
+    await waitFor(() => {
+      const calls = [
+        ...onNewNoteInFolder.mock.calls,
+        ...onCreateNoteInFolder.mock.calls,
+      ];
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.[0]).toBe("notes/work");
+    });
+  });
+
+  it("renames a folder from the folder context menu", async () => {
+    const user = userEvent.setup();
+    const { props } = renderPanel({ notes: [], folders: ["notes/work"] });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const folderButton = within(list).getByRole("button", { name: "work" });
+    fireEvent.contextMenu(folderButton.parentElement ?? folderButton);
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: /rename folder|renameFolder/i,
+      }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /rename folder|renameFolder/i,
+    });
+    const input = within(dialog).getByLabelText(
+      /folder name|new name|new path/i,
+    );
+    await user.clear(input);
+    await user.type(input, "notes/team");
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: /^rename$|rename folder/i,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(props.onRenameFolder).toHaveBeenCalledWith(
+        "notes/work",
+        "notes/team",
+      );
+    });
+  });
+
+  it("deletes a folder from the folder context menu", async () => {
+    const user = userEvent.setup();
+    const { props } = renderPanel({ notes: [], folders: ["notes/work"] });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const folderButton = within(list).getByRole("button", { name: "work" });
+    fireEvent.contextMenu(folderButton.parentElement ?? folderButton);
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: /delete folder|deleteFolder/i,
+      }),
+    );
+
+    const confirm = screen.queryByRole("dialog", {
+      name: /delete folder|deleteFolder/i,
+    });
+    if (confirm) {
+      await user.click(
+        within(confirm).getByRole("button", {
+          name: /delete folder|deleteFolder|^delete$/i,
+        }),
+      );
+    }
+
+    await waitFor(() => {
+      expect(props.onDeleteFolder).toHaveBeenCalledWith("notes/work");
+    });
+  });
+
+  it("drops a note onto an empty folder path shown in the tree", () => {
+    const { props } = renderPanel({
+      notes: [],
+      folders: ["notes/empty-folder"],
+    });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const folderButton = within(list).getByRole("button", {
+      name: "empty-folder",
+    });
+    const folderRow = folderButton.parentElement;
+
+    expect(folderRow).not.toBeNull();
+    fireEvent.drop(folderRow as HTMLElement, {
+      dataTransfer: {
+        getData: () => "notes/alpha.md",
+      },
+    });
+
+    expect(props.onMoveNote).toHaveBeenCalledWith(
+      "notes/alpha.md",
+      "notes/empty-folder",
+    );
   });
 });

@@ -1,6 +1,8 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Schema } from "@milkdown/kit/prose/model";
+import { TextSelection } from "@milkdown/kit/prose/state";
 import i18n from "@/i18n";
 import { NoteEditor } from "@/features/notes/NoteEditor";
 
@@ -17,8 +19,20 @@ interface MarkdownListener {
   ): void;
 }
 
+interface SelectionListener {
+  selectionUpdated(
+    callback: (
+      ctx: unknown,
+      selection: unknown,
+      previousSelection: unknown,
+    ) => void,
+  ): void;
+}
+
+interface ListenerApi extends MarkdownListener, SelectionListener {}
+
 interface ListenerRegistration {
-  (listener: MarkdownListener): void;
+  (listener: ListenerApi): void;
 }
 
 const crepeMock = vi.hoisted(() => {
@@ -28,10 +42,19 @@ const crepeMock = vi.hoisted(() => {
 
     readonly options: CrepeOptions;
     destroyed = false;
+    readonly editor = {
+      action: vi.fn((action: (ctx: unknown) => unknown): unknown => action({})),
+      ctx: {} as Record<string, unknown>,
+    };
     private markdownUpdated?: (
       ctx: unknown,
       markdown: string,
       previous: string,
+    ) => void;
+    private selectionUpdated?: (
+      ctx: unknown,
+      selection: unknown,
+      previousSelection: unknown,
     ) => void;
 
     constructor(options: CrepeOptions) {
@@ -44,14 +67,18 @@ const crepeMock = vi.hoisted(() => {
         markdownUpdated: (callback) => {
           this.markdownUpdated = callback;
         },
+        selectionUpdated: (callback) => {
+          this.selectionUpdated = callback;
+        },
       });
     }
 
-    async create(): Promise<void> {
+    async create(): Promise<FakeCrepe["editor"]> {
       if (FakeCrepe.failNextCreate) {
         FakeCrepe.failNextCreate = false;
         throw new Error("editor init failed");
       }
+      return this.editor;
     }
 
     async destroy(): Promise<void> {
@@ -60,6 +87,10 @@ const crepeMock = vi.hoisted(() => {
 
     emitMarkdown(markdown: string, previous = ""): void {
       this.markdownUpdated?.(null, markdown, previous);
+    }
+
+    emitSelection(selection: unknown): void {
+      this.selectionUpdated?.(this.editor.ctx, selection, null);
     }
   }
 
@@ -79,6 +110,109 @@ vi.mock("@milkdown/crepe", () => ({
   CrepeFeature: crepeMock.CrepeFeature,
 }));
 
+interface CommandStub {
+  key: string;
+  type: string;
+}
+
+const milkdownMocks = vi.hoisted(() => {
+  const command = (key: string): CommandStub => ({ key, type: key });
+
+  return {
+    callCommand: vi.fn<(slice: unknown, payload?: unknown) => () => boolean>(
+      () => () => true,
+    ),
+    insert: vi.fn<(markdown: string, inline?: boolean) => () => void>(
+      () => () => undefined,
+    ),
+    replaceAll: vi.fn<(markdown: string, flush?: boolean) => () => void>(
+      () => () => undefined,
+    ),
+    replaceRange: vi.fn<
+      (markdown: string, range: { from: number; to: number }) => () => void
+    >(() => () => undefined),
+    commands: {
+      toggleStrongCommand: command("toggleStrongCommand"),
+      toggleEmphasisCommand: command("toggleEmphasisCommand"),
+      wrapInHeadingCommand: command("wrapInHeadingCommand"),
+      toggleTaskListCommand: command("toggleTaskListCommand"),
+      toggleInlineCodeCommand: command("toggleInlineCodeCommand"),
+      turnIntoTextCommand: command("turnIntoTextCommand"),
+    },
+  };
+});
+
+vi.mock("@milkdown/kit/utils", () => ({
+  callCommand: milkdownMocks.callCommand,
+  insert: milkdownMocks.insert,
+  replaceAll: milkdownMocks.replaceAll,
+  replaceRange: milkdownMocks.replaceRange,
+}));
+
+vi.mock("@milkdown/kit/preset/commonmark", () => ({
+  toggleStrongCommand: milkdownMocks.commands.toggleStrongCommand,
+  toggleEmphasisCommand: milkdownMocks.commands.toggleEmphasisCommand,
+  wrapInHeadingCommand: milkdownMocks.commands.wrapInHeadingCommand,
+  toggleTaskListCommand: milkdownMocks.commands.toggleTaskListCommand,
+  toggleInlineCodeCommand: milkdownMocks.commands.toggleInlineCodeCommand,
+  turnIntoTextCommand: milkdownMocks.commands.turnIntoTextCommand,
+}));
+
+vi.mock("@milkdown/kit/preset/gfm", () => ({
+  toggleStrongCommand: milkdownMocks.commands.toggleStrongCommand,
+  toggleEmphasisCommand: milkdownMocks.commands.toggleEmphasisCommand,
+  wrapInHeadingCommand: milkdownMocks.commands.wrapInHeadingCommand,
+  toggleTaskListCommand: milkdownMocks.commands.toggleTaskListCommand,
+  toggleInlineCodeCommand: milkdownMocks.commands.toggleInlineCodeCommand,
+  turnIntoTextCommand: milkdownMocks.commands.turnIntoTextCommand,
+}));
+
+function commandKeyOf(value: unknown): unknown {
+  if (value && typeof value === "object" && "key" in value) {
+    return (value as { key: unknown }).key;
+  }
+  return value;
+}
+
+function expectCommandDispatched(
+  command: CommandStub,
+  payload?: unknown,
+): void {
+  const match = milkdownMocks.callCommand.mock.calls.find(
+    ([slice, receivedPayload]) => {
+      const keyMatches = commandKeyOf(slice) === command.key;
+      const payloadMatches =
+        payload === undefined || receivedPayload === payload;
+      return keyMatches && payloadMatches;
+    },
+  );
+
+  expect(match).toBeTruthy();
+}
+
+function selectionAfter(text: string, caretOffset: number): TextSelection {
+  const schema = new Schema({
+    nodes: {
+      doc: { content: "block+" },
+      paragraph: { content: "inline*", group: "block" },
+      text: { group: "inline" },
+    },
+    marks: {},
+  });
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [schema.text(text)]),
+  ]);
+  return TextSelection.create(doc, caretOffset + 1);
+}
+
+function applyReplacement(
+  text: string,
+  inserted: string,
+  range: { from: number; to: number },
+): string {
+  return text.slice(0, range.from - 1) + inserted + text.slice(range.to - 1);
+}
+
 async function waitForInstance(): Promise<InstanceType<typeof crepeMock.FakeCrepe>> {
   await waitFor(() => {
     expect(crepeMock.FakeCrepe.instances.length).toBeGreaterThan(0);
@@ -93,6 +227,10 @@ async function waitForInstance(): Promise<InstanceType<typeof crepeMock.FakeCrep
 beforeEach(async () => {
   crepeMock.FakeCrepe.instances.length = 0;
   crepeMock.FakeCrepe.failNextCreate = false;
+  milkdownMocks.callCommand.mockClear();
+  milkdownMocks.insert.mockClear();
+  milkdownMocks.replaceAll.mockClear();
+  milkdownMocks.replaceRange.mockClear();
   await i18n.changeLanguage("en");
 });
 
@@ -178,5 +316,197 @@ describe("NoteEditor", () => {
     await waitFor(() => {
       expect(instance.destroyed).toBe(true);
     });
+  });
+
+  it("dispatches the real Milkdown command for Bold instead of inserting literal markdown", async () => {
+    const user = userEvent.setup();
+    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Bold" }));
+
+    await waitFor(() => {
+      expectCommandDispatched(milkdownMocks.commands.toggleStrongCommand);
+    });
+    expect(milkdownMocks.insert).not.toHaveBeenCalledWith("**text**");
+    expect(instance.editor.action).toHaveBeenCalledWith(
+      milkdownMocks.callCommand.mock.results.at(-1)?.value,
+    );
+  });
+
+  it("dispatches the real Milkdown command for Italic instead of inserting literal markdown", async () => {
+    const user = userEvent.setup();
+    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Italic" }));
+
+    await waitFor(() => {
+      expectCommandDispatched(milkdownMocks.commands.toggleEmphasisCommand);
+    });
+    expect(milkdownMocks.insert).not.toHaveBeenCalledWith("*text*");
+    expect(instance.editor.action).toHaveBeenCalledWith(
+      milkdownMocks.callCommand.mock.results.at(-1)?.value,
+    );
+  });
+
+  it("dispatches the real Milkdown heading command instead of inserting literal hashes", async () => {
+    const user = userEvent.setup();
+    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Heading" }));
+
+    await waitFor(() => {
+      expectCommandDispatched(milkdownMocks.commands.wrapInHeadingCommand, 2);
+    });
+    expect(milkdownMocks.insert).not.toHaveBeenCalledWith("\n## ");
+    expect(instance.editor.action).toHaveBeenCalledWith(
+      milkdownMocks.callCommand.mock.results.at(-1)?.value,
+    );
+  });
+
+  it("dispatches the real Milkdown task-list command instead of inserting literal markdown", async () => {
+    const user = userEvent.setup();
+    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Task list" }));
+
+    await waitFor(() => {
+      expectCommandDispatched(milkdownMocks.commands.toggleTaskListCommand);
+    });
+    expect(milkdownMocks.insert).not.toHaveBeenCalledWith("\n- [ ] ");
+    expect(instance.editor.action).toHaveBeenCalledWith(
+      milkdownMocks.callCommand.mock.results.at(-1)?.value,
+    );
+  });
+
+  it("dispatches the real Milkdown inline-code command instead of inserting literal backticks", async () => {
+    const user = userEvent.setup();
+    render(<NoteEditor defaultValue="" label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Inline code" }));
+
+    await waitFor(() => {
+      expectCommandDispatched(milkdownMocks.commands.toggleInlineCodeCommand);
+    });
+    expect(milkdownMocks.insert).not.toHaveBeenCalledWith("`text`");
+    expect(instance.editor.action).toHaveBeenCalledWith(
+      milkdownMocks.callCommand.mock.results.at(-1)?.value,
+    );
+  });
+
+  it("shows wikilink suggestions for the ProseMirror cursor in the middle of the document", async () => {
+    const user = userEvent.setup();
+    const text = "before [[ after";
+    render(
+      <NoteEditor
+        defaultValue={text}
+        label="Note editor"
+        onChange={vi.fn()}
+        suggestions={{ wikilinks: ["Alpha", "Beta"], tags: ["#task"] }}
+      />,
+    );
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, "before [[".length));
+    });
+
+    const suggestions = await screen.findByRole("list", {
+      name: "Suggestions",
+    });
+    expect(
+      within(suggestions).getByRole("button", { name: /Alpha/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(suggestions).getByRole("button", { name: /Beta/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(suggestions).queryByRole("button", { name: /task/ }),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(suggestions).getByRole("button", { name: /Alpha/ }));
+
+    await waitFor(() => {
+      expect(milkdownMocks.replaceRange).toHaveBeenCalled();
+    });
+    const call = milkdownMocks.replaceRange.mock.calls.at(-1);
+    expect(call).toBeDefined();
+    const [inserted, range] = call as [string, { from: number; to: number }];
+    expect(applyReplacement(text, inserted, range)).toBe(
+      "before Alpha]] after",
+    );
+    expect(range.to).toBe("before [[".length + 1);
+  });
+
+  it("shows tag suggestions for the ProseMirror cursor and inserts at the cursor range", async () => {
+    const user = userEvent.setup();
+    const text = "Write #ta then more";
+    render(
+      <NoteEditor
+        defaultValue={text}
+        label="Note editor"
+        onChange={vi.fn()}
+        suggestions={{
+          wikilinks: ["Alpha"],
+          tags: ["#task", "#tagged", "#other"],
+        }}
+      />,
+    );
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, "Write #ta".length));
+    });
+
+    const suggestions = await screen.findByRole("list", {
+      name: "Suggestions",
+    });
+    expect(
+      within(suggestions).getByRole("button", { name: /task/ }),
+    ).toBeInTheDocument();
+    const tagged = within(suggestions).getByRole("button", {
+      name: /tagged/,
+    });
+    expect(
+      within(suggestions).queryByRole("button", { name: /other/ }),
+    ).not.toBeInTheDocument();
+
+    await user.click(tagged);
+
+    await waitFor(() => {
+      expect(milkdownMocks.replaceRange).toHaveBeenCalled();
+    });
+    const call = milkdownMocks.replaceRange.mock.calls.at(-1);
+    expect(call).toBeDefined();
+    const [inserted, range] = call as [string, { from: number; to: number }];
+    expect(applyReplacement(text, inserted, range)).toBe(
+      "Write #tagged then more",
+    );
+    expect(range.to).toBe("Write #ta".length + 1);
   });
 });

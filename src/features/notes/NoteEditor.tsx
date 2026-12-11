@@ -14,6 +14,20 @@ import {
 } from "lucide-react";
 import type { Crepe as CrepeInstance } from "@milkdown/crepe";
 import type { Editor } from "@milkdown/kit/core";
+import type { Ctx } from "@milkdown/kit/ctx";
+import {
+  toggleEmphasisCommand,
+  toggleInlineCodeCommand,
+  toggleStrongCommand,
+  wrapInHeadingCommand,
+} from "@milkdown/kit/preset/commonmark";
+import { toggleTaskListCommand } from "@milkdown/kit/preset/gfm";
+import {
+  callCommand,
+  insert,
+  replaceAll,
+  replaceRange,
+} from "@milkdown/kit/utils";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/classic.css";
 import { Button } from "@/shared/ui/Button";
@@ -21,6 +35,13 @@ import { cx } from "@/shared/lib/cx";
 import styles from "@/features/notes/NoteEditor.module.css";
 
 type EditorStatus = "loading" | "ready" | "error";
+
+interface AutocompleteState {
+  kind: "wikilink" | "tag";
+  from: number;
+  to: number;
+  query: string;
+}
 
 export interface EditorSuggestions {
   wikilinks?: string[];
@@ -61,7 +82,9 @@ export function NoteEditor({
   const latestMarkdownRef = useRef(defaultValue);
   const [status, setStatus] = useState<EditorStatus>("loading");
   const [attempt, setAttempt] = useState(0);
-  const [markdown, setMarkdown] = useState(defaultValue);
+  const [autocomplete, setAutocomplete] = useState<AutocompleteState | null>(
+    null,
+  );
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -115,10 +138,46 @@ export function NoteEditor({
           listener.markdownUpdated((_ctx, next, previous) => {
             if (next !== previous) {
               latestMarkdownRef.current = next;
-              setMarkdown(next);
               onChangeRef.current(next);
             }
           });
+
+          if (typeof listener.selectionUpdated === "function") {
+            listener.selectionUpdated((_ctx, selection) => {
+              if (!selection) {
+                setAutocomplete(null);
+                return;
+              }
+              const from = selection.from;
+              const doc = selection.$from?.doc;
+              if (!doc) {
+                setAutocomplete(null);
+                return;
+              }
+              const before = doc.textBetween(0, from);
+              if (before.endsWith("[[")) {
+                setAutocomplete({
+                  kind: "wikilink",
+                  from: from - 2,
+                  to: from,
+                  query: "",
+                });
+                return;
+              }
+              const tagMatch = /(^|\s)#([\p{L}\p{N}_-]*)$/u.exec(before);
+              if (tagMatch) {
+                const query = tagMatch[2] ?? "";
+                setAutocomplete({
+                  kind: "tag",
+                  from: from - query.length - 1,
+                  to: from,
+                  query,
+                });
+                return;
+              }
+              setAutocomplete(null);
+            });
+          }
         });
 
         const editor = await crepe.create();
@@ -155,15 +214,10 @@ export function NoteEditor({
     const editor = editorRef.current;
     appliedValueRef.current = value;
     latestMarkdownRef.current = value;
-    setMarkdown(value);
     if (!editor) {
       return;
     }
-    void import("@milkdown/kit/utils")
-      .then(({ replaceAll }) => {
-        editor.action(replaceAll(value));
-      })
-      .catch(() => undefined);
+    editor.action(replaceAll(value));
   }, [value]);
 
   const insertSnippet = useCallback((snippet: string) => {
@@ -171,23 +225,19 @@ export function NoteEditor({
     if (!editor) {
       const next = `${latestMarkdownRef.current}${snippet}`;
       latestMarkdownRef.current = next;
-      setMarkdown(next);
       onChangeRef.current(next);
       return;
     }
-    void import("@milkdown/kit/utils")
-      .then(({ insert }) => {
-        editor.action(insert(snippet));
-      })
-      .catch(() => undefined);
+    editor.action(insert(snippet));
   }, []);
 
-  const wrapSnippet = useCallback(
-    (prefix: string, suffix = "") => {
-      insertSnippet(`${prefix}text${suffix}`);
-    },
-    [insertSnippet],
-  );
+  const runCommand = useCallback((action: (ctx: Ctx) => unknown) => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    editor.action(action);
+  }, []);
 
   const retry = useCallback(() => {
     setAttempt((value) => value + 1);
@@ -196,29 +246,44 @@ export function NoteEditor({
   const words = wordCount;
   const readingMinutes = Math.max(1, Math.ceil(words / 200));
   const suggestionList = useMemo(() => {
-    const trimmed = markdown.trimEnd();
-    if (trimmed.endsWith("[[")) {
-      return (suggestions?.wikilinks ?? []).map((item) => ({
-        kind: "wikilink" as const,
-        label: item,
-        insert: `${item}]]`,
-        replace: 2,
-      }));
+    if (!autocomplete) {
+      return [];
     }
-    const tagMatch = /(^|\s)#([\p{L}\p{N}_-]*)$/u.exec(trimmed);
-    if (tagMatch) {
-      const query = (tagMatch[2] ?? "").toLowerCase();
-      return (suggestions?.tags ?? [])
-        .filter((tag) => tag.toLowerCase().includes(query))
+    const query = autocomplete.query.toLowerCase();
+    if (autocomplete.kind === "wikilink") {
+      return (suggestions?.wikilinks ?? [])
+        .filter((item) => !query || item.toLowerCase().includes(query))
         .map((item) => ({
-          kind: "tag" as const,
+          kind: "wikilink" as const,
           label: item,
-          insert: item,
-          replace: (tagMatch[2] ?? "").length,
+          insert: `${item}]]`,
         }));
     }
-    return [];
-  }, [markdown, suggestions]);
+    return (suggestions?.tags ?? [])
+      .filter((tag) => tag.replace(/^#/, "").toLowerCase().includes(query))
+      .map((item) => ({
+        kind: "tag" as const,
+        label: item.replace(/^#/, ""),
+        insert: item.startsWith("#") ? item : `#${item}`,
+      }));
+  }, [autocomplete, suggestions]);
+
+  const applySuggestion = useCallback(
+    (suggestion: { insert: string }) => {
+      const editor = editorRef.current;
+      if (!editor || !autocomplete) {
+        return;
+      }
+      editor.action(
+        replaceRange(suggestion.insert, {
+          from: autocomplete.from,
+          to: autocomplete.to,
+        }),
+      );
+      setAutocomplete(null);
+    },
+    [autocomplete],
+  );
 
   return (
     <div className={styles.wrapper} role="group" aria-label={label}>
@@ -229,7 +294,7 @@ export function NoteEditor({
             className={styles.toolButton}
             aria-label={t("notes.formatBold")}
             title={t("notes.formatBold")}
-            onClick={() => wrapSnippet("**", "**")}
+            onClick={() => runCommand(callCommand(toggleStrongCommand.key))}
           >
             <Bold aria-hidden="true" />
           </button>
@@ -238,7 +303,7 @@ export function NoteEditor({
             className={styles.toolButton}
             aria-label={t("notes.formatItalic")}
             title={t("notes.formatItalic")}
-            onClick={() => wrapSnippet("*", "*")}
+            onClick={() => runCommand(callCommand(toggleEmphasisCommand.key))}
           >
             <Italic aria-hidden="true" />
           </button>
@@ -247,7 +312,7 @@ export function NoteEditor({
             className={styles.toolButton}
             aria-label={t("notes.formatHeading")}
             title={t("notes.formatHeading")}
-            onClick={() => insertSnippet("\n## ")}
+            onClick={() => runCommand(callCommand(wrapInHeadingCommand.key, 2))}
           >
             <Heading2 aria-hidden="true" />
           </button>
@@ -256,7 +321,7 @@ export function NoteEditor({
             className={styles.toolButton}
             aria-label={t("notes.formatTaskList")}
             title={t("notes.formatTaskList")}
-            onClick={() => insertSnippet("\n- [ ] ")}
+            onClick={() => runCommand(callCommand(toggleTaskListCommand.key))}
           >
             <ListChecks aria-hidden="true" />
           </button>
@@ -265,7 +330,7 @@ export function NoteEditor({
             className={styles.toolButton}
             aria-label={t("notes.formatCode")}
             title={t("notes.formatCode")}
-            onClick={() => wrapSnippet("`", "`")}
+            onClick={() => runCommand(callCommand(toggleInlineCodeCommand.key))}
           >
             <Code2 aria-hidden="true" />
           </button>
@@ -309,7 +374,7 @@ export function NoteEditor({
                 <button
                   type="button"
                   className={styles.autocompleteItem}
-                  onClick={() => insertSnippet(suggestion.insert)}
+                  onClick={() => applySuggestion(suggestion)}
                 >
                   {suggestion.kind === "tag" ? "#" : ""}
                   {suggestion.label}

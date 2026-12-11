@@ -11,6 +11,7 @@ export interface CreateNoteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreate: (title: string, folder: string | null) => Promise<void>;
+  initialFolder?: string;
 }
 
 interface DialogError {
@@ -22,6 +23,7 @@ export function CreateNoteDialog({
   open,
   onOpenChange,
   onCreate,
+  initialFolder = "",
 }: CreateNoteDialogProps) {
   const { t } = useTranslation();
   const formId = useId();
@@ -33,11 +35,11 @@ export function CreateNoteDialog({
   useEffect(() => {
     if (open) {
       setTitle("");
-      setFolder("");
+      setFolder(initialFolder);
       setError(null);
       setBusy(false);
     }
-  }, [open]);
+  }, [open, initialFolder]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

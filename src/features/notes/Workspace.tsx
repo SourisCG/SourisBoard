@@ -176,6 +176,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const analysisTokenRef = useRef(0);
 
     const [notes, setNotes] = useState<NoteSummary[]>([]);
+    const [folders, setFolders] = useState<string[]>([]);
     const [notesLoading, setNotesLoading] = useState(true);
     const [notesError, setNotesError] = useState<string | null>(null);
     const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -198,6 +199,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [tagsLoading, setTagsLoading] = useState(true);
     const [tagsError, setTagsError] = useState<string | null>(null);
     const [createOpen, setCreateOpen] = useState(false);
+    const [createFolder, setCreateFolder] = useState<string | null>(null);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [pendingDelete, setPendingDelete] = useState<{
       path: string;
@@ -249,6 +251,18 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       }
     }, []);
 
+    const loadFolders = useCallback(async () => {
+      try {
+        const list = await notesApi.listFolders();
+        setFolders(list);
+      } catch (cause) {
+        const key = noteErrorKey(cause);
+        if (key !== "notTauri") {
+          setFolders([]);
+        }
+      }
+    }, []);
+
     const refreshTags = useCallback(async () => {
       setTagsLoading(true);
       setTagsError(null);
@@ -294,8 +308,8 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       void loadNotes();
       void refreshTags();
       void loadFavorites();
-      void notesApi.listFolders().catch(() => undefined);
-    }, [loadNotes, refreshTags, loadFavorites]);
+      void loadFolders();
+    }, [loadNotes, refreshTags, loadFavorites, loadFolders]);
 
     useEffect(() => {
       if (!isTauri) {
@@ -309,6 +323,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             void loadNotes();
             void refreshTags();
             void loadFavorites();
+            void loadFolders();
           }),
         )
         .then((stop) => {
@@ -323,7 +338,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         disposed = true;
         unlisten?.();
       };
-    }, [loadNotes, refreshTags, loadFavorites]);
+    }, [loadNotes, refreshTags, loadFavorites, loadFolders]);
 
     useEffect(() => {
       if (drawingReferences.length === 0 || drawingsLoaded || drawingsLoading) {
@@ -757,15 +772,19 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       [applyNote, enqueueSave, saveErrorKey, saveStatus],
     );
 
-    const requestCreate = useCallback(async () => {
-      if (dirtyRef.current || savePromiseRef.current) {
-        const saved = await enqueueSave(false);
-        if (!saved) {
-          return;
+    const requestCreate = useCallback(
+      async (folder?: string | null) => {
+        if (dirtyRef.current || savePromiseRef.current) {
+          const saved = await enqueueSave(false);
+          if (!saved) {
+            return;
+          }
         }
-      }
-      setCreateOpen(true);
-    }, [enqueueSave]);
+        setCreateFolder(folder ?? null);
+        setCreateOpen(true);
+      },
+      [enqueueSave],
+    );
 
     const handledOpenRequestRef = useRef(0);
     useEffect(() => {
@@ -895,9 +914,43 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           // The list refresh below keeps the panel consistent.
         }
         await loadNotes();
+        await loadFolders();
         void refreshTags();
       },
-      [loadNotes, refreshTags],
+      [loadFolders, loadNotes, refreshTags],
+    );
+
+    const handleRenameFolder = useCallback(
+      async (oldFolder: string, newFolder: string) => {
+        if (oldFolder === newFolder) {
+          return;
+        }
+        try {
+          await notesApi.renameFolder(oldFolder, newFolder);
+        } catch (cause) {
+          setNotesError(noteErrorKey(cause));
+        }
+        await loadNotes();
+        await loadFolders();
+        await loadFavorites();
+        void refreshTags();
+      },
+      [loadFavorites, loadFolders, loadNotes, refreshTags],
+    );
+
+    const handleDeleteFolder = useCallback(
+      async (folder: string) => {
+        try {
+          await notesApi.deleteFolder(folder);
+        } catch (cause) {
+          setNotesError(noteErrorKey(cause));
+        }
+        await loadNotes();
+        await loadFolders();
+        await loadFavorites();
+        void refreshTags();
+      },
+      [loadFavorites, loadFolders, loadNotes, refreshTags],
     );
 
     const scrollToHeading = useCallback(
@@ -1148,6 +1201,16 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             onCreateFolder={(folder) => {
               void handleCreateFolder(folder);
             }}
+            folders={folders}
+            onNewNoteInFolder={(folder) => {
+              void requestCreate(folder);
+            }}
+            onRenameFolder={(oldFolder, newFolder) => {
+              void handleRenameFolder(oldFolder, newFolder);
+            }}
+            onDeleteFolder={(folder) => {
+              void handleDeleteFolder(folder);
+            }}
           />
 
           <section className={styles.editorPane} aria-label={t("notes.editorLabel")}>
@@ -1355,8 +1418,14 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         />
         <CreateNoteDialog
           open={createOpen}
-          onOpenChange={setCreateOpen}
+          onOpenChange={(open) => {
+            setCreateOpen(open);
+            if (!open) {
+              setCreateFolder(null);
+            }
+          }}
           onCreate={handleCreate}
+          initialFolder={createFolder ?? ""}
         />
         <DeleteNoteDialog
           open={deleteOpen}
