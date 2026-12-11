@@ -801,6 +801,75 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       [loadFavorites],
     );
 
+    const renameNoteFile = useCallback(
+      async (oldPath: string, newPath: string) => {
+        if (oldPath === newPath) {
+          return;
+        }
+        if (activeNoteRef.current?.path === oldPath) {
+          const saved = await enqueueSave(false);
+          if (!saved) {
+            return;
+          }
+        }
+        try {
+          const renamed = await notesApi.renameNote(oldPath, newPath);
+          const resolvedTitle = renamed.title?.trim() || t("notes.untitled");
+          const summary: NoteSummary = {
+            path: renamed.path,
+            title: resolvedTitle,
+            mtime: renamed.mtime,
+          };
+          setNotes((current) =>
+            current
+              .filter(
+                (item) =>
+                  item.path !== oldPath && item.path !== renamed.path,
+              )
+              .concat(summary)
+              .sort((left, right) => left.path.localeCompare(right.path)),
+          );
+          setFavoritePaths((current) => {
+            if (!current.includes(oldPath)) {
+              return current;
+            }
+            return Array.from(
+              new Set(
+                current.map((item) =>
+                  item === oldPath ? renamed.path : item,
+                ),
+              ),
+            );
+          });
+          if (activeNoteRef.current?.path === oldPath) {
+            applyNote(renamed, resolvedTitle);
+          } else if (selectedPath === oldPath) {
+            activeTitleRef.current = resolvedTitle;
+            setActiveTitle(resolvedTitle);
+            setSelectedPath(renamed.path);
+          }
+          setNotesError(null);
+          void refreshTags();
+        } catch (cause) {
+          setNotesError(noteErrorKey(cause));
+        }
+      },
+      [applyNote, enqueueSave, refreshTags, selectedPath, t],
+    );
+
+    const moveNote = useCallback(
+      (path: string, destinationFolder: string) => {
+        const base = path.split(/[\\/]/).filter(Boolean).at(-1);
+        if (!base) {
+          return;
+        }
+        const folder = destinationFolder.replace(/[\\/]+$/, "");
+        const newPath = folder ? `${folder}/${base}` : base;
+        void renameNoteFile(path, newPath);
+      },
+      [renameNoteFile],
+    );
+
     const handleCreateFolder = useCallback(
       async (folder: string | null) => {
         try {
@@ -978,7 +1047,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         } else if (key === "n") {
           event.preventDefault();
           void requestCreate();
-        } else if (key === "p" || key === "k") {
+        } else if (key === "p") {
           event.preventDefault();
           focusSearch();
         }
@@ -1052,6 +1121,13 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             sortMode={sortMode}
             onSortChange={setSortMode}
             favoritePaths={favoritePaths}
+            onToggleFavorite={(path, favorite) => {
+              void toggleFavorite(path, favorite);
+            }}
+            onRenameNote={(oldPath, newPath) => {
+              void renameNoteFile(oldPath, newPath);
+            }}
+            onMoveNote={moveNote}
             onCreateFolder={(folder) => {
               void handleCreateFolder(folder);
             }}

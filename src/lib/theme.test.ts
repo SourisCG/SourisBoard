@@ -200,4 +200,22 @@ describe("useTheme", () => {
     expect(result.current.resolved).toBe("light");
     expect(document.documentElement.dataset.theme).toBe("light");
   });
+
+  it("synchronizes the theme across hook instances", () => {
+    installMatchMedia(false);
+
+    const first = renderHook(() => useTheme());
+    const second = renderHook(() => useTheme());
+
+    expect(second.result.current.preference).toBe("system");
+
+    act(() => {
+      first.result.current.setPreference("dark");
+    });
+
+    expect(first.result.current.resolved).toBe("dark");
+    expect(second.result.current.preference).toBe("dark");
+    expect(second.result.current.resolved).toBe("dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
 });

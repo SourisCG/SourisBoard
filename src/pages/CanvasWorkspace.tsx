@@ -168,6 +168,7 @@ function changedEdges(changes: EdgeChangeset<Edge>): boolean {
 export interface CanvasWorkspaceProps {
   vault: VaultSummary;
   openRequest?: OpenDocumentRequest | null;
+  newCanvasRequest?: number;
   onOpenNote?: (path: string, title: string) => void;
   onOpenDrawing?: (path: string, title: string) => void;
 }
@@ -175,7 +176,10 @@ export interface CanvasWorkspaceProps {
 export const CanvasWorkspace = forwardRef<
   DocumentWorkspaceHandle,
   CanvasWorkspaceProps
->(function CanvasWorkspace({ vault, openRequest, onOpenNote, onOpenDrawing }, ref) {
+>(function CanvasWorkspace(
+  { vault, openRequest, newCanvasRequest, onOpenNote, onOpenDrawing },
+  ref,
+) {
   const { t } = useTranslation();
   const { resolved: theme } = useTheme();
   const isMobile = useMediaQuery("(max-width: 900px)");
@@ -795,6 +799,15 @@ export const CanvasWorkspace = forwardRef<
     }
     setCreateOpen(true);
   }, [enqueueSave]);
+
+  const previousNewRequest = useRef(newCanvasRequest ?? 0);
+  useEffect(() => {
+    const next = newCanvasRequest ?? 0;
+    if (next !== previousNewRequest.current) {
+      previousNewRequest.current = next;
+      void requestCreate();
+    }
+  }, [newCanvasRequest, requestCreate]);
 
   const handleCreate = useCallback(
     async (title: string) => {

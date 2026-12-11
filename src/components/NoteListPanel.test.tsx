@@ -230,6 +230,26 @@ describe("NoteListPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("drops notes onto the exact folder path shown in the tree", () => {
+    const { props } = renderPanel({ notes: nestedNotes });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const workButton = within(list).getByRole("button", { name: "work" });
+    const folderRow = workButton.parentElement;
+
+    expect(folderRow).not.toBeNull();
+    fireEvent.drop(folderRow as HTMLElement, {
+      dataTransfer: {
+        getData: () => "notes/work/plan.md",
+      },
+    });
+
+    expect(props.onMoveNote).toHaveBeenCalledWith(
+      "notes/work/plan.md",
+      "notes/work",
+    );
+  });
+
   it("sorts notes by recent activity or A-Z through the sort toggle", async () => {
     const user = userEvent.setup();
     const { props, rerenderWith } = renderPanel({ sortMode: "recent" });

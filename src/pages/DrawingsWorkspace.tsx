@@ -81,13 +81,17 @@ export interface DocumentWorkspaceHandle {
 export interface DrawingsWorkspaceProps {
   vault: VaultSummary;
   openRequest?: OpenDocumentRequest | null;
+  newDrawingRequest?: number;
   onOpenSettings?: () => void;
 }
 
 export const DrawingsWorkspace = forwardRef<
   DocumentWorkspaceHandle,
   DrawingsWorkspaceProps
->(function DrawingsWorkspace({ vault, openRequest, onOpenSettings }, ref) {
+>(function DrawingsWorkspace(
+  { vault, openRequest, newDrawingRequest, onOpenSettings },
+  ref,
+) {
   const { t, i18n } = useTranslation();
   const { resolved: theme } = useTheme();
   const isMobile = useMediaQuery("(max-width: 900px)");
@@ -466,6 +470,15 @@ export const DrawingsWorkspace = forwardRef<
     }
     setCreateOpen(true);
   }, [enqueueSave]);
+
+  const previousNewRequest = useRef(newDrawingRequest ?? 0);
+  useEffect(() => {
+    const next = newDrawingRequest ?? 0;
+    if (next !== previousNewRequest.current) {
+      previousNewRequest.current = next;
+      void requestCreate();
+    }
+  }, [newDrawingRequest, requestCreate]);
 
   const handleCreate = useCallback(
     async (title: string) => {

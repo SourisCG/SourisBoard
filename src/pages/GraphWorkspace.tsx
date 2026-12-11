@@ -16,7 +16,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { VaultSummary } from "@/lib/tauri";
+import { isTauri, type VaultSummary } from "@/lib/tauri";
 import {
   getGraphLayout,
   graphApi,
@@ -144,7 +144,10 @@ export function GraphWorkspace({ vault, onOpenNote }: GraphWorkspaceProps) {
       return;
     }
     let cancelled = false;
-    setPositions(layoutGraph(graph.nodes, graph.edges));
+    if (!isTauri) {
+      setPositions(layoutGraph(graph.nodes, graph.edges));
+      return;
+    }
     void getGraphLayout(graph.nodes, graph.edges)
       .then((layout) => {
         if (!cancelled) {
@@ -153,7 +156,7 @@ export function GraphWorkspace({ vault, onOpenNote }: GraphWorkspaceProps) {
       })
       .catch(() => {
         if (!cancelled) {
-          setPositions(layoutGraph(graph.nodes, graph.edges));
+          setPositions(new Map());
         }
       });
     return () => {

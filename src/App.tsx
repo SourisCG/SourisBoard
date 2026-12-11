@@ -103,6 +103,8 @@ export function App() {
   const [driveStatus, setDriveStatus] = useState<DriveStatus | null>(null);
   const isNarrow = useMediaQuery("(max-width: 900px)");
   const [newNoteRequest, setNewNoteRequest] = useState(0);
+  const [newDrawingRequest, setNewDrawingRequest] = useState(0);
+  const [newCanvasRequest, setNewCanvasRequest] = useState(0);
   const [searchRequest, setSearchRequest] = useState(0);
   const [noteOpenRequest, setNoteOpenRequest] = useState<OpenDocumentRequest | null>(
     null,
@@ -123,6 +125,8 @@ export function App() {
   const busyRef = useRef(false);
   const openRequestNonceRef = useRef(0);
   const pendingNewNoteRef = useRef(false);
+  const pendingNewDrawingRef = useRef(false);
+  const pendingNewCanvasRef = useRef(false);
   const pendingSearchRef = useRef(false);
 
   useEffect(() => {
@@ -530,16 +534,23 @@ export function App() {
   }, [flushSection, section]);
 
   useEffect(() => {
-    if (section !== "notes") {
-      return;
+    if (section === "notes") {
+      if (pendingNewNoteRef.current) {
+        pendingNewNoteRef.current = false;
+        setNewNoteRequest((value) => value + 1);
+      }
+      if (pendingSearchRef.current) {
+        pendingSearchRef.current = false;
+        setSearchRequest((value) => value + 1);
+      }
     }
-    if (pendingNewNoteRef.current) {
-      pendingNewNoteRef.current = false;
-      setNewNoteRequest((value) => value + 1);
+    if (section === "drawings" && pendingNewDrawingRef.current) {
+      pendingNewDrawingRef.current = false;
+      setNewDrawingRequest((value) => value + 1);
     }
-    if (pendingSearchRef.current) {
-      pendingSearchRef.current = false;
-      setSearchRequest((value) => value + 1);
+    if (section === "canvases" && pendingNewCanvasRef.current) {
+      pendingNewCanvasRef.current = false;
+      setNewCanvasRequest((value) => value + 1);
     }
   }, [section]);
 
@@ -553,40 +564,74 @@ export function App() {
 
   const handleOpenNoteFromCanvas = useCallback(
     (path: string, title: string) => {
-      setNoteOpenRequest(nextOpenRequest(path, title));
-      setSection("notes");
+      void (async () => {
+        if (!(await flushSection(section))) {
+          return;
+        }
+        setNoteOpenRequest(nextOpenRequest(path, title));
+        setSection("notes");
+      })();
     },
-    [nextOpenRequest],
+    [flushSection, nextOpenRequest, section],
   );
 
   const handleOpenDrawingFromCanvas = useCallback(
     (path: string, title: string) => {
-      setDrawingOpenRequest(nextOpenRequest(path, title));
-      setSection("drawings");
+      void (async () => {
+        if (!(await flushSection(section))) {
+          return;
+        }
+        setDrawingOpenRequest(nextOpenRequest(path, title));
+        setSection("drawings");
+      })();
     },
-    [nextOpenRequest],
+    [flushSection, nextOpenRequest, section],
   );
 
   const handleOpenCanvasFromPalette = useCallback(
     (path: string, title: string) => {
-      setCanvasOpenRequest(nextOpenRequest(path, title));
-      setSection("canvases");
+      void (async () => {
+        if (!(await flushSection(section))) {
+          return;
+        }
+        setCanvasOpenRequest(nextOpenRequest(path, title));
+        setSection("canvases");
+      })();
     },
-    [nextOpenRequest],
+    [flushSection, nextOpenRequest, section],
   );
 
   const handlePaletteCreateNote = useCallback(() => {
-    setSection("notes");
-    setNewNoteRequest((value) => value + 1);
-  }, []);
+    handleNewNote();
+  }, [handleNewNote]);
 
   const handlePaletteCreateDrawing = useCallback(() => {
-    setSection("drawings");
-  }, []);
+    void (async () => {
+      if (section === "drawings") {
+        setNewDrawingRequest((value) => value + 1);
+        return;
+      }
+      if (!(await flushSection(section))) {
+        return;
+      }
+      pendingNewDrawingRef.current = true;
+      setSection("drawings");
+    })();
+  }, [flushSection, section]);
 
   const handlePaletteCreateCanvas = useCallback(() => {
-    setSection("canvases");
-  }, []);
+    void (async () => {
+      if (section === "canvases") {
+        setNewCanvasRequest((value) => value + 1);
+        return;
+      }
+      if (!(await flushSection(section))) {
+        return;
+      }
+      pendingNewCanvasRef.current = true;
+      setSection("canvases");
+    })();
+  }, [flushSection, section]);
 
   const noticeIsError = Boolean(activeVault && error);
   const noticeVisible = Boolean(successKey || noticeIsError);
@@ -661,6 +706,7 @@ export function App() {
                 ref={drawingsRef}
                 vault={activeVault}
                 openRequest={drawingOpenRequest}
+                newDrawingRequest={newDrawingRequest}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
             ) : section === "canvases" ? (
@@ -669,6 +715,7 @@ export function App() {
                 ref={canvasesRef}
                 vault={activeVault}
                 openRequest={canvasOpenRequest}
+                newCanvasRequest={newCanvasRequest}
                 onOpenNote={handleOpenNoteFromCanvas}
                 onOpenDrawing={handleOpenDrawingFromCanvas}
               />

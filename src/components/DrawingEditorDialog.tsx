@@ -157,6 +157,7 @@ export function DrawingEditorDialog({
     return () => {
       loadTokenRef.current += 1;
       clearSaveTimer();
+      void enqueueSaveRef.current(false);
     };
   }, [open, path, load, clearSaveTimer]);
 
@@ -289,9 +290,7 @@ export function DrawingEditorDialog({
     (nextOpen: boolean) => {
       if (!nextOpen) {
         clearSaveTimer();
-        if (dirtyRef.current) {
-          void enqueueSaveRef.current(false);
-        }
+        void enqueueSaveRef.current(false);
       }
       onOpenChange(nextOpen);
     },

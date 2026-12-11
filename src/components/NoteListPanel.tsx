@@ -90,17 +90,18 @@ function buildTree(notes: NoteSummary[]): {
   for (const note of notes) {
     const segments = note.path.split("/").filter(Boolean);
     const folderSegments = segments.slice(0, -1);
-    const relative =
-      folderSegments[0] === "notes" ? folderSegments.slice(1) : folderSegments;
+    const underNotesRoot = folderSegments[0] === "notes";
+    const relative = underNotesRoot ? folderSegments.slice(1) : folderSegments;
     if (relative.length === 0) {
       rootNotes.push(note);
       continue;
     }
+    const diskOffset = underNotesRoot ? 1 : 0;
 
     let siblings = rootChildren;
     for (let depth = 0; depth < relative.length; depth += 1) {
       const name = relative[depth] as string;
-      const diskSegments = folderSegments.slice(0, depth + 1);
+      const diskSegments = folderSegments.slice(0, depth + 1 + diskOffset);
       let folder = siblings.get(name);
       if (!folder) {
         folder = {

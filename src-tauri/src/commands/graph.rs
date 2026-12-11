@@ -35,12 +35,12 @@ pub(crate) async fn get_graph(state: State<'_, AppState>) -> Result<GraphDto, St
 }
 
 #[tauri::command]
-pub(crate) fn get_graph_layout(
+pub(crate) async fn get_graph_layout(
     nodes: Vec<GraphNode>,
     edges: Vec<GraphEdge>,
     options: GraphLayoutOptionsDto,
-) -> Vec<GraphLayoutPointDto> {
-    build_layout(&nodes, &edges, options)
+) -> Result<Vec<GraphLayoutPointDto>, String> {
+    run_blocking(move || Ok(build_layout(&nodes, &edges, options))).await
 }
 
 #[cfg(test)]
