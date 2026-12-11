@@ -18,6 +18,10 @@ const ASSETS_KEY = "assets";
 const LOCAL_ORIGIN = Symbol("sourisboard-collab-local");
 const CAPTURE_NEVER = "NEVER" as const;
 
+const LOCAL_SYNC_INTERVAL_MS = 35;
+const POINTER_SYNC_INTERVAL_MS = 50;
+const REMOTE_APPLY_DELAY_MS = 0;
+
 type ElementRecord = Record<string, unknown>;
 type SceneElements = readonly OrderedExcalidrawElement[];
 
@@ -164,6 +168,10 @@ export interface ExcalidrawCollaborationBinding {
   readonly destroy: () => void;
 }
 
+interface LocalElementCache {
+  readonly bytes: Map<string, number>;
+}
+
 function isRecord(value: unknown): value is ElementRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -175,15 +183,34 @@ function elementIndex(element: OrderedExcalidrawElement): string {
 
 function isLocallyEdited(appState: AppState, local: OrderedExcalidrawElement): boolean {
   const state = appState as unknown as {
+    editingElement?: { id?: string } | null;
     editingTextElement?: { id?: string } | null;
     resizingElement?: { id?: string } | null;
+    draggingElement?: { id?: string } | null;
     newElement?: { id?: string } | null;
   };
   return (
+    local.id === state.editingElement?.id ||
     local.id === state.editingTextElement?.id ||
     local.id === state.resizingElement?.id ||
+    local.id === state.draggingElement?.id ||
     local.id === state.newElement?.id
   );
+}
+
+function compareElements(
+  left: OrderedExcalidrawElement,
+  right: OrderedExcalidrawElement,
+): number {
+  const leftIndex = elementIndex(left);
+  const rightIndex = elementIndex(right);
+  if (leftIndex !== rightIndex) {
+    return leftIndex < rightIndex ? -1 : 1;
+  }
+  if (left.id === right.id) {
+    return 0;
+  }
+  return left.id < right.id ? -1 : 1;
 }
 
 function reconcileSceneElements(
@@ -220,19 +247,12 @@ function reconcileSceneElements(
     }
   }
 
-  return reconciled.sort((left, right) => {
-    const leftIndex = elementIndex(left);
-    const rightIndex = elementIndex(right);
-    if (leftIndex === rightIndex) {
-      return 0;
-    }
-    return leftIndex < rightIndex ? -1 : 1;
-  });
+  return reconciled.sort(compareElements);
 }
 
-function readElement(map: Y.Map<unknown>): OrderedExcalidrawElement | null {
-  const value = map.get("el");
-  return isValidSceneElement(value) ? value : null;
+function readElement(value: unknown): OrderedExcalidrawElement | null {
+  const candidate = value instanceof Y.Map ? value.get("el") : value;
+  return isValidSceneElement(candidate) ? candidate : null;
 }
 
 function elementVersion(element: ElementRecord): number {
@@ -259,62 +279,39 @@ function sameElement(
 }
 
 export function sanitizeYElements(
-  yElements: Y.Array<Y.Map<unknown>>,
+  yElements: Y.Map<unknown>,
   doc: Y.Doc,
   origin: unknown,
   maxElements = MAX_SCENE_ELEMENTS,
   maxBytes = MAX_SCENE_BYTES,
 ): number {
-  const keep = new Map<
-    string,
-    { index: number; element: ElementRecord; bytes: number }
-  >();
-  const remove: number[] = [];
+  const keep = new Set<string>();
+  const remove: string[] = [];
   let retainedBytes = 0;
 
-  yElements.toArray().forEach((map, index) => {
-    const element = readElement(map);
-    if (!element) {
-      remove.push(index);
-      return;
+  for (const key of Array.from(yElements.keys())) {
+    const element = readElement(yElements.get(key));
+    if (!element || key !== element.id || keep.has(element.id)) {
+      remove.push(key);
+      continue;
     }
-    const record = element as unknown as ElementRecord;
-    const size = measureElementBytes(record);
+    const size = measureElementBytes(element);
     if (size > maxBytes) {
-      remove.push(index);
-      return;
+      remove.push(key);
+      continue;
     }
-
-    const previous = keep.get(element.id);
-    if (!previous) {
-      if (keep.size >= maxElements || retainedBytes + size > maxBytes) {
-        remove.push(index);
-        return;
-      }
-      keep.set(element.id, { index, element: record, bytes: size });
-      retainedBytes += size;
-      return;
+    if (keep.size >= maxElements || retainedBytes + size > maxBytes) {
+      remove.push(key);
+      continue;
     }
-
-    if (isNewerElement(record, previous.element)) {
-      const nextBytes = retainedBytes - previous.bytes + size;
-      if (nextBytes > maxBytes) {
-        remove.push(index);
-        return;
-      }
-      remove.push(previous.index);
-      keep.set(element.id, { index, element: record, bytes: size });
-      retainedBytes = nextBytes;
-    } else {
-      remove.push(index);
-    }
-  });
+    keep.add(element.id);
+    retainedBytes += size;
+  }
 
   if (remove.length > 0) {
-    remove.sort((left, right) => right - left);
     doc.transact(() => {
-      for (const index of remove) {
-        yElements.delete(index, 1);
+      for (const key of remove) {
+        yElements.delete(key);
       }
     }, origin);
   }
@@ -323,22 +320,20 @@ export function sanitizeYElements(
 }
 
 export function collectElements(
-  yElements: Y.Array<Y.Map<unknown>>,
+  yElements: Y.Map<unknown>,
 ): OrderedExcalidrawElement[] {
   const elements: OrderedExcalidrawElement[] = [];
-  const seen = new Set<string>();
-  for (const map of yElements.toArray()) {
-    const element = readElement(map);
-    if (!element || seen.has(element.id)) {
+  for (const value of yElements.values()) {
+    const element = readElement(value);
+    if (!element) {
       continue;
     }
     if (elements.length >= MAX_SCENE_ELEMENTS) {
       break;
     }
-    seen.add(element.id);
     elements.push(element);
   }
-  return elements;
+  return elements.sort(compareElements);
 }
 
 function measureAssetBytes(value: unknown): number {
@@ -382,12 +377,12 @@ export function sanitizeYAssets(
 }
 
 export function measureYSceneBytes(
-  yElements: Y.Array<Y.Map<unknown>>,
+  yElements: Y.Map<unknown>,
   yAssets: Y.Map<unknown>,
 ): number {
   let total = 0;
-  for (const map of yElements.toArray()) {
-    const element = readElement(map);
+  for (const value of yElements.values()) {
+    const element = readElement(value);
     if (element) {
       total += measureElementBytes(element);
     }
@@ -399,7 +394,7 @@ export function measureYSceneBytes(
 }
 
 export function enforceSceneLimits(
-  yElements: Y.Array<Y.Map<unknown>>,
+  yElements: Y.Map<unknown>,
   yAssets: Y.Map<unknown>,
   doc: Y.Doc,
   origin: unknown,
@@ -428,18 +423,22 @@ export function enforceSceneLimits(
     removeAssets.push(key);
   }
 
-  const maps = yElements.toArray();
-  const removeElements: number[] = [];
-  for (let index = maps.length - 1; index >= 0 && total > MAX_SCENE_BYTES; index -= 1) {
-    const map = maps[index];
-    if (!map) {
+  const elementKeys = Array.from(yElements.keys());
+  const removeElements: string[] = [];
+  for (
+    let index = elementKeys.length - 1;
+    index >= 0 && total > MAX_SCENE_BYTES;
+    index -= 1
+  ) {
+    const key = elementKeys[index];
+    if (key === undefined) {
       continue;
     }
-    const element = readElement(map);
+    const element = readElement(yElements.get(key));
     if (element) {
       total -= measureElementBytes(element);
     }
-    removeElements.push(index);
+    removeElements.push(key);
   }
 
   if (removeAssets.length > 0 || removeElements.length > 0) {
@@ -447,8 +446,8 @@ export function enforceSceneLimits(
       for (const key of removeAssets) {
         yAssets.delete(key);
       }
-      for (const index of removeElements) {
-        yElements.delete(index, 1);
+      for (const key of removeElements) {
+        yElements.delete(key);
       }
     }, origin);
     removed += removeAssets.length + removeElements.length;
@@ -459,15 +458,17 @@ export function enforceSceneLimits(
 
 function limitSceneElements(elements: SceneElements): OrderedExcalidrawElement[] {
   const limited: OrderedExcalidrawElement[] = [];
+  const seen = new Set<string>();
   let total = 0;
   for (const element of elements) {
-    if (!isValidSceneElement(element)) {
+    if (!isValidSceneElement(element) || seen.has(element.id)) {
       continue;
     }
     const size = measureElementBytes(element);
     if (limited.length >= MAX_SCENE_ELEMENTS || total + size > MAX_SCENE_BYTES) {
       break;
     }
+    seen.add(element.id);
     limited.push(element);
     total += size;
   }
@@ -475,7 +476,7 @@ function limitSceneElements(elements: SceneElements): OrderedExcalidrawElement[]
 }
 
 function seedElements(
-  yElements: Y.Array<Y.Map<unknown>>,
+  yElements: Y.Map<unknown>,
   doc: Y.Doc,
   elements: SceneElements,
 ): void {
@@ -484,67 +485,81 @@ function seedElements(
     return;
   }
   doc.transact(() => {
-    yElements.push(limited.map((element) => new Y.Map<unknown>([["el", element]])));
+    for (const element of limited) {
+      yElements.set(element.id, element);
+    }
   }, LOCAL_ORIGIN);
 }
 
+function rebuildElementBytes(
+  yElements: Y.Map<unknown>,
+  cache: LocalElementCache,
+): void {
+  cache.bytes.clear();
+  for (const value of yElements.values()) {
+    const element = readElement(value);
+    if (element) {
+      cache.bytes.set(element.id, measureElementBytes(element));
+    }
+  }
+}
+
 function syncLocalElements(
-  yElements: Y.Array<Y.Map<unknown>>,
-  yAssets: Y.Map<unknown>,
+  yElements: Y.Map<unknown>,
   doc: Y.Doc,
   elements: SceneElements,
+  cache: LocalElementCache,
 ): void {
-  enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
-  const limitedElements = limitSceneElements(elements);
-
-  const working: string[] = [];
-  const maps = new Map<string, Y.Map<unknown>>();
-  for (const map of yElements.toArray()) {
-    const element = readElement(map);
-    if (!element) {
+  const desired = new Map<string, OrderedExcalidrawElement>();
+  for (const element of elements) {
+    if (!isValidSceneElement(element)) {
       continue;
     }
-    working.push(element.id);
-    if (!maps.has(element.id)) {
-      maps.set(element.id, map);
+    const current = desired.get(element.id);
+    if (
+      !current ||
+      isNewerElement(element as unknown as ElementRecord, current as unknown as ElementRecord)
+    ) {
+      desired.set(element.id, element);
     }
   }
 
+  let total = 0;
+  for (const size of cache.bytes.values()) {
+    total += size;
+  }
+  let count = yElements.size;
+
   doc.transact(() => {
-    for (let index = 0; index < limitedElements.length; index += 1) {
-      const desired = limitedElements[index];
-      if (!desired) {
+    for (const element of desired.values()) {
+      const hasKey = yElements.has(element.id);
+      const stored = readElement(yElements.get(element.id));
+      if (stored && sameElement(stored, element)) {
         continue;
       }
 
-      if (working[index] === desired.id) {
-        const map = maps.get(desired.id);
-        const current = map ? readElement(map) : null;
-        if (map && (!current || !sameElement(current, desired))) {
-          map.set("el", desired);
-        }
+      const size = measureElementBytes(element);
+      const previousBytes = cache.bytes.get(element.id) ?? 0;
+      const nextTotal = total - previousBytes + size;
+      if (!hasKey && count >= MAX_SCENE_ELEMENTS) {
+        continue;
+      }
+      if (size > MAX_SCENE_BYTES || nextTotal > MAX_SCENE_BYTES) {
+        continue;
+      }
+      if (
+        stored &&
+        isNewerElement(stored as unknown as ElementRecord, element as unknown as ElementRecord)
+      ) {
         continue;
       }
 
-      const existingIndex = working.indexOf(desired.id);
-      let map = maps.get(desired.id);
-
-      if (existingIndex >= 0 && map) {
-        yElements.delete(existingIndex, 1);
-        working.splice(existingIndex, 1);
-        yElements.insert(index, [map]);
-        working.splice(index, 0, desired.id);
-        map.set("el", desired);
-      } else {
-        map = new Y.Map<unknown>([["el", desired]]);
-        maps.set(desired.id, map);
-        yElements.insert(index, [map]);
-        working.splice(index, 0, desired.id);
+      yElements.set(element.id, element);
+      total = nextTotal;
+      cache.bytes.set(element.id, size);
+      if (!hasKey) {
+        count += 1;
       }
-    }
-
-    if (working.length > limitedElements.length) {
-      yElements.delete(limitedElements.length, working.length - limitedElements.length);
     }
   }, LOCAL_ORIGIN);
 }
@@ -652,39 +667,64 @@ function collectCollaborators(awareness: Awareness): Map<SocketId, Collaborator>
   return collaborators;
 }
 
+function readSceneElements(api: ExcalidrawImperativeAPI): SceneElements {
+  const candidate = api as unknown as {
+    getSceneElementsIncludingDeleted?: () => readonly ExcalidrawElement[];
+  };
+  if (typeof candidate.getSceneElementsIncludingDeleted === "function") {
+    return candidate.getSceneElementsIncludingDeleted() as SceneElements;
+  }
+  return api.getSceneElements() as SceneElements;
+}
+
 export function bindExcalidraw(
   api: ExcalidrawImperativeAPI,
   doc: Y.Doc,
   awareness: Awareness,
   user: CollabUser,
 ): ExcalidrawCollaborationBinding {
-  const yElements = doc.getArray<Y.Map<unknown>>(ELEMENTS_KEY);
+  const yElements = doc.getMap<unknown>(ELEMENTS_KEY);
   const yAssets = doc.getMap<unknown>(ASSETS_KEY);
+  const elementCache: LocalElementCache = { bytes: new Map() };
+
+  let applyingRemote = 0;
+  let destroyed = false;
+
+  const updateSceneRemote = (scene: Parameters<ExcalidrawImperativeAPI["updateScene"]>[0]) => {
+    applyingRemote += 1;
+    try {
+      api.updateScene(scene);
+    } finally {
+      applyingRemote -= 1;
+    }
+  };
 
   setLocalCollabUser(awareness, user);
 
   const initialSceneOversized =
-    yElements.length > MAX_SCENE_ELEMENTS ||
+    yElements.size > MAX_SCENE_ELEMENTS ||
     yAssets.size > MAX_ASSETS ||
     measureYSceneBytes(yElements, yAssets) > MAX_SCENE_BYTES;
 
-  if (yElements.length === 0) {
-    seedElements(yElements, doc, api.getSceneElements() as SceneElements);
+  if (yElements.size === 0) {
+    seedElements(yElements, doc, readSceneElements(api));
   } else {
     enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
     if (!initialSceneOversized) {
       const remoteElements = collectElements(yElements);
       const merged = reconcileSceneElements(
-        api.getSceneElements() as SceneElements,
+        readSceneElements(api),
         remoteElements,
         api.getAppState(),
       );
-      api.updateScene({
+      updateSceneRemote({
         elements: merged,
         captureUpdate: CAPTURE_NEVER,
       });
     }
   }
+
+  rebuildElementBytes(yElements, elementCache);
 
   const localFiles = api.getFiles();
   if (yAssets.size === 0) {
@@ -714,8 +754,10 @@ export function bindExcalidraw(
     Object.keys(localFiles).filter((id) => isBinaryFileData(localFiles[id])),
   );
 
+  let localSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
   const applyLocalScene = () => {
-    syncLocalElements(yElements, yAssets, doc, api.getSceneElements() as SceneElements);
+    syncLocalElements(yElements, doc, readSceneElements(api), elementCache);
 
     const files = api.getFiles();
     const nextFileIds = new Set(Object.keys(files));
@@ -735,8 +777,20 @@ export function bindExcalidraw(
         }
       }
     }, LOCAL_ORIGIN);
-    enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
     localFileIds = nextFileIds;
+  };
+
+  const scheduleLocalScene = () => {
+    if (destroyed || localSyncTimer !== null) {
+      return;
+    }
+    localSyncTimer = setTimeout(() => {
+      localSyncTimer = null;
+      if (destroyed) {
+        return;
+      }
+      applyLocalScene();
+    }, LOCAL_SYNC_INTERVAL_MS);
   };
 
   let lastSelectedElementIds: AppState["selectedElementIds"] | null = null;
@@ -745,7 +799,10 @@ export function bindExcalidraw(
     _elements: readonly ExcalidrawElement[],
     appState: AppState,
   ) => {
-    applyLocalScene();
+    if (applyingRemote > 0) {
+      return;
+    }
+    scheduleLocalScene();
     if (appState.selectedElementIds !== lastSelectedElementIds) {
       lastSelectedElementIds = appState.selectedElementIds;
       awareness.setLocalStateField("selectedElementIds", appState.selectedElementIds);
@@ -757,38 +814,54 @@ export function bindExcalidraw(
   let remoteApplyRate = createRemoteApplyRateState(Date.now());
   let remoteAssetApplyRate = createRemoteApplyRateState(Date.now());
   let remoteApplyTimer: ReturnType<typeof setTimeout> | null = null;
-  let destroyed = false;
 
   const applyRemoteElements = () => {
+    if (destroyed) {
+      return;
+    }
     const remoteElements = collectElements(yElements);
     const merged = reconcileSceneElements(
-      api.getSceneElements() as SceneElements,
+      readSceneElements(api),
       remoteElements,
       api.getAppState(),
     );
-    api.updateScene({
+    updateSceneRemote({
       elements: merged,
       captureUpdate: CAPTURE_NEVER,
     });
   };
 
-  const requestRemoteElements = () => {
-    const rate = consumeRemoteApplyRate(remoteApplyRate, Date.now());
-    remoteApplyRate = rate.state;
-    if (rate.allowed) {
-      applyRemoteElements();
-      return;
-    }
-    if (remoteApplyTimer !== null) {
+  const scheduleRemoteRetry = () => {
+    if (remoteApplyTimer !== null || destroyed) {
       return;
     }
     remoteApplyTimer = setTimeout(() => {
       remoteApplyTimer = null;
-      if (!destroyed) {
-        remoteApplyRate = createRemoteApplyRateState(Date.now());
-        applyRemoteElements();
+      if (destroyed) {
+        return;
       }
+      remoteApplyRate = createRemoteApplyRateState(Date.now());
+      applyRemoteElements();
     }, REMOTE_APPLY_RETRY_MS);
+  };
+
+  const requestRemoteElements = () => {
+    if (destroyed || remoteApplyTimer !== null) {
+      return;
+    }
+    remoteApplyTimer = setTimeout(() => {
+      remoteApplyTimer = null;
+      if (destroyed) {
+        return;
+      }
+      const rate = consumeRemoteApplyRate(remoteApplyRate, Date.now());
+      remoteApplyRate = rate.state;
+      if (rate.allowed) {
+        applyRemoteElements();
+        return;
+      }
+      scheduleRemoteRetry();
+    }, REMOTE_APPLY_DELAY_MS);
   };
 
   const handleRemoteElements = (
@@ -800,9 +873,10 @@ export function bindExcalidraw(
     }
 
     const oversized =
-      yElements.length > MAX_SCENE_ELEMENTS ||
+      yElements.size > MAX_SCENE_ELEMENTS ||
       measureYSceneBytes(yElements, yAssets) > MAX_SCENE_BYTES;
     enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
+    rebuildElementBytes(yElements, elementCache);
     if (oversized) {
       return;
     }
@@ -854,7 +928,7 @@ export function bindExcalidraw(
 
   const syncCollaborators = () => {
     collaborators = collectCollaborators(awareness);
-    api.updateScene({
+    updateSceneRemote({
       collaborators,
       captureUpdate: CAPTURE_NEVER,
     });
@@ -862,6 +936,30 @@ export function bindExcalidraw(
 
   awareness.on("change", syncCollaborators);
   syncCollaborators();
+
+  let pendingPointer: PointerUpdatePayload["pointer"] | null = null;
+  let pendingButton: "down" | "up" | null = null;
+  let pointerTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushPointer = () => {
+    pointerTimer = null;
+    if (destroyed || !pendingPointer) {
+      return;
+    }
+    const pointer = pendingPointer;
+    const button = pendingButton;
+    pendingPointer = null;
+    pendingButton = null;
+
+    const current = awareness.getLocalState() ?? {};
+    const currentButton =
+      current.button === "down" || current.button === "up" ? current.button : "up";
+    awareness.setLocalState({
+      ...current,
+      pointer,
+      button: button ?? currentButton,
+    });
+  };
 
   const onPointerUpdate = (payload: PointerUpdatePayload) => {
     const { pointer, button } = payload;
@@ -874,12 +972,16 @@ export function bindExcalidraw(
     ) {
       return;
     }
-    awareness.setLocalStateField("pointer", {
+    pendingPointer = {
       x: pointer.x,
       y: pointer.y,
       tool: pointer.tool === "laser" ? "laser" : "pointer",
-    });
-    awareness.setLocalStateField("button", button === "down" ? "down" : "up");
+    };
+    pendingButton = button === "down" ? "down" : "up";
+    if (pointerTimer !== null) {
+      return;
+    }
+    pointerTimer = setTimeout(flushPointer, POINTER_SYNC_INTERVAL_MS);
   };
 
   const followUser = (socketId: string, username = "") => {
@@ -907,9 +1009,17 @@ export function bindExcalidraw(
     }
     destroyed = true;
 
+    if (localSyncTimer !== null) {
+      clearTimeout(localSyncTimer);
+      localSyncTimer = null;
+    }
     if (remoteApplyTimer !== null) {
       clearTimeout(remoteApplyTimer);
       remoteApplyTimer = null;
+    }
+    if (pointerTimer !== null) {
+      clearTimeout(pointerTimer);
+      pointerTimer = null;
     }
 
     unsubscribeChange();

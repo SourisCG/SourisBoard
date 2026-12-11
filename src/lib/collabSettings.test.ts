@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as collabSettings from "./collabSettings";
 import {
   clearCollabBaseUrl,
   COLLAB_BASE_URL_CHANGED_EVENT,
@@ -10,6 +11,36 @@ import {
   isValidCollabBaseUrl,
   saveCollabBaseUrl,
 } from "./collabSettings";
+import type { LocalCollabIdentity } from "./collabSettings";
+
+const COLLAB_IDENTITY_CHANGED_EVENT = "sourisboard:collab-identity";
+
+type SaveLocalCollabIdentity = {
+  (identity: LocalCollabIdentity): LocalCollabIdentity;
+  length: number;
+};
+
+function getSaveLocalCollabIdentity(): SaveLocalCollabIdentity | undefined {
+  return (
+    collabSettings as unknown as {
+      saveLocalCollabIdentity?: SaveLocalCollabIdentity;
+    }
+  ).saveLocalCollabIdentity;
+}
+
+function callSaveIdentity(
+  save: SaveLocalCollabIdentity,
+  identity: LocalCollabIdentity,
+): LocalCollabIdentity {
+  if (save.length >= 2) {
+    const saveWithArguments = save as unknown as (
+      name: string,
+      color: string,
+    ) => LocalCollabIdentity;
+    return saveWithArguments(identity.name, identity.color);
+  }
+  return save(identity);
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -183,5 +214,63 @@ describe("getLocalCollabIdentity", () => {
 
     expect(identity.id).toBe("07".repeat(16));
     expect(identity.name).toMatch(/^Guest \d{4}$/);
+  });
+});
+
+describe("saveLocalCollabIdentity", () => {
+  it("persists a custom display name and color and dispatches a change event", () => {
+    const save = getSaveLocalCollabIdentity();
+    expect(typeof save).toBe("function");
+
+    const initial = getLocalCollabIdentity();
+    const listener = vi.fn();
+    window.addEventListener(COLLAB_IDENTITY_CHANGED_EVENT, listener);
+
+    const saved = callSaveIdentity(save as SaveLocalCollabIdentity, {
+      ...initial,
+      name: "  Ada Lovelace  ",
+      color: "#00b5ff",
+    });
+
+    expect(saved.id).toBe(initial.id);
+    expect(saved.name).toBe("Ada Lovelace");
+    expect(saved.color).toBe("#00b5ff");
+    expect(localStorage.getItem(COLLAB_IDENTITY_STORAGE_KEY)).toBe(
+      JSON.stringify(saved),
+    );
+    expect(getLocalCollabIdentity()).toEqual(saved);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener(COLLAB_IDENTITY_CHANGED_EVENT, listener);
+  });
+
+  it("clamps a long display name to 40 characters", () => {
+    const save = getSaveLocalCollabIdentity();
+    expect(typeof save).toBe("function");
+
+    const initial = getLocalCollabIdentity();
+    const saved = callSaveIdentity(save as SaveLocalCollabIdentity, {
+      ...initial,
+      name: "A".repeat(80),
+      color: initial.color,
+    });
+
+    expect(saved.name).toBe("A".repeat(40));
+    expect(getLocalCollabIdentity().name).toBe("A".repeat(40));
+  });
+
+  it("keeps the identity id when only the display name and color change", () => {
+    const save = getSaveLocalCollabIdentity();
+    expect(typeof save).toBe("function");
+
+    const initial = getLocalCollabIdentity();
+    const saved = callSaveIdentity(save as SaveLocalCollabIdentity, {
+      ...initial,
+      name: "Grace Hopper",
+      color: "#fb006d",
+    });
+
+    expect(saved.id).toBe(initial.id);
+    expect(getLocalCollabIdentity().id).toBe(initial.id);
   });
 });

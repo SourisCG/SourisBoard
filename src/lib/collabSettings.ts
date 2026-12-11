@@ -3,12 +3,14 @@ import { normalizeBaseUrl } from "@souris/collab/room";
 export const COLLAB_BASE_URL_STORAGE_KEY = "sourisboard.collab.baseUrl";
 export const COLLAB_IDENTITY_STORAGE_KEY = "sourisboard.collab.identity";
 export const COLLAB_BASE_URL_CHANGED_EVENT = "sourisboard:collab-base-url";
+export const COLLAB_IDENTITY_CHANGED_EVENT = "sourisboard:collab-identity";
+export const MAX_COLLAB_IDENTITY_NAME_LENGTH = 40;
 
 const ENV_BASE_URL = (
   import.meta.env.VITE_COLLAB_BASE_URL as string | undefined
 )?.trim();
 
-const IDENTITY_COLORS = [
+export const IDENTITY_COLORS = [
   "#9327ff",
   "#00b5ff",
   "#f7931e",
@@ -19,10 +21,17 @@ const IDENTITY_COLORS = [
   "#c96f0d",
 ] as const;
 
+const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
+
 export interface LocalCollabIdentity {
   id: string;
   name: string;
   color: string;
+}
+
+export interface SaveLocalCollabIdentityInput {
+  name: string;
+  color?: string;
 }
 
 function readStorage(key: string): string | null {
@@ -84,7 +93,7 @@ export function getLocalCollabIdentity(): LocalCollabIdentity {
       ) {
         return {
           id: parsed.id,
-          name: parsed.name.trim().slice(0, 40),
+          name: parsed.name.trim().slice(0, MAX_COLLAB_IDENTITY_NAME_LENGTH),
           color: parsed.color,
         };
       }
@@ -98,6 +107,25 @@ export function getLocalCollabIdentity(): LocalCollabIdentity {
     color: IDENTITY_COLORS[colorByte % IDENTITY_COLORS.length] ?? IDENTITY_COLORS[0],
   };
   writeStorage(COLLAB_IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+  return identity;
+}
+
+export function saveLocalCollabIdentity(
+  input: SaveLocalCollabIdentityInput,
+): LocalCollabIdentity {
+  const current = getLocalCollabIdentity();
+  const trimmedName = input.name.trim().slice(0, MAX_COLLAB_IDENTITY_NAME_LENGTH);
+  const candidateColor = input.color?.trim();
+  const identity: LocalCollabIdentity = {
+    id: current.id,
+    name: trimmedName || current.name,
+    color:
+      candidateColor && HEX_COLOR_PATTERN.test(candidateColor)
+        ? candidateColor
+        : current.color,
+  };
+  writeStorage(COLLAB_IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+  window.dispatchEvent(new Event(COLLAB_IDENTITY_CHANGED_EVENT));
   return identity;
 }
 

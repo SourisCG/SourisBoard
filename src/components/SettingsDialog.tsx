@@ -6,7 +6,10 @@ import type { ThemePreference } from "@/lib/theme";
 import {
   clearCollabBaseUrl,
   getCollabBaseUrlInput,
+  getLocalCollabIdentity,
+  IDENTITY_COLORS,
   saveCollabBaseUrl,
+  saveLocalCollabIdentity,
 } from "@/lib/collabSettings";
 import { setLanguage, type SupportedLanguage } from "@/i18n";
 import { Dialog } from "./Dialog";
@@ -33,6 +36,9 @@ export function SettingsDialog({
   const [baseUrl, setBaseUrl] = useState("");
   const [baseUrlError, setBaseUrlError] = useState(false);
   const [baseUrlSaved, setBaseUrlSaved] = useState(false);
+  const [identityName, setIdentityName] = useState("");
+  const [identityColor, setIdentityColor] = useState<string>(IDENTITY_COLORS[0]);
+  const [identitySaved, setIdentitySaved] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -41,7 +47,22 @@ export function SettingsDialog({
     setBaseUrl(getCollabBaseUrlInput());
     setBaseUrlError(false);
     setBaseUrlSaved(false);
+    const identity = getLocalCollabIdentity();
+    setIdentityName(identity.name);
+    setIdentityColor(identity.color);
+    setIdentitySaved(false);
   }, [open]);
+
+  const handleIdentitySubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const saved = saveLocalCollabIdentity({
+      name: identityName,
+      color: identityColor,
+    });
+    setIdentityName(saved.name);
+    setIdentityColor(saved.color);
+    setIdentitySaved(true);
+  };
 
   const handleBaseUrlSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -170,6 +191,55 @@ export function SettingsDialog({
             <div>
               <Button type="submit" size="sm" variant="secondary">
                 {t("settings.collabBaseUrlSave")}
+              </Button>
+            </div>
+          </form>
+        </section>
+
+        <section className={styles.section}>
+          <h3>{t("settings.collabIdentity")}</h3>
+          <form className={styles.identityForm} onSubmit={handleIdentitySubmit}>
+            <Input
+              label={t("settings.collabIdentityNameLabel")}
+              hint={t("settings.collabIdentityNameHint")}
+              value={identityName}
+              maxLength={40}
+              onChange={(event) => {
+                setIdentityName(event.target.value);
+                setIdentitySaved(false);
+              }}
+              autoComplete="nickname"
+            />
+            <div
+              className={styles.colorGroup}
+              role="group"
+              aria-label={t("settings.collabIdentityColorLabel")}
+            >
+              {IDENTITY_COLORS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  className={styles.colorSwatch}
+                  style={{ background: color }}
+                  aria-label={t("settings.collabIdentityColorOption", { color })}
+                  aria-pressed={
+                    identityColor.toLowerCase() === color.toLowerCase()
+                  }
+                  onClick={() => {
+                    setIdentityColor(color);
+                    setIdentitySaved(false);
+                  }}
+                />
+              ))}
+            </div>
+            {identitySaved ? (
+              <p className={styles.identitySaved} role="status">
+                {t("settings.collabIdentitySaved")}
+              </p>
+            ) : null}
+            <div>
+              <Button type="submit" size="sm" variant="secondary">
+                {t("settings.collabIdentitySave")}
               </Button>
             </div>
           </form>

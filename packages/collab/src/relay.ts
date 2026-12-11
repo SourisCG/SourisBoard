@@ -23,6 +23,9 @@ export const RELAY_MAX_REASSEMBLY_BYTES = 16 * 1024 * 1024;
 export const RELAY_MAX_CHUNKS = 4_096;
 export const RELAY_CHUNK_TTL_MS = 30_000;
 export const RELAY_SEND_INTERVAL_MS = 40;
+export const RELAY_DOC_FLUSH_MS = 30;
+export const RELAY_AWARENESS_FLUSH_MS = 30;
+export const RELAY_MAX_PENDING_DOC_UPDATES = 256;
 
 export const MAX_RELAY_PLAINTEXT_BYTES =
   MAX_RELAY_MESSAGE_BYTES - RELAY_FRAME_HEADER_BYTES - RELAY_TAG_BYTES;
@@ -375,6 +378,10 @@ export class RelayProvider {
   private key: CryptoKey | null = null;
   private keyPromise: Promise<CryptoKey> | null = null;
   private outbound: Uint8Array[] = [];
+  private pendingDocUpdates: Uint8Array[] = [];
+  private pendingAwarenessClients = new Set<number>();
+  private docFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private awarenessFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private reassembly = new Map<string, Reassembly>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -419,9 +426,11 @@ export class RelayProvider {
     if (origin === this) {
       return;
     }
-    const encoder = encoding.createEncoder();
-    syncProtocol.writeUpdate(encoder, update);
-    this.sendApplication(RELAY_MESSAGE_SYNC, encoding.toUint8Array(encoder));
+    if (this.pendingDocUpdates.length >= RELAY_MAX_PENDING_DOC_UPDATES) {
+      this.pendingDocUpdates = [Y.mergeUpdates(this.pendingDocUpdates)];
+    }
+    this.pendingDocUpdates.push(update);
+    this.scheduleDocFlush();
   };
 
   private readonly handleAwarenessUpdate = (
@@ -436,7 +445,10 @@ export class RelayProvider {
     if (clients.length === 0) {
       return;
     }
-    this.sendAwareness(clients);
+    for (const client of clients) {
+      this.pendingAwarenessClients.add(client);
+    }
+    this.scheduleAwarenessFlush();
   };
 
   constructor(roomId: string, doc: Y.Doc, options: RelayProviderOptions) {
@@ -537,8 +549,11 @@ export class RelayProvider {
     this.clearReconnect();
     this.clearConnectTimer();
     this.stopHeartbeat();
+    this.clearFlushTimers();
     this.teardownSocket();
     this.outbound = [];
+    this.pendingDocUpdates = [];
+    this.pendingAwarenessClients.clear();
     this.reassembly.clear();
     this.removeRemoteAwareness();
     this.emitPeers([]);
@@ -603,6 +618,58 @@ export class RelayProvider {
       };
       check();
     });
+  }
+
+  private scheduleDocFlush(): void {
+    if (this.docFlushTimer !== null || this.destroyed) {
+      return;
+    }
+    this.docFlushTimer = setTimeout(() => {
+      this.docFlushTimer = null;
+      this.flushDocUpdates();
+    }, RELAY_DOC_FLUSH_MS);
+  }
+
+  private flushDocUpdates(): void {
+    if (this.pendingDocUpdates.length === 0) {
+      return;
+    }
+    const updates = this.pendingDocUpdates;
+    this.pendingDocUpdates = [];
+    const merged = updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
+    const encoder = encoding.createEncoder();
+    syncProtocol.writeUpdate(encoder, merged);
+    this.sendApplication(RELAY_MESSAGE_SYNC, encoding.toUint8Array(encoder));
+  }
+
+  private scheduleAwarenessFlush(): void {
+    if (this.awarenessFlushTimer !== null || this.destroyed) {
+      return;
+    }
+    this.awarenessFlushTimer = setTimeout(() => {
+      this.awarenessFlushTimer = null;
+      this.flushAwarenessUpdates();
+    }, RELAY_AWARENESS_FLUSH_MS);
+  }
+
+  private flushAwarenessUpdates(): void {
+    if (this.pendingAwarenessClients.size === 0) {
+      return;
+    }
+    const clients = [...this.pendingAwarenessClients];
+    this.pendingAwarenessClients.clear();
+    this.sendAwareness(clients);
+  }
+
+  private clearFlushTimers(): void {
+    if (this.docFlushTimer !== null) {
+      clearTimeout(this.docFlushTimer);
+      this.docFlushTimer = null;
+    }
+    if (this.awarenessFlushTimer !== null) {
+      clearTimeout(this.awarenessFlushTimer);
+      this.awarenessFlushTimer = null;
+    }
   }
 
   private sendApplication(messageType: number, payload: Uint8Array): void {
@@ -801,9 +868,12 @@ export class RelayProvider {
   private handleSocketClose(): void {
     this.clearConnectTimer();
     this.stopHeartbeat();
+    this.clearFlushTimers();
     this.socket = null;
     this.key = null;
     this.outbound = [];
+    this.pendingDocUpdates = [];
+    this.pendingAwarenessClients.clear();
     this.reassembly.clear();
     this.removeRemoteAwareness();
     this.emitPeers([]);

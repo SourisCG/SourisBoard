@@ -13,8 +13,13 @@ import type {
   PointerUpdatePayload,
 } from "@souris/collab/excalidraw";
 import type { CollabUser } from "@souris/collab/presence";
+import { setLocalCollabUser } from "@souris/collab/presence";
 import type * as Y from "yjs";
-import { getCollabBaseUrl, getLocalCollabIdentity } from "./collabSettings";
+import {
+  COLLAB_IDENTITY_CHANGED_EVENT,
+  getCollabBaseUrl,
+  getLocalCollabIdentity,
+} from "./collabSettings";
 
 export type DrawingCollabPhase = "idle" | CollabConnectionStatus;
 
@@ -149,6 +154,30 @@ export function useDrawingCollab(
   useEffect(() => {
     apiGetterRef.current = getApi;
   }, [getApi]);
+
+  useEffect(() => {
+    const handleIdentityChanged = () => {
+      const session = sessionRef.current;
+      if (!session) {
+        return;
+      }
+      const identity = getLocalCollabIdentity();
+      const updatedUser: CollabUser = {
+        id: identity.id,
+        name: identity.name,
+        color: identity.color,
+      };
+      setLocalCollabUser(session.awareness, updatedUser);
+    };
+
+    window.addEventListener(COLLAB_IDENTITY_CHANGED_EVENT, handleIdentityChanged);
+    return () => {
+      window.removeEventListener(
+        COLLAB_IDENTITY_CHANGED_EVENT,
+        handleIdentityChanged,
+      );
+    };
+  }, []);
 
   const stopCurrent = useCallback(() => {
     startTokenRef.current += 1;

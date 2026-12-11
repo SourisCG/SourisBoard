@@ -3,6 +3,11 @@ import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, Copy, LoaderCircle, Users, Wifi } from "lucide-react";
 import type { DrawingCollabController } from "@/lib/useDrawingCollab";
+import {
+  getLocalCollabIdentity,
+  IDENTITY_COLORS,
+  saveLocalCollabIdentity,
+} from "@/lib/collabSettings";
 import { cx } from "@/lib/cx";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
@@ -42,6 +47,9 @@ export function CollaborationDialog({
   const [joinInput, setJoinInput] = useState("");
   const [copied, setCopied] = useState<"url" | "code" | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [identityName, setIdentityName] = useState("");
+  const [identityColor, setIdentityColor] = useState<string>(IDENTITY_COLORS[0]);
+  const [identitySaved, setIdentitySaved] = useState(false);
   const requestedRoomRef = useRef(false);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -53,8 +61,23 @@ export function CollaborationDialog({
     setJoinInput("");
     setCopied(null);
     setCopyFailed(false);
+    const identity = getLocalCollabIdentity();
+    setIdentityName(identity.name);
+    setIdentityColor(identity.color);
+    setIdentitySaved(false);
     requestedRoomRef.current = false;
   }, [open]);
+
+  const handleIdentitySubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const saved = saveLocalCollabIdentity({
+      name: identityName,
+      color: identityColor,
+    });
+    setIdentityName(saved.name);
+    setIdentityColor(saved.color);
+    setIdentitySaved(true);
+  };
 
   useEffect(() => {
     if (!open || view !== "create" || collab.roomUrl || collab.busy) {
@@ -132,6 +155,56 @@ export function CollaborationDialog({
             {t("collab.joinTab")}
           </button>
         </div>
+
+        <section
+          className={styles.identitySection}
+          aria-label={t("settings.collabIdentity")}
+        >
+          <form className={styles.identityForm} onSubmit={handleIdentitySubmit}>
+            <Input
+              label={t("settings.collabIdentityNameLabel")}
+              value={identityName}
+              maxLength={40}
+              onChange={(event) => {
+                setIdentityName(event.target.value);
+                setIdentitySaved(false);
+              }}
+              autoComplete="nickname"
+            />
+            <div
+              className={styles.colorGroup}
+              role="group"
+              aria-label={t("settings.collabIdentityColorLabel")}
+            >
+              {IDENTITY_COLORS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  className={styles.colorSwatch}
+                  style={{ background: color }}
+                  aria-label={t("settings.collabIdentityColorOption", { color })}
+                  aria-pressed={
+                    identityColor.toLowerCase() === color.toLowerCase()
+                  }
+                  onClick={() => {
+                    setIdentityColor(color);
+                    setIdentitySaved(false);
+                  }}
+                />
+              ))}
+            </div>
+            <div className={styles.identityActions}>
+              {identitySaved ? (
+                <p className={styles.identitySaved} role="status">
+                  {t("settings.collabIdentitySaved")}
+                </p>
+              ) : null}
+              <Button type="submit" size="sm" variant="secondary">
+                {t("settings.collabIdentitySave")}
+              </Button>
+            </div>
+          </form>
+        </section>
 
         {collab.errorKey ? (
           <div className={styles.alert} role="alert">

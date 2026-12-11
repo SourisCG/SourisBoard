@@ -414,7 +414,14 @@
     "collabBaseUrlHint": "Origen HTTPS para los enlaces de sala y el relay cifrado de colaboración. Solo se acepta http:// para desarrollo en localhost. Déjalo vacío para usar el valor predeterminado de compilación.",
     "collabBaseUrlInvalid": "Introduce un origen https válido, por ejemplo https://collab.example.com. Solo se permite http:// para desarrollo en localhost.",
     "collabBaseUrlSaved": "Servidor de colaboración guardado.",
-    "collabBaseUrlSave": "Guardar servidor"
+    "collabBaseUrlSave": "Guardar servidor",
+    "collabIdentity": "Identidad de colaboración",
+    "collabIdentityNameLabel": "Nombre visible",
+    "collabIdentityNameHint": "Se muestra a los demás participantes mientras colaboras.",
+    "collabIdentityColorLabel": "Color",
+    "collabIdentityColorOption": "Usar el color {{color}}",
+    "collabIdentitySave": "Guardar identidad",
+    "collabIdentitySaved": "Identidad de colaboración guardada."
   },
   "common": {
     "cancel": "Cancelar",

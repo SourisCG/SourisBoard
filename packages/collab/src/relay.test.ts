@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import * as Y from "yjs";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import {
   Awareness,
+  applyAwarenessUpdate,
   encodeAwarenessUpdate,
 } from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
@@ -115,6 +116,52 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<voi
   }
 }
 
+async function waitForSettled(
+  read: () => number,
+  quietMs = 200,
+  timeoutMs = 5_000,
+): Promise<number> {
+  const startedAt = Date.now();
+  let last = read();
+  let lastChangedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const current = read();
+    if (current !== last) {
+      last = current;
+      lastChangedAt = Date.now();
+    } else if (Date.now() - lastChangedAt >= quietMs) {
+      return current;
+    }
+  }
+  return read();
+}
+
+function decodeRelayAppFrame(
+  plaintext: Uint8Array,
+): { messageType: number; payload: Uint8Array } | null {
+  const decoder = decoding.createDecoder(plaintext);
+  const envelope = decoding.readVarUint(decoder);
+  if (envelope !== 0) {
+    return null;
+  }
+  return {
+    messageType: decoding.readVarUint(decoder),
+    payload: decoding.readTailAsUint8Array(decoder),
+  };
+}
+
+const activeProviders = new Set<RelayProvider>();
+
+afterEach(() => {
+  for (const provider of activeProviders) {
+    try {
+      provider.destroy();
+    } catch {}
+  }
+  activeProviders.clear();
+});
+
 describe("relay URL", () => {
   it("uses wss for https and ws only for localhost", () => {
     expect(relayUrl("https://collab.example.com", roomId)).toBe(
@@ -123,9 +170,7 @@ describe("relay URL", () => {
     expect(relayUrl("http://localhost:8787", roomId)).toBe(
       `ws://localhost:8787/sync/${roomId}`,
     );
-    expect(relayUrl("https://collab.example.com", roomId)).not.toContain(
-      roomKey,
-    );
+    expect(relayUrl("https://collab.example.com", roomId)).not.toContain(roomKey);
   });
 });
 
@@ -136,9 +181,7 @@ describe("relay cryptography", () => {
     const frame = await frameFor(key, plaintext);
 
     expect(frame[0]).toBe(RELAY_FRAME_VERSION);
-    expect(frame.byteLength).toBe(
-      RELAY_FRAME_HEADER_BYTES + plaintext.byteLength + 16,
-    );
+    expect(frame.byteLength).toBe(RELAY_FRAME_HEADER_BYTES + plaintext.byteLength + 16);
 
     const parsed = parseRelayFrame(frame);
     expect(parsed).not.toBeNull();
@@ -229,9 +272,7 @@ describe("RelayProvider", () => {
     const stepDecoder = decoding.createDecoder(
       decoding.readTailAsUint8Array(appDecoder),
     );
-    expect(decoding.readVarUint(stepDecoder)).toBe(
-      syncProtocol.messageYjsSyncStep1,
-    );
+    expect(decoding.readVarUint(stepDecoder)).toBe(syncProtocol.messageYjsSyncStep1);
 
     const remoteDoc = new Y.Doc();
     const step2 = await frameFor(
@@ -298,12 +339,9 @@ describe("RelayProvider", () => {
     const chunks = new Map<number, Uint8Array>();
     let total = 0;
     for (const raw of socket.sent.slice(baseline)) {
-      const plaintext = await decryptRelayFrame(
-        key,
-        bytesOf(raw),
-        roomId,
-        { crypto: cryptoImpl },
-      );
+      const plaintext = await decryptRelayFrame(key, bytesOf(raw), roomId, {
+        crypto: cryptoImpl,
+      });
       const decoder = decoding.createDecoder(plaintext);
       expect(decoding.readVarUint(decoder)).toBe(1);
       decoding.readVarUint(decoder);
@@ -332,9 +370,7 @@ describe("RelayProvider", () => {
     const updateDecoder = decoding.createDecoder(
       decoding.readTailAsUint8Array(appDecoder),
     );
-    expect(decoding.readVarUint(updateDecoder)).toBe(
-      syncProtocol.messageYjsUpdate,
-    );
+    expect(decoding.readVarUint(updateDecoder)).toBe(syncProtocol.messageYjsUpdate);
 
     provider.destroy();
     doc.destroy();
@@ -393,5 +429,195 @@ describe("RelayProvider", () => {
     expect(result.ok).toBe(true);
     expect(result.state).toBe("connected");
     provider.destroy();
+  });
+});
+
+describe("outbound coalescing", () => {
+  it("merges rapid document updates instead of flooding the FIFO queue", async () => {
+    const sockets: FakeSocket[] = [];
+    const doc = new Y.Doc();
+    const provider = new RelayProvider(roomId, doc, {
+      url: `wss://collab.example.com/sync/${roomId}`,
+      roomKey,
+      createSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      sendIntervalMs: 0,
+      reconnectBaseMs: 60_000,
+      crypto: cryptoImpl,
+    });
+    activeProviders.add(provider);
+
+    await waitFor(() => sockets.length === 1);
+    const socket = sockets[0]!;
+    socket.open();
+    await waitFor(() => provider.currentStatus === "connected");
+    await waitForSettled(() => socket.sent.length);
+    const baseline = socket.sent.length;
+
+    const text = doc.getText("burst");
+    const updates = 120;
+    for (let index = 0; index < updates; index += 1) {
+      text.insert(0, "x");
+    }
+
+    const sentAfter = await waitForSettled(() => socket.sent.length - baseline);
+
+    expect(sentAfter).toBeGreaterThan(0);
+    expect(sentAfter).toBeLessThan(updates / 2);
+    expect(provider.diagnostics.error).not.toBe("relay_queue_full");
+
+    const key = await deriveRelayKey(roomKey, roomId, { crypto: cryptoImpl });
+    const remoteDoc = new Y.Doc();
+    for (const raw of socket.sent.slice(baseline)) {
+      const plaintext = await decryptRelayFrame(key, bytesOf(raw), roomId, {
+        crypto: cryptoImpl,
+      });
+      const decoded = decodeRelayAppFrame(plaintext);
+      if (decoded?.messageType !== RELAY_MESSAGE_SYNC) {
+        continue;
+      }
+      const decoder = decoding.createDecoder(decoded.payload);
+      const encoder = encoding.createEncoder();
+      syncProtocol.readSyncMessage(decoder, encoder, remoteDoc, null);
+    }
+
+    expect(remoteDoc.getText("burst").toString()).toBe("x".repeat(updates));
+    remoteDoc.destroy();
+  });
+
+  it("coalesces rapid awareness updates with latest-wins state", async () => {
+    const sockets: FakeSocket[] = [];
+    const doc = new Y.Doc();
+    const provider = new RelayProvider(roomId, doc, {
+      url: `wss://collab.example.com/sync/${roomId}`,
+      roomKey,
+      createSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      sendIntervalMs: 0,
+      reconnectBaseMs: 60_000,
+      crypto: cryptoImpl,
+    });
+    activeProviders.add(provider);
+
+    await waitFor(() => sockets.length === 1);
+    const socket = sockets[0]!;
+    socket.open();
+    await waitFor(() => provider.currentStatus === "connected");
+    await waitForSettled(() => socket.sent.length);
+    const baseline = socket.sent.length;
+
+    let lastButton: "down" | "up" = "up";
+    for (let index = 0; index < 100; index += 1) {
+      provider.awareness.setLocalStateField("pointer", {
+        x: index,
+        y: index * 2,
+        tool: "pointer",
+      });
+      lastButton = index % 2 === 0 ? "down" : "up";
+      provider.awareness.setLocalStateField("button", lastButton);
+    }
+
+    const sentAfter = await waitForSettled(() => socket.sent.length - baseline);
+    expect(sentAfter).toBeGreaterThan(0);
+    expect(sentAfter).toBeLessThan(100);
+
+    const key = await deriveRelayKey(roomKey, roomId, { crypto: cryptoImpl });
+    const remoteDoc = new Y.Doc();
+    const remoteAwareness = new Awareness(remoteDoc);
+    for (const raw of socket.sent.slice(baseline)) {
+      const plaintext = await decryptRelayFrame(key, bytesOf(raw), roomId, {
+        crypto: cryptoImpl,
+      });
+      const decoded = decodeRelayAppFrame(plaintext);
+      if (decoded?.messageType !== RELAY_MESSAGE_AWARENESS) {
+        continue;
+      }
+      applyAwarenessUpdate(remoteAwareness, decoded.payload, "relay");
+    }
+
+    const remoteState = remoteAwareness.getStates().get(provider.awareness.clientID);
+    expect(remoteState?.pointer).toMatchObject({
+      x: 99,
+      y: 198,
+      tool: "pointer",
+    });
+    expect(remoteState?.button).toBe(lastButton);
+
+    remoteAwareness.destroy();
+    remoteDoc.destroy();
+  });
+
+  it("keeps document sync responsive while pointer awareness floods", async () => {
+    const sockets: FakeSocket[] = [];
+    const doc = new Y.Doc();
+    const provider = new RelayProvider(roomId, doc, {
+      url: `wss://collab.example.com/sync/${roomId}`,
+      roomKey,
+      createSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      sendIntervalMs: 20,
+      reconnectBaseMs: 60_000,
+      crypto: cryptoImpl,
+    });
+    activeProviders.add(provider);
+
+    await waitFor(() => sockets.length === 1);
+    const socket = sockets[0]!;
+    socket.open();
+    await waitFor(() => provider.currentStatus === "connected");
+    await waitForSettled(() => socket.sent.length);
+    const baseline = socket.sent.length;
+
+    for (let index = 0; index < 300; index += 1) {
+      provider.awareness.setLocalStateField("pointer", {
+        x: index,
+        y: index,
+        tool: "pointer",
+      });
+    }
+
+    const startedAt = Date.now();
+    doc.getText("starve").insert(0, "hello");
+
+    const key = await deriveRelayKey(roomKey, roomId, { crypto: cryptoImpl });
+    const remoteDoc = new Y.Doc();
+    let processed = 0;
+    let syncedAt: number | null = null;
+
+    while (Date.now() - startedAt < 1_500) {
+      const frames = socket.sent.slice(baseline);
+      for (const raw of frames.slice(processed)) {
+        const plaintext = await decryptRelayFrame(key, bytesOf(raw), roomId, {
+          crypto: cryptoImpl,
+        });
+        const decoded = decodeRelayAppFrame(plaintext);
+        if (decoded?.messageType !== RELAY_MESSAGE_SYNC) {
+          continue;
+        }
+        const decoder = decoding.createDecoder(decoded.payload);
+        const encoder = encoding.createEncoder();
+        syncProtocol.readSyncMessage(decoder, encoder, remoteDoc, null);
+      }
+      processed = frames.length;
+      if (remoteDoc.getText("starve").toString() === "hello") {
+        syncedAt = Date.now();
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    const latency = (syncedAt ?? Date.now()) - startedAt;
+    expect(syncedAt).not.toBeNull();
+    expect(latency).toBeLessThan(1_200);
+    remoteDoc.destroy();
   });
 });

@@ -1,9 +1,28 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import type { ThemePreference } from "@/lib/theme";
 import { SettingsDialog } from "./SettingsDialog";
+
+const COLLAB_IDENTITY_STORAGE_KEY = "sourisboard.collab.identity";
+const COLLAB_IDENTITY_CHANGED_EVENT = "sourisboard:collab-identity";
+
+function getColorGroup(): HTMLElement {
+  return (
+    screen.queryByRole("group", { name: /color|colour/i }) ??
+    screen.queryByRole("radiogroup", { name: /color|colour/i }) ??
+    screen.getByRole("group", { name: /color|colour/i })
+  );
+}
+
+function getColorSwatches(group: HTMLElement): HTMLElement[] {
+  const buttons = within(group).queryAllByRole("button");
+  if (buttons.length > 0) {
+    return buttons;
+  }
+  return within(group).queryAllByRole("radio");
+}
 
 function renderDialog(
   theme: ThemePreference,
@@ -189,5 +208,65 @@ describe("SettingsDialog", () => {
       "Enter a valid https origin, for example https://collab.example.com. Plain http:// is only allowed for localhost development.",
     );
     expect(screen.queryByText("Collaboration server saved.")).not.toBeInTheDocument();
+  });
+
+  it("prefills the saved collaboration display name", () => {
+    localStorage.setItem(
+      COLLAB_IDENTITY_STORAGE_KEY,
+      JSON.stringify({
+        id: "user-1",
+        name: "Ada Lovelace",
+        color: "#00b5ff",
+      }),
+    );
+
+    renderDialog("system");
+
+    expect(
+      screen.getByRole("textbox", {
+        name: /display name|your name|collaboration name/i,
+      }),
+    ).toHaveValue("Ada Lovelace");
+  });
+
+  it("saves a custom display name and color to the local identity", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      COLLAB_IDENTITY_STORAGE_KEY,
+      JSON.stringify({ id: "user-1", name: "Old Name", color: "#9327ff" }),
+    );
+    const listener = vi.fn();
+    window.addEventListener(COLLAB_IDENTITY_CHANGED_EVENT, listener);
+    renderDialog("system");
+
+    const nameInput = screen.getByRole("textbox", {
+      name: /display name|your name|collaboration name/i,
+    });
+    expect(nameInput).toHaveValue("Old Name");
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Ada Lovelace");
+
+    const colorGroup = getColorGroup();
+    const swatches = getColorSwatches(colorGroup);
+    expect(swatches.length).toBeGreaterThan(1);
+    await user.click(swatches[1]!);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: /save (identity|profile|name)|save collaboration|update identity/i,
+      }),
+    );
+
+    const stored = JSON.parse(
+      localStorage.getItem(COLLAB_IDENTITY_STORAGE_KEY) ?? "{}",
+    ) as { id?: string; name?: string; color?: string };
+    expect(stored.id).toBe("user-1");
+    expect(stored.name).toBe("Ada Lovelace");
+    expect(stored.color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(stored.color).not.toBe("#9327ff");
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener(COLLAB_IDENTITY_CHANGED_EVENT, listener);
   });
 });

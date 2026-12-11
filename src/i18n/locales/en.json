@@ -414,7 +414,14 @@
     "collabBaseUrlHint": "HTTPS origin used for room links and the encrypted collaboration relay. Plain http:// is only accepted for localhost development. Leave empty to use the build default.",
     "collabBaseUrlInvalid": "Enter a valid https origin, for example https://collab.example.com. Plain http:// is only allowed for localhost development.",
     "collabBaseUrlSaved": "Collaboration server saved.",
-    "collabBaseUrlSave": "Save server"
+    "collabBaseUrlSave": "Save server",
+    "collabIdentity": "Collaboration identity",
+    "collabIdentityNameLabel": "Display name",
+    "collabIdentityNameHint": "Shown to other participants while you collaborate.",
+    "collabIdentityColorLabel": "Color",
+    "collabIdentityColorOption": "Use color {{color}}",
+    "collabIdentitySave": "Save identity",
+    "collabIdentitySaved": "Collaboration identity saved."
   },
   "common": {
     "cancel": "Cancel",
