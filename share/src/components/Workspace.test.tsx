@@ -5,6 +5,8 @@ import { Doc } from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import { translate } from "../i18n";
 import type { CollabSession } from "../collab";
+import type * as CollabModule from "../collab";
+import type * as ProfileModule from "../profile";
 import type { ValidShareLink } from "../room";
 import { Workspace } from "./Workspace";
 
@@ -20,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../collab", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../collab")>();
+  const actual = await importOriginal<typeof CollabModule>();
   return {
     ...actual,
     createShareSession: mocks.createShareSession,
@@ -29,7 +31,7 @@ vi.mock("../collab", async (importOriginal) => {
 });
 
 vi.mock("../profile", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../profile")>();
+  const actual = await importOriginal<typeof ProfileModule>();
   return { ...actual, storeName: mocks.storeName };
 });
 
