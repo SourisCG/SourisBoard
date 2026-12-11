@@ -46,7 +46,6 @@ import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
 import { NoteListPanel, type NoteSortMode } from "@/components/NoteListPanel";
 import { NoteEditor } from "@/components/NoteEditor";
-import { BrandArt } from "@/components/BrandArt";
 import { NoteSidePanel, type NoteOutlineItem } from "@/components/NoteSidePanel";
 import { NoteDrawingReferences } from "@/components/NoteDrawingReferences";
 import { DrawingPickerDialog } from "@/components/DrawingPickerDialog";
@@ -1210,7 +1209,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             ) : (
               <section className={styles.hero} aria-labelledby="empty-title">
                 <div className={styles.heroGlow} aria-hidden="true" />
-                <BrandArt size="md" className={styles.heroArt} />
                 <span className={styles.heroIcon}>
                   <Sparkles aria-hidden="true" />
                 </span>

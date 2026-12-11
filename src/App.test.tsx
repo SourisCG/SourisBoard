@@ -1,4 +1,12 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as TauriModule from "@/lib/tauri";
@@ -97,6 +105,18 @@ function appendContextMenuFixture(element: HTMLElement): HTMLElement {
   document.body.appendChild(element);
   return element;
 }
+
+function pressHideSidebarShortcut(metaKey = false): void {
+  fireEvent.keyDown(document.body, {
+    key: "\\",
+    code: "Backslash",
+    ctrlKey: !metaKey,
+    metaKey,
+    bubbles: true,
+  });
+}
+
+const restoreSidebarName = /show sidebar|expand sidebar/i;
 
 afterEach(async () => {
   cleanup();
@@ -403,6 +423,69 @@ describe("App", () => {
     expect(
       await screen.findByRole("dialog", { name: "Command palette" }),
     ).toBeInTheDocument();
+  });
+
+  it("hides the sidebar with Ctrl+\\ and restores it with the same shortcut", async () => {
+    const user = userEvent.setup();
+    tauriMock.listVaults.mockResolvedValue([vault]);
+    tauriMock.openVault.mockResolvedValue(vault);
+
+    renderApp();
+
+    await user.click(await screen.findByRole("button", { name: /Personal/ }));
+    await screen.findByRole("heading", { level: 1, name: "Personal" });
+    expect(
+      screen.getByRole("navigation", { name: "SourisBoard" }),
+    ).toBeInTheDocument();
+
+    pressHideSidebarShortcut();
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("navigation", { name: "SourisBoard" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: restoreSidebarName })).toBeInTheDocument();
+
+    pressHideSidebarShortcut();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("navigation", { name: "SourisBoard" }),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("button", { name: restoreSidebarName }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides the sidebar with Cmd+\\ and restores it from the titlebar button", async () => {
+    const user = userEvent.setup();
+    tauriMock.listVaults.mockResolvedValue([vault]);
+    tauriMock.openVault.mockResolvedValue(vault);
+
+    renderApp();
+
+    await user.click(await screen.findByRole("button", { name: /Personal/ }));
+    await screen.findByRole("heading", { level: 1, name: "Personal" });
+
+    pressHideSidebarShortcut(true);
+
+    const restoreButton = await screen.findByRole("button", {
+      name: restoreSidebarName,
+    });
+    expect(
+      screen.queryByRole("navigation", { name: "SourisBoard" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(restoreButton);
+
+    expect(
+      screen.getByRole("navigation", { name: "SourisBoard" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: restoreSidebarName }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the UI Lab when ?lab=1 is present", async () => {

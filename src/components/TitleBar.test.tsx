@@ -31,6 +31,17 @@ describe("TitleBar", () => {
     expect(screen.getByText("Personal")).toBeInTheDocument();
   });
 
+  it("renders a clean typographic wordmark without a logo mark in the drag region", () => {
+    render(<TitleBar vaultName="Personal" />);
+
+    const wordmark = screen.getByText("SourisBoard");
+    const dragRegion = wordmark.closest("[data-tauri-drag-region]");
+
+    expect(dragRegion).not.toBeNull();
+    expect(dragRegion).toHaveTextContent("SourisBoard");
+    expect(dragRegion?.querySelector("svg")).toBeNull();
+  });
+
   it("exposes labelled window controls and wires their callbacks", async () => {
     const user = userEvent.setup();
     render(<TitleBar />);

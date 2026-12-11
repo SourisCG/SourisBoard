@@ -25,12 +25,12 @@
   background:
     radial-gradient(
       40% 55% at 28% 20%,
-      rgba(147, 39, 255, 0.14),
+      rgba(15, 118, 110, 0.1),
       transparent 70%
     ),
     radial-gradient(
       34% 50% at 72% 10%,
-      rgba(0, 181, 255, 0.12),
+      rgba(29, 78, 216, 0.08),
       transparent 70%
     );
   pointer-events: none;

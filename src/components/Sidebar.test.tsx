@@ -1,10 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DriveStatus } from "@/lib/drive";
 import type { VaultSummary } from "@/lib/tauri";
 import i18n from "@/i18n";
 import { TooltipProvider } from "./Tooltip";
 import { Sidebar } from "./Sidebar";
+import styles from "./Sidebar.module.css";
 
 const vault: VaultSummary = {
   id: "vault-1",
@@ -13,22 +16,48 @@ const vault: VaultSummary = {
   lastOpenedAt: "2026-01-15T10:00:00.000Z",
 };
 
-function renderSidebar(
-  overrides: Partial<{
-    onOpenSettings: () => void;
-    onNewNote: () => void;
-  }> = {},
-) {
+type SidebarTestProps = ComponentProps<typeof Sidebar> & {
+  hidden?: boolean;
+  driveStatus?: DriveStatus | null;
+  onHiddenChange?: (hidden: boolean) => void;
+};
+
+const SidebarUnderTest = Sidebar as unknown as (
+  props: SidebarTestProps,
+) => JSX.Element;
+
+interface SidebarOverrides {
+  onOpenSettings?: () => void;
+  onNewNote?: () => void;
+  onHiddenChange?: (hidden: boolean) => void;
+  driveStatus?: DriveStatus | null;
+  hidden?: boolean;
+}
+
+function sidebarElement(overrides: SidebarOverrides = {}) {
+  return (
+    <TooltipProvider>
+      <SidebarUnderTest
+        vault={vault}
+        onOpenSettings={overrides.onOpenSettings ?? vi.fn()}
+        onNewNote={overrides.onNewNote ?? vi.fn()}
+        onHiddenChange={overrides.onHiddenChange}
+        driveStatus={overrides.driveStatus}
+        hidden={overrides.hidden}
+      />
+    </TooltipProvider>
+  );
+}
+
+function renderSidebar(overrides: SidebarOverrides = {}) {
   const onOpenSettings = overrides.onOpenSettings ?? vi.fn();
   const onNewNote = overrides.onNewNote ?? vi.fn();
-
-  render(
-    <TooltipProvider>
-      <Sidebar vault={vault} onOpenSettings={onOpenSettings} onNewNote={onNewNote} />
-    </TooltipProvider>,
+  const onHiddenChange = overrides.onHiddenChange ?? vi.fn();
+  const view = render(
+    sidebarElement({ ...overrides, onOpenSettings, onNewNote, onHiddenChange }),
   );
 
-  return { onOpenSettings, onNewNote };
+  return { ...view, onOpenSettings, onNewNote, onHiddenChange };
 }
 
 beforeEach(async () => {
@@ -36,10 +65,13 @@ beforeEach(async () => {
 });
 
 describe("Sidebar", () => {
-  it("renders the vault and all navigation labels", () => {
+  it("renders the vault once through the top switcher and all navigation labels", () => {
     renderSidebar();
 
-    expect(screen.getAllByText("Personal")).toHaveLength(2);
+    expect(screen.getAllByText("Personal")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "Switch vault: Personal" }),
+    ).toBeInTheDocument();
     expect(screen.getByText(vault.path)).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "SourisBoard" })).toBeInTheDocument();
 
@@ -51,6 +83,13 @@ describe("Sidebar", () => {
       "aria-current",
       "page",
     );
+  });
+
+  it("does not render the duplicate bottom vault chip", () => {
+    renderSidebar();
+
+    expect(screen.getAllByText("Personal")).toHaveLength(1);
+    expect(screen.queryByTitle(vault.name)).not.toBeInTheDocument();
   });
 
   it("moves aria-current when another section is selected", async () => {
@@ -89,46 +128,65 @@ describe("Sidebar", () => {
     expect(onNewNote).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps accessible names for collapsed navigation and actions", async () => {
-    const user = userEvent.setup();
+  it("omits the sync indicator when Drive status is not provided", () => {
     renderSidebar();
+
+    expect(screen.queryByText("Everything synced")).not.toBeInTheDocument();
+    expect(document.querySelector(`.${styles.syncDot}`)).toBeNull();
+  });
+
+  it("omits the fake green sync dot when Drive is disconnected", () => {
+    renderSidebar({ driveStatus: { connected: false, syncing: false } });
+
+    expect(screen.queryByText("Everything synced")).not.toBeInTheDocument();
+    expect(document.querySelector(`.${styles.syncDot}`)).toBeNull();
+  });
+
+  it("shows the Drive sync indicator only when Drive is connected", () => {
+    renderSidebar({ driveStatus: { connected: true, syncing: false } });
+
+    expect(screen.getByText("Everything synced")).toBeInTheDocument();
+  });
+
+  it("hides completely and reports the hidden state when collapsed", async () => {
+    const user = userEvent.setup();
+    const { onHiddenChange } = renderSidebar();
 
     await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
 
-    for (const label of ["Notes", "Drawings", "Canvases", "Favorites", "Tags"]) {
-      const button = screen.getByRole("button", { name: label });
-      expect(button).toHaveAttribute("title", label);
-    }
-
-    for (const label of ["New note", "Search", "Settings"]) {
-      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
-    }
-
-    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
-  });
-
-  it("collapses and expands while updating the accessible toggle label", async () => {
-    const user = userEvent.setup();
-    renderSidebar();
-
-    const collapseButton = screen.getByRole("button", {
-      name: "Collapse sidebar",
-    });
-    expect(screen.getByText("Notes")).toBeInTheDocument();
-
-    await user.click(collapseButton);
-
-    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    expect(onHiddenChange).toHaveBeenCalledWith(true);
+    expect(
+      screen.queryByRole("navigation", { name: "SourisBoard" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Notes" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Collapse sidebar" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("Notes")).not.toBeInTheDocument();
+  });
 
-    await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
+  it("renders nothing while hidden and returns when shown again", () => {
+    const onHiddenChange = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onNewNote = vi.fn();
 
+    const { rerender } = render(
+      sidebarElement({ hidden: true, onHiddenChange, onOpenSettings, onNewNote }),
+    );
+
+    expect(
+      screen.queryByRole("navigation", { name: "SourisBoard" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Collapse sidebar" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      sidebarElement({ hidden: false, onHiddenChange, onOpenSettings, onNewNote }),
+    );
+
+    expect(screen.getByRole("navigation", { name: "SourisBoard" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Collapse sidebar" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Notes")).toBeInTheDocument();
   });
 });

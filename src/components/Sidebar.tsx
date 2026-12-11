@@ -1,13 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   Cloud,
-  FolderKanban,
   FolderOpen,
   FolderPlus,
   LayoutDashboard,
@@ -23,6 +21,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
+import type { DriveStatus } from "@/lib/drive";
 import type { VaultSummary } from "@/lib/tauri";
 import { IconButton } from "./IconButton";
 import { Tooltip } from "./Tooltip";
@@ -38,6 +37,9 @@ export interface SidebarProps {
   vaults?: VaultSummary[];
   defaultPath?: string | null;
   busy?: boolean;
+  hidden?: boolean;
+  driveStatus?: DriveStatus | null;
+  onHiddenChange?: (hidden: boolean) => void;
   activeSection?: SidebarSection;
   onNavigate?: (section: SidebarSection) => void;
   onOpenSettings: () => void;
@@ -60,6 +62,9 @@ export function Sidebar({
   vaults,
   defaultPath,
   busy = false,
+  hidden,
+  driveStatus,
+  onHiddenChange,
   activeSection,
   onNavigate,
   onOpenSettings,
@@ -77,33 +82,26 @@ export function Sidebar({
   onCloseVault,
 }: SidebarProps) {
   const { t } = useTranslation();
-  const isCompact = useMediaQuery("(max-width: 1100px)");
-  const [collapsed, setCollapsed] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const isCompact = useMediaQuery("(max-width: 900px)");
+  const [internalHidden, setInternalHidden] = useState(false);
   const [internalActive, setInternalActive] = useState<SidebarSection>("notes");
   const active = activeSection ?? internalActive;
-  const railCollapsed = isCompact ? !drawerOpen : collapsed;
+  const isHidden = hidden ?? internalHidden;
+  const syncConnected = driveStatus?.connected === true;
 
-  useEffect(() => {
-    if (!isCompact) {
-      setDrawerOpen(false);
+  const setHidden = (next: boolean) => {
+    if (hidden === undefined) {
+      setInternalHidden(next);
     }
-  }, [isCompact]);
+    onHiddenChange?.(next);
+  };
 
   const handleNavigate = (section: SidebarSection) => {
     setInternalActive(section);
     if (isCompact) {
-      setDrawerOpen(false);
+      setHidden(true);
     }
     onNavigate?.(section);
-  };
-
-  const toggleSidebar = () => {
-    if (isCompact) {
-      setDrawerOpen((value) => !value);
-      return;
-    }
-    setCollapsed((value) => !value);
   };
 
   const handleCreateDefault = onCreateDefaultVault ?? onCreateDefault;
@@ -132,23 +130,14 @@ export function Sidebar({
     { key: "tags", label: t("sidebar.tags"), icon: <Tag /> },
   ];
 
+  if (isHidden) {
+    return null;
+  }
+
   return (
     <>
-      {isCompact && drawerOpen ? (
-        <button
-          type="button"
-          className={styles.drawerBackdrop}
-          aria-label={t("sidebar.collapse")}
-          onClick={() => setDrawerOpen(false)}
-        />
-      ) : null}
       <aside
-        className={cx(
-          styles.sidebar,
-          railCollapsed && styles.collapsed,
-          isCompact && styles.compact,
-          isCompact && drawerOpen && styles.drawer,
-        )}
+        className={cx(styles.sidebar, isCompact && styles.compact)}
         data-compact={isCompact || undefined}
       >
       <div className={styles.vaultRow}>
@@ -164,15 +153,11 @@ export function Sidebar({
               <span className={styles.vaultAvatar} aria-hidden="true">
                 {vault.name.slice(0, 1).toUpperCase()}
               </span>
-              {!railCollapsed ? (
-                <span className={styles.vaultMeta}>
-                  <span className={styles.vaultName}>{vault.name}</span>
-                  <span className={styles.vaultPath}>{vault.path}</span>
-                </span>
-              ) : null}
-              {!railCollapsed ? (
-                <ChevronDown className={styles.chevron} aria-hidden="true" />
-              ) : null}
+              <span className={styles.vaultMeta}>
+                <span className={styles.vaultName}>{vault.name}</span>
+                <span className={styles.vaultPath}>{vault.path}</span>
+              </span>
+              <ChevronDown className={styles.chevron} aria-hidden="true" />
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
@@ -280,26 +265,20 @@ export function Sidebar({
           type="button"
           onClick={onNewNote}
           aria-label={t("sidebar.newNote")}
-          title={railCollapsed ? t("sidebar.newNote") : undefined}
         >
           <Plus aria-hidden="true" />
-          {!railCollapsed ? <span>{t("sidebar.newNote")}</span> : null}
+          <span>{t("sidebar.newNote")}</span>
         </button>
         <Tooltip content={t("sidebar.search")} side="right">
           <button
             className={styles.searchButton}
             type="button"
             aria-label={t("sidebar.search")}
-            title={railCollapsed ? t("sidebar.search") : undefined}
             onClick={onSearch}
           >
             <Search aria-hidden="true" />
-            {!railCollapsed ? (
-              <>
-                <span>{t("sidebar.search")}</span>
-                <kbd className={styles.kbd}>Ctrl K</kbd>
-              </>
-            ) : null}
+            <span>{t("sidebar.search")}</span>
+            <kbd className={styles.kbd}>Ctrl K</kbd>
           </button>
         </Tooltip>
       </div>
@@ -312,28 +291,17 @@ export function Sidebar({
             className={cx(styles.navItem, active === item.key && styles.active)}
             aria-current={active === item.key ? "page" : undefined}
             onClick={() => handleNavigate(item.key)}
-            title={railCollapsed ? item.label : undefined}
           >
             {item.icon}
-            {!railCollapsed ? <span>{item.label}</span> : null}
+            <span>{item.label}</span>
           </button>
         ))}
       </nav>
 
       <div className={styles.spacer} />
 
-      <div className={styles.section}>
-        {!railCollapsed ? (
-          <span className={styles.sectionTitle}>{t("sidebar.vaults")}</span>
-        ) : null}
-        <div className={styles.vaultChip} title={vault.name}>
-          <FolderKanban aria-hidden="true" />
-          {!railCollapsed ? <span>{vault.name}</span> : null}
-        </div>
-      </div>
-
       <div className={styles.footer}>
-        {!railCollapsed ? (
+        {syncConnected ? (
           <span className={styles.syncStatus}>
             <span className={styles.syncDot} aria-hidden="true" />
             {t("sidebar.syncStatus")}
@@ -347,22 +315,11 @@ export function Sidebar({
               onClick={onOpenSettings}
             />
           </Tooltip>
-          <Tooltip
-            content={
-              railCollapsed ? t("sidebar.expand") : t("sidebar.collapse")
-            }
-            side="top"
-          >
+          <Tooltip content={t("sidebar.collapse")} side="top">
             <IconButton
-              label={railCollapsed ? t("sidebar.expand") : t("sidebar.collapse")}
-              icon={
-                railCollapsed ? (
-                  <ChevronRight aria-hidden="true" />
-                ) : (
-                  <ChevronLeft aria-hidden="true" />
-                )
-              }
-              onClick={toggleSidebar}
+              label={t("sidebar.collapse")}
+              icon={<ChevronLeft aria-hidden="true" />}
+              onClick={() => setHidden(true)}
             />
           </Tooltip>
         </div>

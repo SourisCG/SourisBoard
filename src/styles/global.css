@@ -29,12 +29,12 @@ body {
   background:
     radial-gradient(
       1100px 620px at 8% -12%,
-      color-mix(in srgb, var(--violet-500) 9%, transparent),
+      color-mix(in srgb, var(--violet-500) 6%, transparent),
       transparent 64%
     ),
     radial-gradient(
       900px 520px at 104% -6%,
-      color-mix(in srgb, var(--cyan-500) 7%, transparent),
+      color-mix(in srgb, var(--cyan-500) 4%, transparent),
       transparent 60%
     ),
     var(--bg-app);

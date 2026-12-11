@@ -63,7 +63,6 @@ import {
 import { useTheme } from "@/lib/theme";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useCloseGuard } from "@/lib/useCloseGuard";
-import { BrandArt } from "@/components/BrandArt";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
 import { DocumentListPanel } from "@/components/DocumentListPanel";
@@ -1296,7 +1295,6 @@ export const CanvasWorkspace = forwardRef<
           ) : (
             <section className={styles.hero} aria-labelledby="canvases-empty-title">
               <div className={styles.heroGlow} aria-hidden="true" />
-              <BrandArt size="md" className={styles.heroArt} />
               <span className={styles.heroIcon}>
                 <Sparkles aria-hidden="true" />
               </span>

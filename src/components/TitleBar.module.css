@@ -11,6 +11,13 @@
   user-select: none;
 }
 
+.sidebarToggle {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-left: var(--space-1);
+}
+
 .dragRegion {
   display: flex;
   align-items: center;
@@ -40,16 +47,6 @@
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.02em;
-}
-
-.wordmarkAccent {
-  position: absolute;
-  right: -7px;
-  bottom: 2px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--gradient-brand);
 }
 
 .separator {

@@ -1,5 +1,9 @@
 import { expect, test } from "./support/fixtures";
-import { setDesktopPreferences } from "./support/preferences";
+import {
+  setDesktopPreferences,
+  setSharePreferences,
+  shareUrl,
+} from "./support/preferences";
 
 test.describe("desktop web smoke", () => {
   test("onboarding renders and desktop-only actions are disabled", async ({ page }) => {
@@ -92,5 +96,54 @@ test.describe("desktop web smoke", () => {
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  });
+
+  test("responsive desktop viewports avoid horizontal overflow", async ({ page }) => {
+    await setDesktopPreferences(page, { language: "en", theme: "light" });
+
+    const viewports = [
+      { label: "1440x900", width: 1440, height: 900 },
+      { label: "960x720", width: 960, height: 720 },
+      { label: "640x800", width: 640, height: 800 },
+    ];
+
+    for (const viewport of viewports) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto("/");
+      await expect(
+        page.getByRole("heading", {
+          level: 1,
+          name: "Think, write, and draw without leaving home",
+        }),
+      ).toBeVisible();
+
+      const metrics = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+
+      expect(
+        metrics.scrollWidth,
+        `horizontal overflow at ${viewport.label}: ${metrics.scrollWidth}px > ${metrics.innerWidth}px`,
+      ).toBeLessThanOrEqual(metrics.innerWidth);
+    }
+  });
+
+  test("titlebar and share brand render typographic wordmarks without logo SVGs", async ({
+    page,
+  }) => {
+    await setDesktopPreferences(page, { language: "en", theme: "light" });
+    await page.goto("/");
+
+    const dragRegion = page.locator("[data-tauri-drag-region]");
+    await expect(dragRegion).toContainText("SourisBoard");
+    await expect(dragRegion.locator("svg")).toHaveCount(0);
+
+    await setSharePreferences(page, { language: "en", theme: "light" });
+    await page.goto(shareUrl());
+
+    const brand = page.locator(".brand").first();
+    await expect(brand).toContainText("SourisBoard");
+    await expect(page.locator(".brand svg")).toHaveCount(0);
   });
 });

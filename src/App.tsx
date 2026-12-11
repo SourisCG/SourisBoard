@@ -27,8 +27,10 @@ import {
 } from "@/lib/documents";
 import { noteErrorKey, notesApi, type NoteSummary } from "@/lib/notes";
 import { hydrateCollabSettingsFromBackend } from "@/lib/collabSettings";
+import { driveApi, subscribeToDriveEvents, type DriveStatus } from "@/lib/drive";
 import { LoaderCircle, X } from "lucide-react";
 import { cx } from "@/lib/cx";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useTheme } from "@/lib/theme";
 import {
   errorCode,
@@ -97,6 +99,9 @@ export function App() {
   const [removeOpen, setRemoveOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [section, setSection] = useState<SidebarSection>("notes");
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [driveStatus, setDriveStatus] = useState<DriveStatus | null>(null);
+  const isNarrow = useMediaQuery("(max-width: 900px)");
   const [newNoteRequest, setNewNoteRequest] = useState(0);
   const [searchRequest, setSearchRequest] = useState(0);
   const [noteOpenRequest, setNoteOpenRequest] = useState<OpenDocumentRequest | null>(
@@ -195,6 +200,58 @@ export function App() {
       return;
     }
     void hydrateCollabSettingsFromBackend().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri) {
+      return;
+    }
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+    const refresh = () => {
+      void driveApi
+        .getStatus()
+        .then((status) => {
+          if (!disposed) {
+            setDriveStatus(status);
+          }
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    void subscribeToDriveEvents({ onDone: refresh, onError: refresh }).then(
+      (stop) => {
+        if (disposed) {
+          stop();
+        } else {
+          unsubscribe = stop;
+        }
+      },
+    );
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isNarrow) {
+      setSidebarHidden(true);
+    }
+  }, [isNarrow]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+        return;
+      }
+      if (event.key === "\\" || event.code === "Backslash") {
+        event.preventDefault();
+        setSidebarHidden((value) => !value);
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
   }, []);
 
   useEffect(() => {
@@ -536,7 +593,11 @@ export function App() {
 
   return (
     <div className={styles.app}>
-      <TitleBar vaultName={activeVault?.name} />
+      <TitleBar
+        vaultName={activeVault?.name}
+        sidebarHidden={Boolean(activeVault) && sidebarHidden}
+        onToggleSidebar={() => setSidebarHidden(false)}
+      />
       {noticeVisible ? (
         <div
           className={cx(
@@ -578,6 +639,9 @@ export function App() {
               vaults={vaults}
               defaultPath={defaultPath || null}
               busy={busy}
+              hidden={sidebarHidden}
+              driveStatus={driveStatus}
+              onHiddenChange={setSidebarHidden}
               activeSection={section}
               onNavigate={handleNavigate}
               onOpenSettings={() => setSettingsOpen(true)}

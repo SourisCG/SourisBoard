@@ -37,54 +37,86 @@ async function expectNoSeriousA11yViolations(page: Page, label: string): Promise
   ).toBe(0);
 }
 
-test.describe("accessibility @a11y", () => {
-  test("desktop onboarding has no serious or critical axe violations", async ({
-    page,
-  }) => {
-    await setDesktopPreferences(page, { language: "en", theme: "light" });
-    await page.goto("/");
-    await expect(
-      page.getByRole("heading", {
-        level: 1,
-        name: "Think, write, and draw without leaving home",
-      }),
-    ).toBeVisible();
+const themes = ["light", "dark"] as const;
 
-    await expectNoSeriousA11yViolations(page, "desktop onboarding");
+for (const theme of themes) {
+  test.describe(`accessibility ${theme} @a11y`, () => {
+    test(`desktop onboarding has no serious or critical axe violations (${theme})`, async ({
+      page,
+    }) => {
+      await setDesktopPreferences(page, { language: "en", theme });
+      await page.goto("/");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(
+        page.getByRole("heading", {
+          level: 1,
+          name: "Think, write, and draw without leaving home",
+        }),
+      ).toBeVisible();
+
+      await expectNoSeriousA11yViolations(page, `desktop onboarding (${theme})`);
+    });
+
+    test(`UI Lab has no serious or critical axe violations (${theme})`, async ({
+      page,
+    }) => {
+      await setDesktopPreferences(page, { language: "en", theme });
+      await page.goto("/?lab=1");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "UI Lab" }),
+      ).toBeVisible();
+
+      await expectNoSeriousA11yViolations(page, `UI Lab (${theme})`);
+    });
+
+    test(`share invalid link page has no serious or critical axe violations (${theme})`, async ({
+      page,
+    }) => {
+      await setSharePreferences(page, { language: "en", theme });
+      await page.goto(shareUrl(`/r/${ROOM_ID}`));
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        "The room key is missing",
+      );
+
+      await expectNoSeriousA11yViolations(
+        page,
+        `share invalid link page (${theme})`,
+      );
+    });
+
+    test(`share join page has no serious or critical axe violations (${theme})`, async ({
+      page,
+    }) => {
+      await setSharePreferences(page, { language: "en", theme });
+      await page.goto(shareUrl());
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(
+        page.getByRole("heading", {
+          level: 1,
+          name: "Draw together, no accounts needed",
+        }),
+      ).toBeVisible();
+
+      await expectNoSeriousA11yViolations(page, `share join page (${theme})`);
+    });
+
+    test(`titlebar and share brand omit logo SVGs (${theme})`, async ({ page }) => {
+      await setDesktopPreferences(page, { language: "en", theme });
+      await page.goto("/");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+
+      const dragRegion = page.locator("[data-tauri-drag-region]");
+      await expect(dragRegion).toContainText("SourisBoard");
+      await expect(dragRegion.locator("svg")).toHaveCount(0);
+
+      await setSharePreferences(page, { language: "en", theme });
+      await page.goto(shareUrl());
+
+      const brand = page.locator(".brand").first();
+      await expect(brand).toContainText("SourisBoard");
+      await expect(page.locator(".brand svg")).toHaveCount(0);
+    });
   });
-
-  test("UI Lab has no serious or critical axe violations", async ({ page }) => {
-    await setDesktopPreferences(page, { language: "en", theme: "light" });
-    await page.goto("/?lab=1");
-    await expect(page.getByRole("heading", { level: 1, name: "UI Lab" })).toBeVisible();
-
-    await expectNoSeriousA11yViolations(page, "UI Lab");
-  });
-
-  test("share invalid link page has no serious or critical axe violations", async ({
-    page,
-  }) => {
-    await setSharePreferences(page, { language: "en", theme: "light" });
-    await page.goto(shareUrl(`/r/${ROOM_ID}`));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "The room key is missing",
-    );
-
-    await expectNoSeriousA11yViolations(page, "share invalid link page");
-  });
-
-  test("share join page has no serious or critical axe violations", async ({
-    page,
-  }) => {
-    await setSharePreferences(page, { language: "en", theme: "light" });
-    await page.goto(shareUrl());
-    await expect(
-      page.getByRole("heading", {
-        level: 1,
-        name: "Draw together, no accounts needed",
-      }),
-    ).toBeVisible();
-
-    await expectNoSeriousA11yViolations(page, "share join page");
-  });
-});
+}
