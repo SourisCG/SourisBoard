@@ -324,6 +324,7 @@ describe("Workspace notes orchestration", () => {
 
     await openNote(user, "Alpha");
 
+    await user.click(screen.getByRole("button", { name: "Toggle backlinks" }));
     const details = await screen.findByRole("complementary", {
       name: "Details",
     });
@@ -360,6 +361,7 @@ describe("Workspace notes orchestration", () => {
     renderWorkspace();
 
     await openNote(user, "Alpha");
+    await user.click(screen.getByRole("button", { name: "Toggle backlinks" }));
     const details = await screen.findByRole("complementary", {
       name: "Details",
     });

@@ -6,14 +6,7 @@
   min-height: 0;
   overflow: auto;
   border-left: 1px solid var(--border-subtle);
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--bg-surface) 46%, transparent),
-      transparent 30%
-    ),
-    var(--bg-sidebar);
-  box-shadow: inset 1px 0 0 var(--border-highlight);
+  background: var(--bg-sidebar);
 }
 
 .header {

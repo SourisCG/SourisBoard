@@ -3,7 +3,6 @@
   inset: 0;
   z-index: var(--z-overlay);
   background: var(--bg-overlay);
-  backdrop-filter: blur(3px);
   animation: fadeIn var(--motion-normal) var(--ease-out);
 }
 

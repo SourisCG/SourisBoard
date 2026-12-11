@@ -6,7 +6,6 @@
   justify-content: center;
   padding: 12vh var(--space-4) var(--space-4);
   background: color-mix(in srgb, black 42%, transparent);
-  backdrop-filter: blur(2px);
 }
 
 .palette {

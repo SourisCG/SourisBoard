@@ -16,8 +16,7 @@
   min-width: 0;
   padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-glass) 86%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--bg-surface);
   box-shadow: 0 1px 0 var(--border-highlight);
 }
 
@@ -81,8 +80,7 @@
   flex-wrap: wrap;
   padding: var(--space-2) var(--space-6);
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--bg-surface);
 }
 
 .searchBox {
@@ -187,13 +185,7 @@
   height: 100%;
   touch-action: none;
   user-select: none;
-  background-color: var(--bg-app);
-  background-image: radial-gradient(
-    circle,
-    var(--border-subtle) 1px,
-    transparent 1px
-  );
-  background-size: 24px 24px;
+  background: var(--bg-surface);
 }
 
 .panSurface {
@@ -240,11 +232,9 @@
   stroke: var(--action-text);
   stroke-width: 2;
   pointer-events: none;
-  filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--action) 22%, transparent));
   transition:
     fill var(--motion-fast) var(--ease-out),
-    stroke var(--motion-fast) var(--ease-out),
-    filter var(--motion-fast) var(--ease-out);
+    stroke var(--motion-fast) var(--ease-out);
 }
 
 .nodeLabel {
@@ -261,7 +251,6 @@
 .nodeHovered .nodeCircle {
   fill: var(--action-soft);
   stroke: var(--action);
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--action) 38%, transparent));
 }
 
 .nodeNeighbor .nodeCircle {

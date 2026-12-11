@@ -295,8 +295,9 @@ describe("App", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Personal" }),
     ).toBeInTheDocument();
-    expect(within(screen.getByRole("main")).getByText(vault.path)).toBeInTheDocument();
-    expect(screen.getByText("Git-friendly")).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Notes" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "SourisBoard" })).toBeInTheDocument();
     expect(tauriMock.openVault).toHaveBeenCalledWith(vault.path);
   });

@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   Eraser,
   FileText,
-  FolderGit2,
   LayoutDashboard,
   LoaderCircle,
   Maximize2,
@@ -218,7 +217,7 @@ export const CanvasWorkspace = forwardRef<
   const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [listPanelOpen, setListPanelOpen] = useState(false);
+  const [listPanelOpen, setListPanelOpen] = useState(() => !isMobile);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [blockedSwitch, setBlockedSwitch] = useState<{
     title: string;
@@ -720,10 +719,12 @@ export const CanvasWorkspace = forwardRef<
     [t],
   );
 
-  const selectCanvas = useCallback(
-    async (path: string, title: string) => {
-      setListPanelOpen(false);
-      if (activeCanvasRef.current?.path === path) {
+    const selectCanvas = useCallback(
+      async (path: string, title: string) => {
+        if (isMobile) {
+          setListPanelOpen(false);
+        }
+        if (activeCanvasRef.current?.path === path) {
         return;
       }
       if (saveStatus === "conflict" || saveStatus === "error") {
@@ -781,7 +782,15 @@ export const CanvasWorkspace = forwardRef<
         }
       }
     },
-    [applyCanvas, enqueueSave, saveErrorKey, saveStatus, setEdges, setNodes],
+    [
+      applyCanvas,
+      enqueueSave,
+      isMobile,
+      saveErrorKey,
+      saveStatus,
+      setEdges,
+      setNodes,
+    ],
   );
 
   const handledOpenRequestRef = useRef(0);
@@ -827,9 +836,11 @@ export const CanvasWorkspace = forwardRef<
         ),
       );
       await applyCanvas(created, resolvedTitle);
-      setListPanelOpen(false);
+      if (isMobile) {
+        setListPanelOpen(false);
+      }
     },
-    [applyCanvas],
+    [applyCanvas, isMobile],
   );
 
   const handleDelete = useCallback(async () => {
@@ -964,26 +975,7 @@ export const CanvasWorkspace = forwardRef<
 
   return (
     <main className={styles.workspace}>
-      <header className={styles.topbar}>
-        <div className={styles.listToggle}>
-          <IconButton
-            label={t("canvases.showList")}
-            icon={<PanelLeft aria-hidden="true" />}
-            size="sm"
-            aria-pressed={listPanelOpen}
-            onClick={() => setListPanelOpen((value) => !value)}
-          />
-        </div>
-        <div className={styles.topbarHeading}>
-          <h1>{vault.name}</h1>
-          <p>{vault.path}</p>
-        </div>
-        <span className={styles.localBadge}>
-          <FolderGit2 aria-hidden="true" />
-          {t("vault.gitFriendly")}
-        </span>
-      </header>
-
+      <h1 className="srOnly">{vault.name}</h1>
       <div className={styles.body}>
         <button
           type="button"
@@ -992,6 +984,7 @@ export const CanvasWorkspace = forwardRef<
           tabIndex={listPanelOpen ? 0 : -1}
           onClick={() => setListPanelOpen(false)}
         />
+        {listPanelOpen ? (
         <DocumentListPanel
           title={t("canvases.title")}
           countLabel={t("canvases.count", { count: canvases.length })}
@@ -1014,10 +1007,75 @@ export const CanvasWorkspace = forwardRef<
           onRetry={() => {
             void loadCanvases();
           }}
-          open={isMobile ? listPanelOpen : true}
+          open={listPanelOpen}
         />
+        ) : null}
 
         <section className={styles.editorPane} aria-label={t("canvases.editorLabel")}>
+          <header className={styles.documentHeader}>
+            <div className={styles.listToggle}>
+              <IconButton
+                label={t("canvases.showList")}
+                icon={<PanelLeft aria-hidden="true" />}
+                size="sm"
+                aria-pressed={listPanelOpen}
+                onClick={() => setListPanelOpen((value) => !value)}
+              />
+            </div>
+            <div className={styles.documentHeading}>
+              <span className={styles.crumb}>{t("canvases.title")}</span>
+              <span className={styles.crumbSep} aria-hidden="true">
+                /
+              </span>
+              {activeCanvas ? (
+                <h2 title={activeCanvas.path}>
+                  {activeTitle || t("documents.untitled")}
+                </h2>
+              ) : (
+                <span className={styles.crumb}>{t("canvases.selectTitle")}</span>
+              )}
+            </div>
+            {activeCanvas ? (
+              <div className={styles.documentActions}>
+                <DocumentSaveIndicator
+                  status={saveStatus}
+                  errorKey={saveErrorKey}
+                  onReload={() => {
+                    void reloadActive();
+                  }}
+                  onOverwrite={handleOverwrite}
+                />
+                <IconButton
+                  label={t("canvases.save")}
+                  icon={<Save aria-hidden="true" />}
+                  size="sm"
+                  onClick={handleManualSave}
+                  disabled={saveStatus === "saving"}
+                />
+                <IconButton
+                  label={t("canvases.palette")}
+                  icon={<LayoutDashboard aria-hidden="true" />}
+                  size="sm"
+                  aria-pressed={paletteOpen}
+                  onClick={() => setPaletteOpen((value) => !value)}
+                />
+                <IconButton
+                  label={t("canvases.deleteSelection")}
+                  icon={<Eraser aria-hidden="true" />}
+                  size="sm"
+                  onClick={deleteSelection}
+                  disabled={!hasSelection}
+                />
+                <IconButton
+                  label={t("canvases.delete")}
+                  icon={<Trash2 aria-hidden="true" />}
+                  size="sm"
+                  tone="danger"
+                  onClick={() => setDeleteOpen(true)}
+                />
+              </div>
+            ) : null}
+          </header>
           {blockedSwitch && activeCanvas ? (
             <div className={styles.switchNotice} role="status">
               <AlertTriangle aria-hidden="true" />
@@ -1033,54 +1091,6 @@ export const CanvasWorkspace = forwardRef<
           ) : null}
 
           {activeCanvas ? (
-            <>
-              <header className={styles.documentHeader}>
-                <div className={styles.documentHeading}>
-                  <h2>{activeTitle || t("documents.untitled")}</h2>
-                  <span className={styles.documentPath} title={activeCanvas.path}>
-                    {activeCanvas.path}
-                  </span>
-                </div>
-                <div className={styles.documentActions}>
-                  <DocumentSaveIndicator
-                    status={saveStatus}
-                    errorKey={saveErrorKey}
-                    onReload={() => {
-                      void reloadActive();
-                    }}
-                    onOverwrite={handleOverwrite}
-                  />
-                  <IconButton
-                    label={t("canvases.save")}
-                    icon={<Save aria-hidden="true" />}
-                    size="sm"
-                    onClick={handleManualSave}
-                    disabled={saveStatus === "saving"}
-                  />
-                  <IconButton
-                    label={t("canvases.palette")}
-                    icon={<LayoutDashboard aria-hidden="true" />}
-                    size="sm"
-                    aria-pressed={paletteOpen}
-                    onClick={() => setPaletteOpen((value) => !value)}
-                  />
-                  <IconButton
-                    label={t("canvases.deleteSelection")}
-                    icon={<Eraser aria-hidden="true" />}
-                    size="sm"
-                    onClick={deleteSelection}
-                    disabled={!hasSelection}
-                  />
-                  <IconButton
-                    label={t("canvases.delete")}
-                    icon={<Trash2 aria-hidden="true" />}
-                    size="sm"
-                    tone="danger"
-                    onClick={() => setDeleteOpen(true)}
-                  />
-                </div>
-              </header>
-
               <div className={styles.editorBody}>
                 {sceneLoading ? (
                   <div className={styles.editorState} role="status">
@@ -1293,7 +1303,6 @@ export const CanvasWorkspace = forwardRef<
                   </CanvasNodeActionsContext.Provider>
                 )}
               </div>
-            </>
           ) : sceneLoading ? (
             <div className={styles.editorState} role="status">
               <LoaderCircle className={styles.spinner} aria-hidden="true" />

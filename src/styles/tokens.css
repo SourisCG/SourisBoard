@@ -160,13 +160,13 @@
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
   --titlebar-height: 38px;
-  --sidebar-width: 248px;
-  --sidebar-min-width: 220px;
-  --sidebar-max-width: 320px;
+  --sidebar-width: 212px;
+  --sidebar-min-width: 200px;
+  --sidebar-max-width: 300px;
   --sidebar-collapsed-width: 0px;
   --topbar-height: 44px;
-  --reading-width: 720px;
-  --panel-width: 280px;
+  --reading-width: 760px;
+  --panel-width: 236px;
 
   --gradient-brand: linear-gradient(135deg, #115e59 0%, #0f766e 46%, #1d4ed8 100%);
   --gradient-brand-soft: linear-gradient(

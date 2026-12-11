@@ -5,14 +5,7 @@
   flex: none;
   min-height: 0;
   border-right: 1px solid var(--border-subtle);
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--bg-surface) 46%, transparent),
-      transparent 30%
-    ),
-    var(--bg-sidebar);
-  box-shadow: inset -1px 0 0 var(--border-highlight);
+  background: var(--bg-sidebar);
 }
 
 .header {
@@ -20,7 +13,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-1);
 }
 
 .titleGroup {
@@ -81,14 +74,8 @@
 }
 
 .selected {
-  border-color: color-mix(in srgb, var(--action) 32%, transparent);
-  background:
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--action) 12%, transparent),
-      color-mix(in srgb, var(--accent-secondary) 6%, transparent)
-    ),
-    var(--bg-active);
+  border-color: transparent;
+  background: var(--bg-active);
   box-shadow: inset 2px 0 0 var(--action);
 }
 

@@ -105,8 +105,8 @@ function BrowserWorkspace({ vault, onNewNote, onNewDrawing }: WorkspaceProps) {
 
   return (
     <main className={styles.workspace}>
-      <header className={styles.topbar}>
-        <div className={styles.topbarHeading}>
+      <header className={styles.browserHeader}>
+        <div className={styles.browserHeading}>
           <h1>{vault.name}</h1>
           <p>{vault.path}</p>
         </div>
@@ -205,8 +205,10 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       path: string;
       title: string;
     } | null>(null);
-    const [listPanelOpen, setListPanelOpen] = useState(false);
-    const [backlinksOpen, setBacklinksOpen] = useState(true);
+    const isNarrow = useMediaQuery("(max-width: 1100px)");
+    const isMobile = useMediaQuery("(max-width: 900px)");
+    const [listPanelOpen, setListPanelOpen] = useState(() => !isMobile);
+    const [backlinksOpen, setBacklinksOpen] = useState(false);
     const [blockedSwitch, setBlockedSwitch] = useState<{
       title: string;
       errorKey: string | null;
@@ -222,7 +224,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [favoritePaths, setFavoritePaths] = useState<string[]>([]);
     const [outline, setOutline] = useState<NoteOutlineItem[]>([]);
     const [wordCount, setWordCount] = useState(0);
-    const isNarrow = useMediaQuery("(max-width: 1100px)");
 
     useEffect(() => {
       if (isNarrow) {
@@ -714,7 +715,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
 
     const selectNote = useCallback(
       async (path: string, title: string) => {
-        setListPanelOpen(false);
+        if (isMobile) {
+          setListPanelOpen(false);
+        }
         if (activeNoteRef.current?.path === path) {
           return;
         }
@@ -769,7 +772,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           }
         }
       },
-      [applyNote, enqueueSave, saveErrorKey, saveStatus],
+      [applyNote, enqueueSave, isMobile, saveErrorKey, saveStatus],
     );
 
     const requestCreate = useCallback(
@@ -810,10 +813,12 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           ),
         );
         applyNote(created, resolvedTitle);
-        setListPanelOpen(false);
+        if (isMobile) {
+          setListPanelOpen(false);
+        }
         void refreshTags();
       },
-      [applyNote, refreshTags],
+      [applyNote, isMobile, refreshTags],
     );
 
     const toggleFavorite = useCallback(
@@ -1137,26 +1142,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
 
     return (
       <main className={styles.workspace}>
-        <header className={styles.topbar}>
-          <div className={styles.listToggle}>
-            <IconButton
-              label={t("notes.showList")}
-              icon={<PanelLeft aria-hidden="true" />}
-              size="sm"
-              aria-pressed={listPanelOpen}
-              onClick={() => setListPanelOpen((value) => !value)}
-            />
-          </div>
-          <div className={styles.topbarHeading}>
-            <h1>{vault.name}</h1>
-            <p>{vault.path}</p>
-          </div>
-          <span className={styles.localBadge}>
-            <FolderGit2 aria-hidden="true" />
-            {t("vault.gitFriendly")}
-          </span>
-        </header>
-
+        <h1 className="srOnly">{vault.name}</h1>
         <div className={styles.body}>
           <button
             type="button"
@@ -1165,6 +1151,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             tabIndex={listPanelOpen ? 0 : -1}
             onClick={() => setListPanelOpen(false)}
           />
+          {listPanelOpen ? (
           <NoteListPanel
             notes={notes}
             loading={notesLoading}
@@ -1212,8 +1199,88 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
               void handleDeleteFolder(folder);
             }}
           />
+          ) : null}
 
           <section className={styles.editorPane} aria-label={t("notes.editorLabel")}>
+            <header className={styles.noteHeader}>
+              <div className={styles.listToggle}>
+                <IconButton
+                  label={t("notes.showList")}
+                  icon={<PanelLeft aria-hidden="true" />}
+                  size="sm"
+                  aria-pressed={listPanelOpen}
+                  onClick={() => setListPanelOpen((value) => !value)}
+                />
+              </div>
+              <div className={styles.noteHeading}>
+                <span className={styles.crumb}>{t("notes.title")}</span>
+                <span className={styles.crumbSep} aria-hidden="true">
+                  /
+                </span>
+                {activeNote ? (
+                  <h2 title={activeNote.path}>
+                    {activeTitle || t("notes.untitled")}
+                  </h2>
+                ) : (
+                  <span className={styles.crumb}>{t("notes.selectTitle")}</span>
+                )}
+              </div>
+              {activeNote ? (
+                <div className={styles.noteActions}>
+                  <SaveIndicator
+                    status={saveStatus}
+                    errorKey={saveErrorKey}
+                    onReload={() => {
+                      void handleReload();
+                    }}
+                    onOverwrite={handleOverwrite}
+                  />
+                  <IconButton
+                    label={
+                      favoritePaths.includes(activeNote.path)
+                        ? t("notes.favoriteRemove", { title: activeTitle })
+                        : t("notes.favoriteAdd", { title: activeTitle })
+                    }
+                    icon={<Star aria-hidden="true" />}
+                    size="sm"
+                    aria-pressed={favoritePaths.includes(activeNote.path)}
+                    onClick={() => {
+                      void toggleFavorite(
+                        activeNote.path,
+                        !favoritePaths.includes(activeNote.path),
+                      );
+                    }}
+                  />
+                  <IconButton
+                    label={t("notes.save")}
+                    icon={<Save aria-hidden="true" />}
+                    size="sm"
+                    onClick={handleManualSave}
+                    disabled={saveStatus === "saving"}
+                  />
+                  <IconButton
+                    label={t("notes.insertDrawing")}
+                    icon={<PenTool aria-hidden="true" />}
+                    size="sm"
+                    onClick={openDrawingPicker}
+                  />
+                  <IconButton
+                    label={t("notes.backlinksToggle")}
+                    icon={<PanelRight aria-hidden="true" />}
+                    size="sm"
+                    aria-pressed={backlinksOpen}
+                    onClick={() => setBacklinksOpen((value) => !value)}
+                  />
+                  <IconButton
+                    label={t("notes.delete")}
+                    icon={<Trash2 aria-hidden="true" />}
+                    size="sm"
+                    tone="danger"
+                    onClick={() => setDeleteOpen(true)}
+                  />
+                </div>
+              ) : null}
+            </header>
             {blockedSwitch && activeNote ? (
               <div className={styles.switchNotice} role="status">
                 <AlertTriangle aria-hidden="true" />
@@ -1228,70 +1295,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
               </div>
             ) : null}
             {activeNote ? (
-              <>
-                <header className={styles.noteHeader}>
-                  <div className={styles.noteHeading}>
-                    <h2>{activeTitle || t("notes.untitled")}</h2>
-                    <span className={styles.notePath} title={activeNote.path}>
-                      {activeNote.path}
-                    </span>
-                  </div>
-                  <div className={styles.noteActions}>
-                    <SaveIndicator
-                      status={saveStatus}
-                      errorKey={saveErrorKey}
-                      onReload={() => {
-                        void handleReload();
-                      }}
-                      onOverwrite={handleOverwrite}
-                    />
-                    <IconButton
-                      label={
-                        favoritePaths.includes(activeNote.path)
-                          ? t("notes.favoriteRemove", { title: activeTitle })
-                          : t("notes.favoriteAdd", { title: activeTitle })
-                      }
-                      icon={<Star aria-hidden="true" />}
-                      size="sm"
-                      aria-pressed={favoritePaths.includes(activeNote.path)}
-                      onClick={() => {
-                        void toggleFavorite(
-                          activeNote.path,
-                          !favoritePaths.includes(activeNote.path),
-                        );
-                      }}
-                    />
-                    <IconButton
-                      label={t("notes.save")}
-                      icon={<Save aria-hidden="true" />}
-                      size="sm"
-                      onClick={handleManualSave}
-                      disabled={saveStatus === "saving"}
-                    />
-                    <IconButton
-                      label={t("notes.insertDrawing")}
-                      icon={<PenTool aria-hidden="true" />}
-                      size="sm"
-                      onClick={openDrawingPicker}
-                    />
-                    <IconButton
-                      label={t("notes.backlinksToggle")}
-                      icon={<PanelRight aria-hidden="true" />}
-                      size="sm"
-                      aria-pressed={backlinksOpen}
-                      onClick={() => setBacklinksOpen((value) => !value)}
-                    />
-                    <IconButton
-                      label={t("notes.delete")}
-                      icon={<Trash2 aria-hidden="true" />}
-                      size="sm"
-                      tone="danger"
-                      onClick={() => setDeleteOpen(true)}
-                    />
-                  </div>
-                </header>
-
-                <div className={styles.contentRow}>
+              <div className={styles.contentRow}>
                   <div className={styles.editorScroll}>
                     <div className={styles.editorContainer}>
                       <NoteEditor
@@ -1340,7 +1344,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                     />
                   ) : null}
                 </div>
-              </>
             ) : noteLoading ? (
               <div className={styles.noteState} role="status">
                 <LoaderCircle className={styles.spinner} aria-hidden="true" />

@@ -13,7 +13,6 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
-  FolderGit2,
   LoaderCircle,
   PanelLeft,
   PenTool,
@@ -125,7 +124,7 @@ export const DrawingsWorkspace = forwardRef<
   const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [listPanelOpen, setListPanelOpen] = useState(false);
+  const [listPanelOpen, setListPanelOpen] = useState(() => !isMobile);
   const [collabOpen, setCollabOpen] = useState(false);
   const [blockedSwitch, setBlockedSwitch] = useState<{
     title: string;
@@ -393,10 +392,12 @@ export const DrawingsWorkspace = forwardRef<
     [clearSaveTimer, scheduleAutosaveIfDirty],
   );
 
-  const selectDocument = useCallback(
-    async (path: string, title: string) => {
-      setListPanelOpen(false);
-      if (activeDocumentRef.current?.path === path) {
+    const selectDocument = useCallback(
+      async (path: string, title: string) => {
+        if (isMobile) {
+          setListPanelOpen(false);
+        }
+        if (activeDocumentRef.current?.path === path) {
         return;
       }
       if (saveStatus === "conflict" || saveStatus === "error") {
@@ -452,10 +453,10 @@ export const DrawingsWorkspace = forwardRef<
         }
       }
     },
-    [applyDocument, enqueueSave, saveErrorKey, saveStatus],
-  );
+      [applyDocument, enqueueSave, isMobile, saveErrorKey, saveStatus],
+    );
 
-  const handledOpenRequestRef = useRef(0);
+    const handledOpenRequestRef = useRef(0);
   useEffect(() => {
     if (!openRequest || openRequest.nonce === handledOpenRequestRef.current) {
       return;
@@ -498,9 +499,11 @@ export const DrawingsWorkspace = forwardRef<
         ),
       );
       await applyDocument(created, resolvedTitle);
-      setListPanelOpen(false);
+      if (isMobile) {
+        setListPanelOpen(false);
+      }
     },
-    [applyDocument],
+    [applyDocument, isMobile],
   );
 
   const handleDelete = useCallback(async () => {
@@ -612,26 +615,7 @@ export const DrawingsWorkspace = forwardRef<
 
   return (
     <main className={styles.workspace}>
-      <header className={styles.topbar}>
-        <div className={styles.listToggle}>
-          <IconButton
-            label={t("drawings.showList")}
-            icon={<PanelLeft aria-hidden="true" />}
-            size="sm"
-            aria-pressed={listPanelOpen}
-            onClick={() => setListPanelOpen((value) => !value)}
-          />
-        </div>
-        <div className={styles.topbarHeading}>
-          <h1>{vault.name}</h1>
-          <p>{vault.path}</p>
-        </div>
-        <span className={styles.localBadge}>
-          <FolderGit2 aria-hidden="true" />
-          {t("vault.gitFriendly")}
-        </span>
-      </header>
-
+      <h1 className="srOnly">{vault.name}</h1>
       <div className={styles.body}>
         <button
           type="button"
@@ -640,6 +624,7 @@ export const DrawingsWorkspace = forwardRef<
           tabIndex={listPanelOpen ? 0 : -1}
           onClick={() => setListPanelOpen(false)}
         />
+        {listPanelOpen ? (
         <DocumentListPanel
           title={t("drawings.title")}
           countLabel={t("drawings.count", { count: drawings.length })}
@@ -662,10 +647,66 @@ export const DrawingsWorkspace = forwardRef<
           onRetry={() => {
             void loadDrawings();
           }}
-          open={isMobile ? listPanelOpen : true}
+          open={listPanelOpen}
         />
+        ) : null}
 
         <section className={styles.editorPane} aria-label={t("drawings.editorLabel")}>
+          <header className={styles.documentHeader}>
+            <div className={styles.listToggle}>
+              <IconButton
+                label={t("drawings.showList")}
+                icon={<PanelLeft aria-hidden="true" />}
+                size="sm"
+                aria-pressed={listPanelOpen}
+                onClick={() => setListPanelOpen((value) => !value)}
+              />
+            </div>
+            <div className={styles.documentHeading}>
+              <span className={styles.crumb}>{t("drawings.title")}</span>
+              <span className={styles.crumbSep} aria-hidden="true">
+                /
+              </span>
+              {activeDocument ? (
+                <h2 title={activeDocument.path}>
+                  {activeTitle || t("documents.untitled")}
+                </h2>
+              ) : (
+                <span className={styles.crumb}>{t("drawings.selectTitle")}</span>
+              )}
+            </div>
+            {activeDocument ? (
+              <div className={styles.documentActions}>
+                <DocumentSaveIndicator
+                  status={saveStatus}
+                  errorKey={saveErrorKey}
+                  onReload={handleReload}
+                  onOverwrite={handleOverwrite}
+                />
+                <IconButton
+                  label={t("collab.openAction")}
+                  icon={<Users aria-hidden="true" />}
+                  size="sm"
+                  aria-pressed={collab.phase !== "idle"}
+                  onClick={() => setCollabOpen(true)}
+                />
+                <IconButton
+                  label={t("drawings.save")}
+                  icon={<Save aria-hidden="true" />}
+                  size="sm"
+                  onClick={handleManualSave}
+                  disabled={saveStatus === "saving"}
+                />
+                <IconButton
+                  label={t("drawings.delete")}
+                  icon={<Trash2 aria-hidden="true" />}
+                  size="sm"
+                  tone="danger"
+                  onClick={() => setDeleteOpen(true)}
+                />
+              </div>
+            ) : null}
+          </header>
           {blockedSwitch && activeDocument ? (
             <div className={styles.switchNotice} role="status">
               <AlertTriangle aria-hidden="true" />
@@ -681,45 +722,6 @@ export const DrawingsWorkspace = forwardRef<
           ) : null}
 
           {activeDocument ? (
-            <>
-              <header className={styles.documentHeader}>
-                <div className={styles.documentHeading}>
-                  <h2>{activeTitle || t("documents.untitled")}</h2>
-                  <span className={styles.documentPath} title={activeDocument.path}>
-                    {activeDocument.path}
-                  </span>
-                </div>
-                <div className={styles.documentActions}>
-                  <DocumentSaveIndicator
-                    status={saveStatus}
-                    errorKey={saveErrorKey}
-                    onReload={handleReload}
-                    onOverwrite={handleOverwrite}
-                  />
-                  <IconButton
-                    label={t("collab.openAction")}
-                    icon={<Users aria-hidden="true" />}
-                    size="sm"
-                    aria-pressed={collab.phase !== "idle"}
-                    onClick={() => setCollabOpen(true)}
-                  />
-                  <IconButton
-                    label={t("drawings.save")}
-                    icon={<Save aria-hidden="true" />}
-                    size="sm"
-                    onClick={handleManualSave}
-                    disabled={saveStatus === "saving"}
-                  />
-                  <IconButton
-                    label={t("drawings.delete")}
-                    icon={<Trash2 aria-hidden="true" />}
-                    size="sm"
-                    tone="danger"
-                    onClick={() => setDeleteOpen(true)}
-                  />
-                </div>
-              </header>
-
               <div className={styles.editorBody}>
                 {editorLoading ? (
                   <div className={styles.editorState} role="status">
@@ -774,7 +776,6 @@ export const DrawingsWorkspace = forwardRef<
                   </EditorBoundary>
                 ) : null}
               </div>
-            </>
           ) : editorLoading ? (
             <div className={styles.editorState} role="status">
               <LoaderCircle className={styles.spinner} aria-hidden="true" />

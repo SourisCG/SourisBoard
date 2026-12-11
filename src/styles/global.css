@@ -26,18 +26,7 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-normal);
   color: var(--text-primary);
-  background:
-    radial-gradient(
-      1100px 620px at 8% -12%,
-      color-mix(in srgb, var(--violet-500) 6%, transparent),
-      transparent 64%
-    ),
-    radial-gradient(
-      900px 520px at 104% -6%,
-      color-mix(in srgb, var(--cyan-500) 4%, transparent),
-      transparent 60%
-    ),
-    var(--bg-app);
+  background: var(--bg-app);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow: hidden;

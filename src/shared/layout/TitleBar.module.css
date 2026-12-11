@@ -6,8 +6,7 @@
   height: var(--titlebar-height);
   flex: none;
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-app) 76%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--bg-app);
   user-select: none;
 }
 
