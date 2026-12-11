@@ -110,6 +110,9 @@ function createMockApi(
       appState = { ...appState, ...nextState };
       notify();
     },
+    notifyChange() {
+      notify();
+    },
     setAppStateFields(nextState: Record<string, unknown>) {
       appState = { ...appState, ...nextState };
     },
@@ -602,6 +605,97 @@ describe("two-peer scene synchronization", () => {
         .some((item) => item.id === "base" && item.isDeleted === true);
     });
     expect(peerA.api.getSceneElements().some((item) => item.id === "base")).toBe(false);
+  });
+});
+
+describe("in-place element mutation convergence", () => {
+  it("syncs in-place mutated Excalidraw elements across peers (freedraw/drag/delete)", async () => {
+    vi.useFakeTimers();
+    const pair = createDocPair();
+    const mutable: TestElement = {
+      id: "mut-1",
+      type: "freedraw",
+      version: 1,
+      versionNonce: 100,
+      isDeleted: false,
+      points: [[0, 0]],
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      index: "a0",
+    };
+
+    const peerA = setupPeer(pair.a, [mutable]);
+    const peerB = setupPeer(pair.b, []);
+    await vi.advanceTimersByTimeAsync(50);
+
+    const initial = peerB.api
+      .getSceneElementsIncludingDeleted()
+      .find((item) => item.id === "mut-1");
+    expect(initial?.version).toBe(1);
+
+    mutable.points!.push([10, 20]);
+    mutable.version = 2;
+    mutable.versionNonce = 222;
+    peerA.api.notifyChange();
+    await vi.advanceTimersByTimeAsync(100);
+
+    const dragged = peerB.api
+      .getSceneElementsIncludingDeleted()
+      .find((item) => item.id === "mut-1");
+    expect(dragged?.version).toBe(2);
+    expect(dragged?.points).toEqual([
+      [0, 0],
+      [10, 20],
+    ]);
+
+    mutable.isDeleted = true;
+    mutable.version = 3;
+    mutable.versionNonce = 333;
+    peerA.api.notifyChange();
+    await vi.advanceTimersByTimeAsync(100);
+
+    const deleted = peerB.api
+      .getSceneElementsIncludingDeleted()
+      .find((item) => item.id === "mut-1");
+    expect(deleted?.isDeleted).toBe(true);
+    expect(deleted?.version).toBe(3);
+  });
+
+  it("uses consistent lower-versionNonce tie-breaker", async () => {
+    vi.useFakeTimers();
+    const pair = createDocPair();
+    pair.a.clientID = 1;
+    pair.b.clientID = 2;
+
+    const base = sceneElement("tie", { index: "a0", version: 1, versionNonce: 1 });
+    const peerA = setupPeer(pair.a, [base]);
+    const peerB = setupPeer(pair.b, [base]);
+    await vi.advanceTimersByTimeAsync(50);
+
+    pair.pause();
+    peerA.api.setLocalScene([
+      sceneElement("tie", { index: "a0", version: 5, versionNonce: 10 }),
+    ]);
+    peerB.api.setLocalScene([
+      sceneElement("tie", { index: "a0", version: 5, versionNonce: 99 }),
+    ]);
+    await vi.advanceTimersByTimeAsync(50);
+    pair.resume();
+    await vi.advanceTimersByTimeAsync(200);
+
+    const a = peerA.api
+      .getSceneElementsIncludingDeleted()
+      .find((item) => item.id === "tie");
+    const b = peerB.api
+      .getSceneElementsIncludingDeleted()
+      .find((item) => item.id === "tie");
+
+    expect(a?.version).toBe(5);
+    expect(b?.version).toBe(5);
+    expect(a?.versionNonce).toBe(10);
+    expect(b?.versionNonce).toBe(10);
   });
 });
 

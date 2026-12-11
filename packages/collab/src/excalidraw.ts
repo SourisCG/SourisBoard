@@ -18,7 +18,7 @@ const ASSETS_KEY = "assets";
 const LOCAL_ORIGIN = Symbol("sourisboard-collab-local");
 const CAPTURE_NEVER = "NEVER" as const;
 
-const LOCAL_SYNC_INTERVAL_MS = 35;
+const LOCAL_SYNC_INTERVAL_MS = 16;
 const POINTER_SYNC_INTERVAL_MS = 50;
 const REMOTE_APPLY_DELAY_MS = 0;
 
@@ -176,6 +176,13 @@ function isRecord(value: unknown): value is ElementRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function cloneElement<T>(element: T): T {
+  if (typeof globalThis.structuredClone === "function") {
+    return globalThis.structuredClone(element);
+  }
+  return JSON.parse(JSON.stringify(element)) as T;
+}
+
 function elementIndex(element: OrderedExcalidrawElement): string {
   const value = (element as unknown as ElementRecord).index;
   return typeof value === "string" ? value : "";
@@ -252,7 +259,7 @@ function reconcileSceneElements(
 
 function readElement(value: unknown): OrderedExcalidrawElement | null {
   const candidate = value instanceof Y.Map ? value.get("el") : value;
-  return isValidSceneElement(candidate) ? candidate : null;
+  return isValidSceneElement(candidate) ? cloneElement(candidate) : null;
 }
 
 function elementVersion(element: ElementRecord): number {
@@ -268,7 +275,7 @@ function isNewerElement(a: ElementRecord, b: ElementRecord): boolean {
   if (versionDelta !== 0) {
     return versionDelta > 0;
   }
-  return elementVersionNonce(a) > elementVersionNonce(b);
+  return elementVersionNonce(a) < elementVersionNonce(b);
 }
 
 function sameElement(
@@ -486,7 +493,7 @@ function seedElements(
   }
   doc.transact(() => {
     for (const element of limited) {
-      yElements.set(element.id, element);
+      yElements.set(element.id, cloneElement(element));
     }
   }, LOCAL_ORIGIN);
 }
@@ -554,7 +561,7 @@ function syncLocalElements(
         continue;
       }
 
-      yElements.set(element.id, element);
+      yElements.set(element.id, cloneElement(element));
       total = nextTotal;
       cache.bytes.set(element.id, size);
       if (!hasKey) {
@@ -829,6 +836,19 @@ export function bindExcalidraw(
       elements: merged,
       captureUpdate: CAPTURE_NEVER,
     });
+
+    const remoteById = new Map(remoteElements.map((element) => [element.id, element]));
+    let localWon = false;
+    for (const element of merged) {
+      const remote = remoteById.get(element.id);
+      if (remote && !sameElement(element, remote)) {
+        localWon = true;
+        break;
+      }
+    }
+    if (localWon) {
+      syncLocalElements(yElements, doc, readSceneElements(api), elementCache);
+    }
   };
 
   const scheduleRemoteRetry = () => {

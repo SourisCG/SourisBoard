@@ -22,9 +22,9 @@ export const RELAY_MAX_OUTBOUND_QUEUE = 2_048;
 export const RELAY_MAX_REASSEMBLY_BYTES = 16 * 1024 * 1024;
 export const RELAY_MAX_CHUNKS = 4_096;
 export const RELAY_CHUNK_TTL_MS = 30_000;
-export const RELAY_SEND_INTERVAL_MS = 40;
-export const RELAY_DOC_FLUSH_MS = 30;
-export const RELAY_AWARENESS_FLUSH_MS = 30;
+export const RELAY_SEND_INTERVAL_MS = 16;
+export const RELAY_DOC_FLUSH_MS = 16;
+export const RELAY_AWARENESS_FLUSH_MS = 25;
 export const RELAY_MAX_PENDING_DOC_UPDATES = 256;
 
 export const MAX_RELAY_PLAINTEXT_BYTES =

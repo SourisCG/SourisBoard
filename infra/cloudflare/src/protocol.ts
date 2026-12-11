@@ -308,7 +308,7 @@ export function roomIdFromPath(pathname: string): string | null {
 }
 
 export const MAX_SYNC_MESSAGE_BYTES = 256 * 1024;
-export const SYNC_RATE_LIMIT = 30;
+export const SYNC_RATE_LIMIT = 90;
 export const SYNC_RATE_WINDOW_MS = 1_000;
 
 export function measureSocketMessageBytes(raw: unknown): number | null {

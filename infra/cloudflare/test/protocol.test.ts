@@ -5,10 +5,13 @@ import {
   ROOM_RESERVATION_TTL_MS,
   SOCKET_IDLE_TIMEOUT_MS,
   SUBSCRIBE_RATE_LIMIT,
+  SYNC_RATE_LIMIT,
+  SYNC_RATE_WINDOW_MS,
   UNSUBSCRIBE_RATE_LIMIT,
   consumePingRate,
   consumePublishRate,
   consumeSubscribeRate,
+  consumeSyncRate,
   consumeUnsubscribeRate,
   createPublishRateState,
   evaluateRoomReservation,
@@ -254,6 +257,23 @@ describe("control message rate limiting", () => {
   it("resets control limits after the window", () => {
     const state = { windowStart: 1_000, count: PING_RATE_LIMIT };
     expect(consumePingRate(state, 1_000 + 10_000).allowed).toBe(true);
+  });
+});
+
+describe("sync message rate limiting", () => {
+  it("allows 90 messages in 1s and rejects the 91st", () => {
+    expect(SYNC_RATE_LIMIT).toBe(90);
+    expect(SYNC_RATE_WINDOW_MS).toBe(1_000);
+
+    const now = 1_000;
+    let state = createPublishRateState(now);
+    for (let index = 0; index < 90; index += 1) {
+      const result = consumeSyncRate(state, now);
+      expect(result.allowed).toBe(true);
+      state = result.state;
+    }
+    expect(consumeSyncRate(state, now).allowed).toBe(false);
+    expect(consumeSyncRate(state, now + SYNC_RATE_WINDOW_MS).allowed).toBe(true);
   });
 });
 
