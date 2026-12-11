@@ -24,6 +24,7 @@ import type {
   ShareConnectionStatus,
 } from "../collab";
 import { copyText } from "../clipboard";
+import { MAX_NAME_LENGTH, normalizeName, storeName } from "../profile";
 import { Brand } from "./Brand";
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
@@ -59,6 +60,7 @@ export interface WorkspaceProps {
   onToggleTheme: () => void;
   onLeave: () => void;
   onEnd: () => void;
+  onRename?: (name: string) => void;
 }
 
 function readSignaling(
@@ -83,6 +85,7 @@ export function Workspace({
   onToggleTheme,
   onLeave,
   onEnd,
+  onRename,
 }: WorkspaceProps) {
   const [generation, setGeneration] = useState(0);
   const [session, setSession] = useState<ActiveSession | null>(null);
@@ -101,12 +104,24 @@ export function Workspace({
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [bindFailed, setBindFailed] = useState(false);
+  const [initialUser] = useState(() => createCollabUser(userName));
+  const [displayName, setDisplayName] = useState(() => normalizeName(userName) || "Guest");
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(() => normalizeName(userName));
   const docRef = useRef<Doc | null>(null);
+  const awarenessRef = useRef<CollabSession["awareness"] | null>(null);
   const previousFollowRef = useRef<string | null>(null);
 
-  const user = useMemo(() => createCollabUser(userName), [userName]);
   const shortRoomId =
     link.roomId.length > 14 ? `${link.roomId.slice(0, 12)}…` : link.roomId;
+
+  useEffect(() => {
+    const next = normalizeName(userName);
+    if (next) {
+      setDisplayName(next);
+      setDraftName(next);
+    }
+  }, [userName]);
 
   useEffect(() => {
     let disposed = false;
@@ -130,7 +145,7 @@ export function Workspace({
           room: link.room,
           baseUrl: window.location.origin,
           doc,
-          user,
+          user: initialUser,
         });
         if (disposed) {
           try {
@@ -140,9 +155,12 @@ export function Workspace({
           }
           return;
         }
-        active = { collab, doc, user };
+        awarenessRef.current = collab.awareness;
+        active = { collab, doc, user: initialUser };
         setSession(active);
-        setParticipants(readParticipants(collab.awareness, user.id ?? "", user.name));
+        setParticipants(
+          readParticipants(collab.awareness, initialUser.id ?? "", initialUser.name),
+        );
         setStatus({
           signaling: readSignaling(collab.status),
           peers: 0,
@@ -161,6 +179,9 @@ export function Workspace({
     return () => {
       disposed = true;
       if (active) {
+        if (awarenessRef.current === active.collab.awareness) {
+          awarenessRef.current = null;
+        }
         try {
           active.collab.destroy();
         } catch {
@@ -168,7 +189,7 @@ export function Workspace({
         }
       }
     };
-  }, [generation, link.room, user]);
+  }, [generation, link.room, initialUser]);
 
   useEffect(() => {
     return () => {
@@ -311,6 +332,42 @@ export function Workspace({
     setApi(nextApi);
   }, []);
 
+  const startEditingName = useCallback(() => {
+    setDraftName(displayName);
+    setEditingName(true);
+  }, [displayName]);
+
+  const cancelEditingName = useCallback(() => {
+    setDraftName(displayName);
+    setEditingName(false);
+  }, [displayName]);
+
+  const commitName = useCallback(
+    (raw: string) => {
+      const next = normalizeName(raw);
+      if (!next) {
+        setDraftName(displayName);
+        setEditingName(false);
+        return;
+      }
+      setDisplayName(next);
+      setDraftName(next);
+      setEditingName(false);
+      storeName(next);
+      onRename?.(next);
+      const awareness = awarenessRef.current;
+      if (awareness) {
+        const local = awareness.getLocalState();
+        const currentUser =
+          local && typeof local.user === "object" && local.user !== null
+            ? (local.user as CollabUser)
+            : initialUser;
+        awareness.setLocalStateField("user", { ...currentUser, name: next });
+      }
+    },
+    [displayName, initialUser, onRename],
+  );
+
   const handleCopy = useCallback(async () => {
     const copied = await copyText(link.canonicalUrl);
     setToast({
@@ -365,15 +422,12 @@ export function Workspace({
     <div className="workspace">
       <header className="workspace-topbar">
         <div className="topbar-left">
-          <Brand />
+          <Brand compact />
           <span className="topbar-divider" aria-hidden="true" />
           <span className="room-pill" title={link.roomId}>
-            <Icon name="link" size={14} />
+            <Icon name="link" size={13} />
             <code>{shortRoomId}</code>
           </span>
-        </div>
-
-        <div className="topbar-right">
           <span
             className={`status-pill status-${statusView.tone}`}
             role="status"
@@ -382,6 +436,42 @@ export function Workspace({
             <span className="status-dot" aria-hidden="true" />
             <span className="status-label">{statusView.label}</span>
           </span>
+        </div>
+
+        <div className="topbar-right">
+          {editingName ? (
+            <input
+              className="name-input"
+              type="text"
+              value={draftName}
+              onChange={(event) => setDraftName(event.target.value)}
+              onBlur={() => commitName(draftName)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commitName(draftName);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  cancelEditingName();
+                }
+              }}
+              aria-label={t("editNameLabel")}
+              placeholder={t("namePlaceholder")}
+              maxLength={MAX_NAME_LENGTH}
+              autoFocus
+            />
+          ) : (
+            <button
+              type="button"
+              className="name-chip"
+              onClick={startEditingName}
+              aria-label={`${t("editNameLabel")}: ${displayName}`}
+              title={t("editNameLabel")}
+            >
+              <span className="name-chip-text">{displayName}</span>
+              <Icon name="pencil" size={12} />
+            </button>
+          )}
 
           <button
             type="button"
@@ -390,7 +480,7 @@ export function Workspace({
             aria-label={t("toolbarCopy")}
             title={t("toolbarCopy")}
           >
-            <Icon name="copy" size={17} />
+            <Icon name="copy" size={16} />
           </button>
 
           <button
@@ -401,7 +491,7 @@ export function Workspace({
             aria-expanded={panelOpen}
             title={t("toolbarParticipants")}
           >
-            <Icon name="users" size={17} />
+            <Icon name="users" size={16} />
             <span className="participants-count">{participantCount}</span>
           </button>
 
@@ -421,7 +511,7 @@ export function Workspace({
             aria-label={t("toolbarLeave")}
             title={t("toolbarLeave")}
           >
-            <Icon name="leave" size={17} />
+            <Icon name="leave" size={16} />
           </button>
         </div>
       </header>

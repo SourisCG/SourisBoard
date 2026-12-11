@@ -14,7 +14,8 @@ export type IconName =
   | "eye"
   | "eyeOff"
   | "arrowRight"
-  | "globe";
+  | "globe"
+  | "pencil";
 
 const paths: Record<IconName, ReactNode> = {
   copy: (
@@ -82,6 +83,12 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M3.5 12h17M12 3.5c2.2 2.3 3.4 5.3 3.4 8.5s-1.2 6.2-3.4 8.5c-2.2-2.3-3.4-5.3-3.4-8.5S9.8 5.8 12 3.5Z" />
+    </>
+  ),
+  pencil: (
+    <>
+      <path d="M4 20h4.2L19 9.2a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8V20Z" />
+      <path d="m13.6 6.4 4 4" />
     </>
   ),
 };

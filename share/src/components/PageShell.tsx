@@ -23,7 +23,6 @@ export function PageShell({
 }: PageShellProps) {
   return (
     <main className="info-page">
-      <div className="lobby-glow" aria-hidden="true" />
       <header className="lobby-header">
         <Brand />
         <Preferences

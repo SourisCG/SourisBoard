@@ -34,7 +34,6 @@ export function Lobby({
 
   return (
     <main className="lobby">
-      <div className="lobby-glow" aria-hidden="true" />
       <header className="lobby-header">
         <Brand />
         <Preferences

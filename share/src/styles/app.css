@@ -89,7 +89,7 @@
   --shadow-lg: 0 18px 48px rgba(24, 24, 27, 0.16);
 
   --gradient-brand: linear-gradient(135deg, #115e59 0%, #0f766e 48%, #1d4ed8 100%);
-  --topbar-height: 56px;
+  --topbar-height: 40px;
   --motion-fast: 120ms;
   --motion-normal: 180ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -301,16 +301,6 @@ samp {
   background: var(--bg-app);
 }
 
-.lobby-glow {
-  position: fixed;
-  inset: -180px -10% auto;
-  height: 620px;
-  background:
-    radial-gradient(38% 52% at 26% 22%, rgba(15, 118, 110, 0.12), transparent 72%),
-    radial-gradient(34% 48% at 74% 12%, rgba(29, 78, 216, 0.1), transparent 72%);
-  pointer-events: none;
-}
-
 .lobby-header {
   position: relative;
   z-index: 1;
@@ -329,10 +319,9 @@ samp {
   margin: auto 0;
   padding: clamp(24px, 4vw, 36px);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-3xl);
-  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
 }
 
 .info-card {
@@ -462,13 +451,12 @@ samp {
 }
 
 .button-primary {
-  background: var(--gradient-brand);
+  background: var(--action);
   color: var(--text-on-action);
-  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.24);
 }
 
 .button-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--action-hover);
 }
 
 .button-secondary {
@@ -600,20 +588,19 @@ samp {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   height: var(--topbar-height);
   flex: none;
-  padding: 0 14px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
-  backdrop-filter: blur(14px);
+  background: var(--bg-surface);
 }
 
 .topbar-left,
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -625,9 +612,24 @@ samp {
   flex: none;
 }
 
+.workspace-topbar .brand-name {
+  font-size: 0.875rem;
+}
+
+.workspace-topbar .icon-button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+}
+
+.workspace-topbar .preferences {
+  gap: 2px;
+}
+
 .topbar-divider {
   width: 1px;
-  height: 20px;
+  height: 16px;
   background: var(--border-subtle);
   flex: none;
 }
@@ -637,9 +639,10 @@ samp {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 5px 9px;
+  height: 24px;
+  padding: 0 8px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--bg-app);
   color: var(--text-secondary);
   font-size: 0.6875rem;
@@ -651,13 +654,70 @@ samp {
   white-space: nowrap;
 }
 
+.name-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 170px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.name-chip:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.name-chip .icon {
+  opacity: 0.45;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+.name-chip:hover .icon {
+  opacity: 0.9;
+}
+
+.name-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name-input {
+  width: 132px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-focus);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.name-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 18%, transparent);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: var(--radius-full);
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
   font-size: 0.6875rem;
   font-weight: 600;
   white-space: nowrap;
@@ -670,12 +730,11 @@ samp {
 }
 
 .status-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   flex: none;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .status-ok {
@@ -699,6 +758,9 @@ samp {
 
 .participants-toggle {
   position: relative;
+  border-color: var(--border-subtle);
+  border-radius: var(--radius-full);
+  padding: 0 9px;
 }
 
 .participants-count {
@@ -777,10 +839,9 @@ samp {
   gap: 10px;
   transform: translateX(-50%);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
-  box-shadow: var(--shadow-md);
-  backdrop-filter: blur(12px);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
 }
 
 .follow-banner {
@@ -828,10 +889,9 @@ samp {
   flex-direction: column;
   width: min(350px, calc(100% - 24px));
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-2xl);
-  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(16px);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
   animation: slide-in var(--motion-normal) var(--ease-out);
 }
@@ -951,7 +1011,6 @@ samp {
   place-items: center;
   padding: 20px;
   background: var(--bg-overlay);
-  backdrop-filter: blur(4px);
   animation: fade-in var(--motion-fast) var(--ease-out);
 }
 
@@ -959,9 +1018,9 @@ samp {
   width: min(520px, 100%);
   padding: 24px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-2xl);
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
   animation: dialog-in var(--motion-normal) var(--ease-out);
 }
 
@@ -1064,7 +1123,7 @@ samp {
 
   .lobby-card,
   .info-card {
-    border-radius: var(--radius-2xl);
+    border-radius: var(--radius-md);
   }
 
   .room-pill,

@@ -100,6 +100,14 @@ export function App() {
     setView({ kind: "left" });
   }, []);
 
+  const handleRename = useCallback((nextName: string) => {
+    const normalized = normalizeName(nextName);
+    if (!normalized) {
+      return;
+    }
+    setName(normalized);
+  }, []);
+
   const handleEnd = useCallback(() => {
     try {
       window.history.replaceState(null, "", "/");
@@ -157,6 +165,7 @@ export function App() {
         onToggleTheme={toggleTheme}
         onLeave={handleLeave}
         onEnd={handleEnd}
+        onRename={handleRename}
       />
     );
   }
