@@ -8,9 +8,9 @@ with SQLite-backed Durable Objects.
 The static share page lives in `share/` and is served by this Worker through
 Workers Assets. In production everything shares one hostname:
 
-- `https://board.souriscg.dev/r/<roomId>#<roomKey>`: Workers Assets (SPA)
-- `wss://board.souriscg.dev/sync/<roomId>`: encrypted collaboration relay
-- `wss://board.souriscg.dev/signal/<roomId>`: legacy y-webrtc signaling
+- `https://sourisboard.souriscg.dev/r/<roomId>#<roomKey>`: Workers Assets (SPA)
+- `wss://sourisboard.souriscg.dev/sync/<roomId>`: encrypted collaboration relay
+- `wss://sourisboard.souriscg.dev/signal/<roomId>`: legacy y-webrtc signaling
 
 ## Files
 
@@ -63,7 +63,7 @@ pnpm --dir infra/cloudflare exec wrangler deploy
 ```
 
 The Worker config uploads `share/dist` as Workers Assets and declares the custom
-domain `board.souriscg.dev` in `wrangler.toml`:
+domain `sourisboard.souriscg.dev` in `wrangler.toml`:
 
 - `/` and `/r/*`: Workers Assets with `not_found_handling = "single-page-application"`.
 - `/sync/*`: encrypted Yjs relay backed by the `SyncRoom` Durable Object.
@@ -77,7 +77,7 @@ new migration for future changes.
 ### Health check
 
 ```bash
-curl https://board.souriscg.dev/healthz
+curl https://sourisboard.souriscg.dev/healthz
 ```
 
 Expected response:

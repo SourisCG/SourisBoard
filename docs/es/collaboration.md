@@ -111,7 +111,7 @@ SourisBoard usa un único Cloudflare Worker con assets estáticos:
 4. Comprueba el endpoint de salud:
 
    ```bash
-   curl https://board.souriscg.dev/healthz
+   curl https://sourisboard.souriscg.dev/healthz
    ```
 
    Resultado esperado:
@@ -120,7 +120,7 @@ SourisBoard usa un único Cloudflare Worker con assets estáticos:
    { "ok": true, "service": "sourisboard-signal" }
    ```
 
-El dominio propio `board.souriscg.dev` está configurado en
+El dominio propio `sourisboard.souriscg.dev` está configurado en
 `infra/cloudflare/wrangler.toml`. No hace falta un proyecto de Pages separado ni
 una subida directa a Pages. `not_found_handling = "single-page-application"`
 sirve la página para `/r/<roomId>`, y `share/public/_headers` aplica la CSP y las
@@ -133,11 +133,11 @@ despliegue. Añade una migración nueva para futuros cambios de esquema o clase.
 
 1. Despliega primero el Worker y la página para compartir.
 2. Abre **Ajustes** en SourisBoard.
-3. Configura **Servidor de colaboración** con el origen HTTPS, por ejemplo `https://board.souriscg.dev`.
+3. Configura **Servidor de colaboración** con el origen HTTPS, por ejemplo `https://sourisboard.souriscg.dev`.
 4. Selecciona **Guardar servidor**.
 5. Abre un dibujo y selecciona el botón de colaboración.
 
-Los enlaces de sala se construyen a partir del origen guardado y la señalización pasa a `wss://board.souriscg.dev/signal/<roomId>`.
+Los enlaces de sala se construyen a partir del origen guardado y la señalización pasa a `wss://sourisboard.souriscg.dev/signal/<roomId>`.
 
 Una compilación puede proporcionar un origen predeterminado con `VITE_COLLAB_BASE_URL`. El valor guardado en Ajustes tiene prioridad. Borrar el valor guardado vuelve al valor predeterminado de la compilación.
 

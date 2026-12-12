@@ -119,7 +119,7 @@ Live collaboration is for one open drawing at a time. It synchronizes Excalidraw
 ### Configure the server
 
 1. Open **Settings**.
-2. Enter a collaboration server origin, for example `https://board.souriscg.dev`.
+2. Enter a collaboration server origin, for example `https://sourisboard.souriscg.dev`.
 3. Select **Save server**.
 
 The base URL is used to build room links (`https://<domain>/r/<roomId>#<roomKey>`) and the signaling WebSocket (`wss://<domain>/signal/<roomId>`). A build can provide a default with `VITE_COLLAB_BASE_URL`; the value saved in Settings overrides it.
