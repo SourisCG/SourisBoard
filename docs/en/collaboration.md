@@ -111,7 +111,7 @@ SourisBoard uses a single Cloudflare Worker with static assets:
 4. Check the health endpoint:
 
    ```bash
-   curl https://sourisboard.souriscg.dev/healthz
+   curl https://board.souriscg.dev/healthz
    ```
 
    Expected:
@@ -120,7 +120,7 @@ SourisBoard uses a single Cloudflare Worker with static assets:
    { "ok": true, "service": "sourisboard-signal" }
    ```
 
-The custom domain `sourisboard.souriscg.dev` is configured in
+The custom domain `board.souriscg.dev` is configured in
 `infra/cloudflare/wrangler.toml`. No separate Pages project or direct Pages
 upload is required. `not_found_handling = "single-page-application"` serves the
 share page for `/r/<roomId>`, and `share/public/_headers` applies the CSP and
@@ -133,11 +133,11 @@ deployment. Add a new migration for future schema or class changes.
 
 1. Deploy the Worker and share page first.
 2. Open **Settings** in SourisBoard.
-3. Set **Collaboration server** to the HTTPS origin, for example `https://sourisboard.souriscg.dev`.
+3. Set **Collaboration server** to the HTTPS origin, for example `https://board.souriscg.dev`.
 4. Select **Save server**.
 5. Open a drawing and select the collaboration button.
 
-Room links are built from the saved origin, and signaling becomes `wss://sourisboard.souriscg.dev/signal/<roomId>`.
+Room links are built from the saved origin, and signaling becomes `wss://board.souriscg.dev/signal/<roomId>`.
 
 A build can provide a default origin with `VITE_COLLAB_BASE_URL`. The value saved in Settings takes precedence. Clearing the saved value falls back to the build default.
 

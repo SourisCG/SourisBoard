@@ -145,7 +145,7 @@ Si un comando falla, informa del primer error en lugar de ocultarlo. No añadas 
 
 Las auditorías de dependencias de JavaScript y Rust están limpias para el árbol actual, y el endurecimiento de seguridad está implementado para las protecciones de sincronización de Drive, la validación de enlaces de colaboración y los límites de abuso del Worker.
 
-El empaquetado de escritorio está configurado pero es manual. `src-tauri/tauri.conf.json` habilita los paquetes `appimage`, `deb` y `nsis`. `.github/workflows/release.yml` comprueba la coherencia de versiones, genera artefactos sin firmar en Linux y Windows, les aplica pruebas de humo, escribe sumas SHA-256 y sube los artefactos del flujo de trabajo. Nunca crea una versión en GitHub. La firma de código, la notarización, las claves y el endpoint del actualizador y una versión pública siguen siendo tareas de la persona responsable; no hay secretos de firma ni de actualización configurados.
+El empaquetado de escritorio está configurado y se dispara manualmente. `src-tauri/tauri.conf.json` habilita los paquetes `appimage`, `deb`, `rpm` y `nsis`. `.github/workflows/release.yml` se ejecuta únicamente mediante `workflow_dispatch`, comprueba la coherencia de versiones, genera artefactos sin firmar en Linux y Windows, les aplica pruebas de humo, escribe sumas SHA-256, sube los artefactos del flujo de trabajo y crea o actualiza el GitHub Release para el tag indicado. La firma de código, la notarización, las claves y el endpoint del actualizador siguen siendo tareas de la persona responsable; no hay secretos de firma ni de actualización configurados.
 
 ## Localización
 

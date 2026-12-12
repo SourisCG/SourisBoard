@@ -2,7 +2,7 @@
 
 [README](../../README.es.md) · [English](../en/getting-started.md) · **Español**
 
-Esta guía explica cómo ejecutar SourisBoard desde el código fuente y crear tu primer vault. Los artefactos AppImage, deb y NSIS sin firmar se pueden generar con el [flujo de publicación](../../.github/workflows/release.yml) manual, pero todavía no hay una compilación firmada ni una versión pública. Para un recorrido función por función, consulta la [Guía de usuario](user-guide.md).
+Esta guía explica cómo ejecutar SourisBoard desde el código fuente y crear tu primer vault. Los artefactos AppImage, deb, rpm y NSIS `.exe` sin firmar se pueden generar y publicar en un GitHub Release con el [flujo de publicación](../../.github/workflows/release.yml) manual, aunque las compilaciones todavía no están firmadas. Para un recorrido función por función, consulta la [Guía de usuario](user-guide.md).
 
 ## Lo que necesitas
 

@@ -1,9 +1,10 @@
 name: Release artifacts
 
-# Manual, read-only packaging workflow. It builds unsigned desktop artifacts for
-# Linux and Windows, writes SHA-256 checksums, and uploads the results as
-# workflow artifacts. It never creates a GitHub Release, pushes a tag, or
-# publishes to a package registry.
+# Manual packaging and GitHub Release workflow. It builds unsigned desktop
+# artifacts for Linux (AppImage, deb, rpm) and Windows (NSIS .exe), writes
+# SHA-256 checksums, uploads workflow artifacts, and creates or updates the
+# GitHub Release for the requested tag. It only runs via workflow_dispatch (never
+# automatically on push).
 #
 # Signing is intentionally deferred to the release owner:
 #   - Windows Authenticode signing needs a certificate and password (or a
@@ -43,7 +44,7 @@ jobs:
         include:
           - name: linux-x64
             os: ubuntu-latest
-            bundles: appimage,deb
+            bundles: appimage,deb,rpm
             artifact: sourisboard-linux-x64-unsigned
           - name: windows-x64
             os: windows-latest
@@ -138,6 +139,7 @@ jobs:
             curl \
             wget \
             file \
+            rpm \
             xz-utils
 
       - name: Setup Rust
@@ -184,9 +186,10 @@ jobs:
           fi
 
           deb="$(find "${bundle_roots[@]}" -type f -name '*.deb' -print -quit)"
+          rpm="$(find "${bundle_roots[@]}" -type f -name '*.rpm' -print -quit)"
           appimage="$(find "${bundle_roots[@]}" -type f -name '*.AppImage' -print -quit)"
-          if [ -z "$deb" ] || [ -z "$appimage" ]; then
-            echo "Missing .deb or .AppImage artifact." >&2
+          if [ -z "$deb" ] || [ -z "$rpm" ] || [ -z "$appimage" ]; then
+            echo "Missing .deb, .rpm, or .AppImage artifact." >&2
             exit 1
           fi
 
@@ -207,6 +210,22 @@ jobs:
             *) echo "deb is missing libgtk-3-0: $depends" >&2; exit 1 ;;
           esac
 
+          rpm_version="$(rpm -qp --qf '%{VERSION}\n' "$rpm")"
+          if [ "$rpm_version" != "$expected" ]; then
+            echo "rpm version $rpm_version does not match expected $expected." >&2
+            exit 1
+          fi
+
+          rpm_deps="$(rpm -qpR "$rpm")"
+          case "$rpm_deps" in
+            *webkit2gtk4.1*) ;;
+            *) echo "rpm is missing webkit2gtk4.1: $rpm_deps" >&2; exit 1 ;;
+          esac
+          case "$rpm_deps" in
+            *gtk3*) ;;
+            *) echo "rpm is missing gtk3: $rpm_deps" >&2; exit 1 ;;
+          esac
+
           test -x "$appimage"
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
@@ -214,7 +233,7 @@ jobs:
           (cd "$tmp" && "$appimage_abs" --appimage-extract >/dev/null)
           test -x "$tmp/squashfs-root/usr/bin/sourisboard"
 
-          echo "Linux bundles OK: $deb (version $actual) and $appimage"
+          echo "Linux bundles OK: $deb (version $actual), $rpm (version $rpm_version), and $appimage"
 
       - name: Smoke test Windows bundle
         if: runner.os == 'Windows'
@@ -267,7 +286,7 @@ jobs:
 
           for (const root of roots) {
             const files = walk(root)
-              .filter((file) => /\.(AppImage|deb|exe|msi)$/i.test(file))
+              .filter((file) => /\.(AppImage|deb|rpm|exe|msi)$/i.test(file))
               .sort();
             const lines = files.map((file) => {
               const digest = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -286,13 +305,84 @@ jobs:
           path: |
             target/release/bundle/**/*.AppImage
             target/release/bundle/**/*.deb
+            target/release/bundle/**/*.rpm
             target/release/bundle/**/*.exe
             target/release/bundle/**/*.msi
             target/release/bundle/SHA256SUMS.txt
             src-tauri/target/release/bundle/**/*.AppImage
             src-tauri/target/release/bundle/**/*.deb
+            src-tauri/target/release/bundle/**/*.rpm
             src-tauri/target/release/bundle/**/*.exe
             src-tauri/target/release/bundle/**/*.msi
             src-tauri/target/release/bundle/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    name: Publish GitHub Release
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download unsigned bundles
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sourisboard-*-unsigned
+          path: artifacts
+
+      - name: Prepare release assets and combined checksums
+        shell: bash
+        run: |
+          node <<'NODE'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const outDir = "release-assets";
+          fs.mkdirSync(outDir, { recursive: true });
+
+          const walk = (directory) =>
+            fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+              const fullPath = path.join(directory, entry.name);
+              if (entry.isDirectory()) {
+                return walk(fullPath);
+              }
+              return entry.isFile() ? [fullPath] : [];
+            });
+
+          const files = walk("artifacts")
+            .filter((file) => /\.(AppImage|deb|rpm|exe|msi)$/i.test(file))
+            .sort();
+
+          if (files.length === 0) {
+            console.error("No installer assets found in downloaded artifacts.");
+            process.exit(1);
+          }
+
+          const lines = [];
+          for (const file of files) {
+            const name = path.basename(file);
+            const dest = path.join(outDir, name);
+            fs.copyFileSync(file, dest);
+            const digest = crypto.createHash("sha256").update(fs.readFileSync(dest)).digest("hex");
+            lines.push(`${digest}  ${name}`);
+          }
+
+          fs.writeFileSync(path.join(outDir, "SHA256SUMS.txt"), `${lines.sort().join("\n")}\n`);
+          console.log(`Prepared ${files.length} release assets and SHA256SUMS.txt`);
+          NODE
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --title "SourisBoard $RELEASE_TAG" \
+              --generate-notes
+          fi

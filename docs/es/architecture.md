@@ -151,7 +151,7 @@ El workspace de Cargo contiene `crates/souris-core`, `crates/souris-drive` y `sr
 | `scripts/`                      | `check-i18n.mjs` y `check-docs.mjs`                                                  |
 | `docs/en/`, `docs/es/`          | Documentación bilingüe                                                               |
 | `.github/workflows/ci.yml`      | Trabajos de web, share, Worker, Rust y seguridad                                     |
-| `.github/workflows/release.yml` | Empaquetado manual de escritorio sin firmar y comprobaciones de artefactos           |
+| `.github/workflows/release.yml` | Empaquetado manual de escritorio sin firmar y publicación en GitHub Release |
 | `deny.toml`                     | Política de dependencias de Cargo usada por la CI                                    |
 
 ## Modelo de datos

@@ -119,7 +119,7 @@ La colaboración en vivo es para un dibujo abierto cada vez. Sincroniza elemento
 ### Configurar el servidor
 
 1. Abre **Ajustes**.
-2. Escribe un origen de servidor de colaboración, por ejemplo `https://sourisboard.souriscg.dev`.
+2. Escribe un origen de servidor de colaboración, por ejemplo `https://board.souriscg.dev`.
 3. Selecciona **Guardar servidor**.
 
 La URL base se usa para construir enlaces de sala (`https://<domain>/r/<roomId>#<roomKey>`) y el WebSocket de señalización (`wss://<domain>/signal/<roomId>`). Una compilación puede proporcionar un valor predeterminado con `VITE_COLLAB_BASE_URL`; el valor guardado en Ajustes lo sustituye.

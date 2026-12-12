@@ -18,7 +18,7 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 | Colaboración          | Documentos Yjs sobre WebRTC (`y-webrtc`), URL de salas, interfaz de escritorio para crear/unirse, página estática para compartir y señalización con Cloudflare Worker/Durable Object.                                   |
 | Google Drive          | Flujo OAuth PKCE con loopback y permiso `drive.file`, tokens en el llavero del sistema, sincronización bidireccional selectiva, copias de conflicto y espacio de trabajo de Drive.                                      |
 | Entorno de escritorio | Barra de título propia, host de Tauri 2, límite de comandos en Rust, primitivas de Radix, CSS Modules y tokens de diseño.                                                                                               |
-| Empaquetado           | Un flujo de publicación manual genera artefactos AppImage, deb y NSIS sin firmar con pruebas de humo y sumas SHA-256. La firma de código y el actualizador están pendientes.                                            |
+| Empaquetado           | Un flujo de publicación manual genera artefactos AppImage, deb, rpm y NSIS `.exe` sin firmar con pruebas de humo, sumas SHA-256 y publicación de GitHub Release. La firma de código y el actualizador están pendientes. |
 | Calidad               | Pruebas de frontend, Rust y Worker; comprobaciones de paridad de idiomas y documentación; CI para web, share, Worker, Rust, política de dependencias y auditorías de seguridad.                                         |
 
 ## Todavía pendiente
@@ -30,7 +30,7 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 - Validación en vivo completa de Google Drive, el despliegue en Cloudflare y TURN.
 - Renombrar/mover notas, vigilancia de cambios externos y pantallas completas de Favoritos/Etiquetas.
 
-El [flujo de publicación](.github/workflows/release.yml) manual genera artefactos de escritorio sin firmar para pruebas y nunca publica una versión en GitHub. Favoritos y Etiquetas aparecen en la barra lateral, pero esas pantallas de colección son marcadores de posición; las etiquetas están disponibles en el panel lateral de la nota.
+El [flujo de publicación](.github/workflows/release.yml) manual se ejecuta únicamente mediante `workflow_dispatch`, compila artefactos de escritorio sin firmar y los publica en un GitHub Release para el tag indicado. Favoritos y Etiquetas aparecen en la barra lateral, pero esas pantallas de colección son marcadores de posición; las etiquetas están disponibles en el panel lateral de la nota.
 
 ## Inicio rápido
 

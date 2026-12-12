@@ -9,7 +9,7 @@ signaling Worker in `infra/cloudflare`.
 A room link looks like:
 
 ```text
-https://sourisboard.souriscg.dev/r/<roomId>#<roomKey>
+https://board.souriscg.dev/r/<roomId>#<roomKey>
 ```
 
 `roomId` is a URL-safe identifier (16-128 characters). `roomKey` lives only in
@@ -97,7 +97,7 @@ Pages project is required.
 
 The Worker uploads `share/dist` as Workers Assets, serves `/r/*` with SPA
 fallback, handles `/signal/*` for y-webrtc, and exposes `/healthz`. The custom
-domain `sourisboard.souriscg.dev` is declared in `infra/cloudflare/wrangler.toml`.
+domain `board.souriscg.dev` is declared in `infra/cloudflare/wrangler.toml`.
 
 `share/public/_headers` is copied into the build and applies the CSP,
 `Referrer-Policy: no-referrer`, and cache headers. `_redirects` is not needed

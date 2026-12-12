@@ -145,7 +145,7 @@ If a command is red, report the first error rather than masking it. Do not add n
 
 The JavaScript and Rust dependency audits are clean for the current tree, and security hardening is implemented for Drive sync safeguards, collaboration link validation, and Worker abuse limits.
 
-Desktop packaging is configured but manual. `src-tauri/tauri.conf.json` enables the `appimage`, `deb`, and `nsis` bundles. `.github/workflows/release.yml` checks version consistency, builds unsigned artifacts on Linux and Windows, smoke-tests them, writes SHA-256 checksums, and uploads workflow artifacts. It never creates a GitHub Release. Code signing, notarization, updater keys and an updater endpoint, and a public release remain owner tasks; no signing or updater secrets are configured.
+Desktop packaging is configured and triggered manually. `src-tauri/tauri.conf.json` enables the `appimage`, `deb`, `rpm`, and `nsis` bundles. `.github/workflows/release.yml` runs only via `workflow_dispatch`, checks version consistency, builds unsigned artifacts on Linux and Windows, smoke-tests them, writes SHA-256 checksums, uploads workflow artifacts, and creates or updates the GitHub Release for the requested tag. Code signing, notarization, updater keys, and an updater endpoint remain owner tasks; no signing or updater secrets are configured.
 
 ## Localization
 

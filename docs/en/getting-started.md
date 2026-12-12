@@ -2,7 +2,7 @@
 
 [README](../../README.md) · **English** · [Español](../es/getting-started.md)
 
-This guide covers running SourisBoard from source and creating your first vault. Unsigned AppImage, deb, and NSIS artifacts can be built with the manual [release workflow](../../.github/workflows/release.yml), but there is no signed build or public release yet. For a feature-by-feature walkthrough, see the [User guide](user-guide.md).
+This guide covers running SourisBoard from source and creating your first vault. Unsigned AppImage, deb, rpm, and NSIS `.exe` artifacts can be built and published to a GitHub Release with the manual [release workflow](../../.github/workflows/release.yml), though builds are currently unsigned. For a feature-by-feature walkthrough, see the [User guide](user-guide.md).
 
 ## What you need
 

@@ -151,7 +151,7 @@ The Cargo workspace contains `crates/souris-core`, `crates/souris-drive`, and `s
 | `scripts/`                      | `check-i18n.mjs` and `check-docs.mjs`                                       |
 | `docs/en/`, `docs/es/`          | Bilingual documentation                                                     |
 | `.github/workflows/ci.yml`      | Web, share, Worker, Rust, and security jobs                                 |
-| `.github/workflows/release.yml` | Manual unsigned desktop packaging and artifact checks                       |
+| `.github/workflows/release.yml` | Manual unsigned desktop packaging and GitHub Release publishing           |
 | `deny.toml`                     | Cargo dependency policy used by CI                                          |
 
 ## Data model

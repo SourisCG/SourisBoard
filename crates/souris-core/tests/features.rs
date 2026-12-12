@@ -114,9 +114,7 @@ use std::time::UNIX_EPOCH;
 
 use souris_core::documents::{DocumentKind, FileDocumentService};
 use souris_core::notes::NoteService;
-use souris_core::{
-    hash_content, hash_note_bytes, parse_note, NoteSummary, VaultIndex,
-};
+use souris_core::{hash_content, hash_note_bytes, parse_note, NoteSummary, VaultIndex};
 use tempfile::tempdir;
 
 fn note_service() -> (tempfile::TempDir, NoteService) {
@@ -349,9 +347,7 @@ fn create_folder_rejects_traversal_absolute_and_escaping_paths() {
         let outside = tempdir().unwrap();
         symlink(outside.path(), dir.path().join("notes/outside")).unwrap();
 
-        let error = service
-            .create_folder(Some("outside/nested"))
-            .unwrap_err();
+        let error = service.create_folder(Some("outside/nested")).unwrap_err();
         assert_eq!(error.code(), "invalid_name");
         assert!(!outside.path().join("nested").exists());
     }
@@ -550,7 +546,10 @@ fn rename_document_supports_the_full_canvas_suffix() {
     assert_eq!(created.path, "canvases/flow.canvas.json");
 
     let renamed = service
-        .rename_document("canvases/flow.canvas.json", "canvases/sub/renamed.canvas.json")
+        .rename_document(
+            "canvases/flow.canvas.json",
+            "canvases/sub/renamed.canvas.json",
+        )
         .unwrap();
 
     assert_eq!(renamed.path, "canvases/sub/renamed.canvas.json");
@@ -567,9 +566,7 @@ fn rename_document_rejects_unsafe_paths_extensions_and_overwrites() {
     let second = service.create_document("Second").unwrap();
 
     // Existing target must not be overwritten.
-    assert!(service
-        .rename_document(&first.path, &second.path)
-        .is_err());
+    assert!(service.rename_document(&first.path, &second.path).is_err());
     assert_eq!(
         service.read_document(&first.path).unwrap().content,
         first.content
@@ -587,9 +584,7 @@ fn rename_document_rejects_unsafe_paths_extensions_and_overwrites() {
         "canvases/other.excalidraw",
         "drawings/other.json",
     ] {
-        let error = service
-            .rename_document(&first.path, new_path)
-            .unwrap_err();
+        let error = service.rename_document(&first.path, new_path).unwrap_err();
         assert_eq!(error.code(), "invalid_name", "target: {new_path}");
     }
     assert!(!dir.path().join("escape.excalidraw").exists());
@@ -637,7 +632,9 @@ fn sync_note_path_handles_created_modified_and_deleted_notes() {
     assert!(index.graph().unwrap().nodes.is_empty());
 
     // Syncing a path that never existed is a clean no-op.
-    assert!(!index.sync_note_path(dir.path(), "notes/missing.md").unwrap());
+    assert!(!index
+        .sync_note_path(dir.path(), "notes/missing.md")
+        .unwrap());
 }
 
 #[test]
@@ -842,8 +839,9 @@ fn delete_folder_moves_the_whole_tree_into_trash() {
         "trash: {trashed:?}"
     );
     assert!(
-        trashed.iter().any(|path| path.starts_with(".trash/")
-            && path.ends_with("/notes/projects/nested/b.md")),
+        trashed.iter().any(
+            |path| path.starts_with(".trash/") && path.ends_with("/notes/projects/nested/b.md")
+        ),
         "trash: {trashed:?}"
     );
 }
@@ -906,7 +904,9 @@ fn index_rename_folder_prefix_updates_search_backlinks_tags_and_favorites() {
     let hits = index.search("unique", 10).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].path, "notes/archive/projects/b.md");
-    assert!(index.search("unique", 10).unwrap()[0].path.starts_with("notes/archive/"));
+    assert!(index.search("unique", 10).unwrap()[0]
+        .path
+        .starts_with("notes/archive/"));
 
     // The graph nodes moved without dropping or duplicating notes.
     let node_paths: Vec<_> = index
@@ -922,9 +922,7 @@ fn index_rename_folder_prefix_updates_search_backlinks_tags_and_favorites() {
     assert!(!node_paths.contains(&"notes/projects/b.md".to_owned()));
 
     // Links move with their source and resolve to the moved target.
-    let outgoing = index
-        .outgoing_links("notes/archive/projects/a.md")
-        .unwrap();
+    let outgoing = index.outgoing_links("notes/archive/projects/a.md").unwrap();
     assert_eq!(
         outgoing[0].target_path,
         Some("notes/archive/projects/b.md".to_owned())
@@ -970,16 +968,12 @@ fn analyze_note_extracts_outline_and_ignores_fenced_code_headings() {
         .iter()
         .map(|item| (item.level, item.text.as_str()))
         .collect();
-    assert_eq!(
-        outline,
-        vec![(1, "Title"), (2, "Section"), (3, "Deep")]
-    );
+    assert_eq!(outline, vec![(1, "Title"), (2, "Section"), (3, "Deep")]);
 }
 
 #[test]
 fn analyze_note_counts_words_outside_fenced_code_blocks() {
-    let markdown =
-        "alpha beta\n\n```rust\n# hidden\nfn not_counted() {}\n```\n\ngamma delta\n";
+    let markdown = "alpha beta\n\n```rust\n# hidden\nfn not_counted() {}\n```\n\ngamma delta\n";
 
     let analysis: souris_core::markdown::NoteAnalysis =
         souris_core::markdown::analyze_note(markdown);

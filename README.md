@@ -18,7 +18,7 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 | Collaboration | Yjs documents over WebRTC (`y-webrtc`), room URLs, desktop create/join UI, a static share page, and Cloudflare Worker/Durable Object signaling.                                                                   |
 | Google Drive  | OAuth PKCE loopback flow with the `drive.file` scope, OS keychain token storage, selective two-way sync, conflict copies, and a Drive workspace.                                                                  |
 | Desktop shell | Custom titlebar, Tauri 2 host, Rust command boundary, Radix primitives, CSS Modules, and design tokens.                                                                                                           |
-| Packaging     | A manual release workflow builds unsigned AppImage, deb, and NSIS artifacts with smoke tests and SHA-256 checksums. Code signing and updater support are pending.                                                 |
+| Packaging     | A manual release workflow builds unsigned AppImage, deb, rpm, and NSIS `.exe` artifacts with smoke tests, SHA-256 checksums, and GitHub Release publishing. Code signing and updater support are pending. |
 | Quality       | Frontend, Rust, and Worker tests; i18n and documentation parity checks; CI for web, share, Worker, Rust, dependency policy, and security audits.                                                                  |
 
 ## Not yet done
@@ -30,7 +30,7 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 - Full live validation of Google Drive, Cloudflare deployment, and TURN.
 - Note rename/move, file watching for external edits, and completed Favorites/Tags collection screens.
 
-The manual [release workflow](.github/workflows/release.yml) produces unsigned desktop artifacts for testing and never publishes a GitHub Release. Favorites and Tags appear in the sidebar, but those collection screens are placeholders; tags are available in the note side panel.
+The manual [release workflow](.github/workflows/release.yml) runs only on `workflow_dispatch`, builds unsigned desktop artifacts, and publishes them to a GitHub Release for the requested tag. Favorites and Tags appear in the sidebar, but those collection screens are placeholders; tags are available in the note side panel.
 
 ## Quick start
 

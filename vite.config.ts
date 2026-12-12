@@ -58,7 +58,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    setupFiles: ["./src/test/setup.ts"],
+    setupFiles: ["./src/test/localstorage-shim.ts", "./src/test/setup.ts"],
     css: true,
     // Playwright owns tests/e2e and tests/visual. Vitest's default glob would
     // otherwise collect the Playwright specs and fail on their test API.

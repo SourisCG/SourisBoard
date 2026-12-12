@@ -33,5 +33,5 @@ tag = "v3"
 new_sqlite_classes = ["SyncRoom"]
 
 [[routes]]
-pattern = "sourisboard.souriscg.dev"
+pattern = "board.souriscg.dev"
 custom_domain = true
