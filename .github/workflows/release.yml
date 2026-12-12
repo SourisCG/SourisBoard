@@ -187,7 +187,7 @@ jobs:
 
           deb="$(find "${bundle_roots[@]}" -type f -name '*.deb' -print -quit)"
           rpm="$(find "${bundle_roots[@]}" -type f -name '*.rpm' -print -quit)"
-          appimage="$(find "${bundle_roots[@]}" -type f -name '*.AppImage' -print -quit)"
+          appimage="$(find "${bundle_roots[@]}" -maxdepth 2 -type f -name '*.AppImage' -print -quit)"
           if [ -z "$deb" ] || [ -z "$rpm" ] || [ -z "$appimage" ]; then
             echo "Missing .deb, .rpm, or .AppImage artifact." >&2
             exit 1
@@ -277,6 +277,9 @@ jobs:
 
           const walk = (directory) =>
             fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+              if (entry.isDirectory() && entry.name === "tools") {
+                return [];
+              }
               const fullPath = path.join(directory, entry.name);
               if (entry.isDirectory()) {
                 return walk(fullPath);
@@ -303,13 +306,13 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: |
-            target/release/bundle/**/*.AppImage
+            target/release/bundle/appimage/*.AppImage
             target/release/bundle/**/*.deb
             target/release/bundle/**/*.rpm
             target/release/bundle/**/*.exe
             target/release/bundle/**/*.msi
             target/release/bundle/SHA256SUMS.txt
-            src-tauri/target/release/bundle/**/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/**/*.deb
             src-tauri/target/release/bundle/**/*.rpm
             src-tauri/target/release/bundle/**/*.exe
@@ -344,6 +347,9 @@ jobs:
 
           const walk = (directory) =>
             fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+              if (entry.isDirectory() && entry.name === "tools") {
+                return [];
+              }
               const fullPath = path.join(directory, entry.name);
               if (entry.isDirectory()) {
                 return walk(fullPath);
