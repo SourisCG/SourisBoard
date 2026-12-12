@@ -134,5 +134,54 @@ export function documentErrorKey(error: unknown): string {
   return DOCUMENT_ERROR_KEYS[errorCode(error)] ?? "generic";
 }
 
+function slugifyDocumentTitle(title: string): string {
+  const slug = title
+    .trim()
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "untitled";
+}
+
+export function documentPathForTitle(
+  oldPath: string,
+  title: string,
+  suffix: ".excalidraw" | ".canvas.json",
+): string {
+  let cleanTitle = title.trim();
+  if (cleanTitle.toLowerCase().endsWith(suffix)) {
+    cleanTitle = cleanTitle.slice(0, -suffix.length).trim();
+  }
+  const folder = oldPath.split(/[\\/]/).slice(0, -1).join("/");
+  const filename = `${slugifyDocumentTitle(cleanTitle)}${suffix}`;
+  return folder ? `${folder}/${filename}` : filename;
+}
+
+export function canHandleRenameShortcut(event: KeyboardEvent): boolean {
+  if (
+    event.key !== "F2" ||
+    event.defaultPrevented ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey
+  ) {
+    return false;
+  }
+  if (typeof document !== "undefined" && document.querySelector('[role="dialog"]')) {
+    return false;
+  }
+  const target = event.target;
+  if (!(target instanceof Element)) {
+    return true;
+  }
+  if (target.closest('[role="dialog"], [contenteditable="true"]')) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT";
+}
+
 export const drawingErrorKey = documentErrorKey;
 export const canvasErrorKey = documentErrorKey;

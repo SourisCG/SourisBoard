@@ -399,7 +399,6 @@ describe("NoteEditor", () => {
       /^(Code|Inline code)$/,
       "Heading",
       /^(Checklist|Task list)$/,
-      "Insert drawing",
     ]) {
       expect(
         within(menu).getByRole("menuitem", { name }),
@@ -656,7 +655,6 @@ describe("NoteEditor", () => {
       "Quote",
       "Code block",
       "Divider",
-      "Insert drawing",
     ]) {
       expect(slashItem(menu, name)).toBeInTheDocument();
     }
@@ -725,9 +723,53 @@ describe("NoteEditor", () => {
     });
   });
 
-  it("shows no static formatting bar by default and reveals a floating toolbar for a text selection", async () => {
+  it("renders a Google Docs-style formatting toolbar by default and preserves selection on mousedown", async () => {
     const text = "Hello world";
     render(<NoteEditor defaultValue={text} label="Note editor" onChange={vi.fn()} />);
+    await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    for (const name of [
+      "Heading 1",
+      "Heading",
+      "Heading 3",
+      "Bold",
+      "Italic",
+      "Inline code",
+      "Bullet list",
+      "Numbered list",
+      "Task list",
+      "Quote",
+      "Code block",
+      "Divider",
+      "Wikilink",
+      "Tag",
+    ]) {
+      expect(within(toolbar).getByRole("button", { name })).toBeInTheDocument();
+    }
+
+    const heading1Btn = within(toolbar).getByRole("button", { name: "Heading 1" });
+    const mouseDownEvent = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(heading1Btn, mouseDownEvent);
+    expect(mouseDownEvent.defaultPrevented).toBe(true);
+  });
+
+  it("reveals a floating toolbar for a text selection when static toolbar is disabled", async () => {
+    const text = "Hello world";
+    render(
+      <NoteEditor
+        defaultValue={text}
+        label="Note editor"
+        showToolbar={false}
+        onChange={vi.fn()}
+      />,
+    );
     const instance = await waitForInstance();
     await waitFor(() => {
       expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();

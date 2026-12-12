@@ -37,6 +37,11 @@ pub fn run() {
             let watcher_state = state.clone();
             app.manage(state);
             watcher::spawn(app.handle().clone(), watcher_state);
+            if let (Some(window), Some(icon)) =
+                (app.get_webview_window("main"), app.default_window_icon())
+            {
+                let _ = window.set_icon(icon.clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

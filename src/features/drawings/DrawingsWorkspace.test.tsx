@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as DocumentsModule from "@/shared/documents/documents";
@@ -41,6 +41,7 @@ const docsMock = vi.hoisted(() => ({
     }>
   >(),
   deleteDrawing: vi.fn<(path: string) => Promise<void>>(),
+  renameDrawing: vi.fn<(oldPath: string, newPath: string) => Promise<FileDocument>>(),
 }));
 
 const drawingSceneMocks = vi.hoisted(() => ({
@@ -222,6 +223,7 @@ beforeEach(async () => {
   docsMock.readDrawing.mockReset();
   docsMock.saveDrawing.mockReset();
   docsMock.deleteDrawing.mockReset();
+  docsMock.renameDrawing.mockReset();
   drawingSceneMocks.parseDrawingSceneAsync.mockReset();
   tauriState.isTauri = true;
 
@@ -236,6 +238,12 @@ beforeEach(async () => {
   docsMock.saveDrawing.mockResolvedValue({ mtime: 11 });
   docsMock.createDrawing.mockResolvedValue(created);
   docsMock.deleteDrawing.mockResolvedValue(undefined);
+  docsMock.renameDrawing.mockImplementation(async (oldPath, newPath) => ({
+    ...alpha,
+    path: newPath,
+    title: newPath.split("/").pop()?.replace(/\.excalidraw$/, "") || alpha.title,
+    mtime: oldPath === alpha.path ? 12 : 22,
+  }));
 
   localStorage.clear();
   await i18n.changeLanguage("en");
@@ -681,6 +689,83 @@ describe("DrawingsWorkspace", () => {
     expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "Editor de dibujo" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renames a drawing via right-click context menu without remounting the editor", async () => {
+    const user = userEvent.setup();
+    const renamed: FileDocument = {
+      ...alpha,
+      path: "drawings/architecture.excalidraw",
+      title: "Architecture",
+      mtime: 15,
+    };
+    docsMock.renameDrawing.mockResolvedValueOnce(renamed);
+
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+    const editorElement = screen.getByTestId("fake-drawing-editor");
+
+    const panel = listPanel();
+    const list = within(panel).getByRole("list", { name: "Drawings" });
+    fireEvent.contextMenu(within(list).getByRole("button", { name: /Alpha/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename drawing" });
+    const input = within(dialog).getByLabelText("Title");
+    expect(input).toHaveValue("Alpha");
+    await user.clear(input);
+    await user.type(input, "Architecture");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+    await waitFor(() => {
+      expect(docsMock.renameDrawing).toHaveBeenCalledWith(
+        "drawings/alpha.excalidraw",
+        "drawings/architecture.excalidraw",
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Architecture" }),
+    ).toBeInTheDocument();
+    expect(
+      within(list).getByRole("button", { name: /Architecture/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("fake-drawing-editor")).toBe(editorElement);
+    expect(editorElement).toHaveAttribute("data-title", "Architecture");
+  });
+
+  it("renames a drawing with F2", async () => {
+    const user = userEvent.setup();
+    const renamed: FileDocument = {
+      ...alpha,
+      path: "drawings/alpha-v2.excalidraw",
+      title: "Alpha v2",
+      mtime: 16,
+    };
+    docsMock.renameDrawing.mockResolvedValueOnce(renamed);
+
+    renderWorkspace();
+    await openDrawing(user, "Alpha");
+
+    const list = within(listPanel()).getByRole("list", { name: "Drawings" });
+    const alphaButton = within(list).getByRole("button", { name: /Alpha/ });
+    alphaButton.focus();
+    fireEvent.keyDown(alphaButton, { key: "F2" });
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename drawing" });
+    const input = within(dialog).getByLabelText("Title");
+    await user.clear(input);
+    await user.type(input, "Alpha v2");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+    await waitFor(() => {
+      expect(docsMock.renameDrawing).toHaveBeenCalledWith(
+        "drawings/alpha.excalidraw",
+        "drawings/alpha-v2.excalidraw",
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Alpha v2" }),
     ).toBeInTheDocument();
   });
 });

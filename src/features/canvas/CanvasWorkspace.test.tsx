@@ -86,6 +86,7 @@ const docsMock = vi.hoisted(() => ({
     }>
   >(),
   deleteCanvas: vi.fn<(path: string) => Promise<void>>(),
+  renameCanvas: vi.fn<(oldPath: string, newPath: string) => Promise<FileDocument>>(),
   listDrawings: vi.fn<() => Promise<FileSummary[]>>(),
 }));
 
@@ -410,6 +411,7 @@ beforeEach(async () => {
   docsMock.readCanvas.mockReset();
   docsMock.saveCanvas.mockReset();
   docsMock.deleteCanvas.mockReset();
+  docsMock.renameCanvas.mockReset();
   docsMock.listDrawings.mockReset();
   notesMock.listNotes.mockReset();
   canvasSceneMocks.parseCanvasSceneAsync.mockReset();
@@ -428,6 +430,12 @@ beforeEach(async () => {
   docsMock.readCanvas.mockResolvedValue(alpha);
   docsMock.saveCanvas.mockResolvedValue({ mtime: 21 });
   docsMock.deleteCanvas.mockResolvedValue(undefined);
+  docsMock.renameCanvas.mockImplementation(async (_oldPath, newPath) => ({
+    ...alpha,
+    path: newPath,
+    title: newPath.split("/").pop()?.replace(/\.canvas\.json$/, "") || alpha.title,
+    mtime: 25,
+  }));
   docsMock.listDrawings.mockResolvedValue(drawings);
   notesMock.listNotes.mockResolvedValue(notes);
 
@@ -1027,5 +1035,75 @@ describe("CanvasWorkspace", () => {
     expect(canvasDelete.querySelector("svg")?.getAttribute("class") ?? "").toContain(
       "lucide-trash2",
     );
+  });
+
+  it("renames a canvas via right-click context menu", async () => {
+    const user = userEvent.setup();
+    const renamed: FileDocument = {
+      ...alpha,
+      path: "canvases/roadmap.canvas.json",
+      title: "Roadmap",
+      mtime: 25,
+    };
+    docsMock.renameCanvas.mockResolvedValueOnce(renamed);
+
+    renderWorkspace();
+    await openCanvas(user);
+
+    const list = within(listPanel()).getByRole("list", { name: "Canvases" });
+    fireEvent.contextMenu(within(list).getByRole("button", { name: /Alpha/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename canvas" });
+    const input = within(dialog).getByLabelText("Title");
+    expect(input).toHaveValue("Alpha");
+    await user.clear(input);
+    await user.type(input, "Roadmap");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+    await waitFor(() => {
+      expect(docsMock.renameCanvas).toHaveBeenCalledWith(
+        "canvases/alpha.canvas.json",
+        "canvases/roadmap.canvas.json",
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Roadmap" }),
+    ).toBeInTheDocument();
+    expect(
+      within(list).getByRole("button", { name: /Roadmap/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("renames the active canvas with F2", async () => {
+    const user = userEvent.setup();
+    const renamed: FileDocument = {
+      ...alpha,
+      path: "canvases/alpha-board.canvas.json",
+      title: "Alpha board",
+      mtime: 26,
+    };
+    docsMock.renameCanvas.mockResolvedValueOnce(renamed);
+
+    renderWorkspace();
+    await openCanvas(user);
+
+    fireEvent.keyDown(window, { key: "F2" });
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename canvas" });
+    const input = within(dialog).getByLabelText("Title");
+    await user.clear(input);
+    await user.type(input, "Alpha board");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+    await waitFor(() => {
+      expect(docsMock.renameCanvas).toHaveBeenCalledWith(
+        "canvases/alpha.canvas.json",
+        "canvases/alpha-board.canvas.json",
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Alpha board" }),
+    ).toBeInTheDocument();
   });
 });

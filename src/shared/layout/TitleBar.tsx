@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Minus, Square, X, Copy, PanelLeftOpen } from "lucide-react";
 import { IconButton } from "@/shared/ui/IconButton";
+import { BrandLogo } from "@/shared/ui/BrandLogo";
 import { useWindowControls } from "@/shared/lib/window";
 import styles from "@/shared/layout/TitleBar.module.css";
 
@@ -36,6 +37,7 @@ export function TitleBar({
         onDoubleClick={toggleMaximize}
       >
         <span className={styles.wordmark}>
+          <BrandLogo size={18} className={styles.logo} />
           <span className={styles.appName}>{t("app.name")}</span>
         </span>
         {vaultName ? (

@@ -88,6 +88,7 @@ export function FloatingContextMenu({
           role="menuitem"
           className={cx(styles.item, item.danger && styles.danger)}
           disabled={item.disabled}
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
             if (item.disabled) {
               return;

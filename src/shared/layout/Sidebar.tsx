@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Check,
-  ChevronDown,
   ChevronLeft,
   Cloud,
   FolderOpen,
@@ -142,24 +141,20 @@ export function Sidebar({
       >
       <div className={styles.vaultRow}>
         <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <button
-              className={styles.vaultButton}
-              type="button"
-              title={vault.path}
-              aria-label={t("vault.switchWithName", { name: vault.name })}
-              aria-busy={busy || undefined}
-            >
-              <span className={styles.vaultAvatar} aria-hidden="true">
-                {vault.name.slice(0, 1).toUpperCase()}
-              </span>
-              <span className={styles.vaultMeta}>
-                <span className={styles.vaultName}>{vault.name}</span>
-                <span className={styles.vaultPath}>{vault.path}</span>
-              </span>
-              <ChevronDown className={styles.chevron} aria-hidden="true" />
-            </button>
-          </DropdownMenu.Trigger>
+          <Tooltip content={vault.name} side="right">
+            <DropdownMenu.Trigger asChild>
+              <button
+                className={styles.vaultButton}
+                type="button"
+                aria-label={t("vault.switchWithName", { name: vault.name })}
+                aria-busy={busy || undefined}
+              >
+                <span className={styles.vaultAvatar} aria-hidden="true">
+                  {vault.name.slice(0, 1).toUpperCase()}
+                </span>
+              </button>
+            </DropdownMenu.Trigger>
+          </Tooltip>
           <DropdownMenu.Portal>
             <DropdownMenu.Content
               className={styles.menu}
@@ -260,16 +255,17 @@ export function Sidebar({
       </div>
 
       <div className={styles.actions}>
-        <button
-          className={styles.newButton}
-          type="button"
-          onClick={onNewNote}
-          aria-label={t("sidebar.newNote")}
-        >
-          <Plus aria-hidden="true" />
-          <span>{t("sidebar.newNote")}</span>
-        </button>
-        <Tooltip content={t("sidebar.search")} side="right">
+        <Tooltip content={t("sidebar.newNote")} side="right">
+          <button
+            className={styles.newButton}
+            type="button"
+            onClick={onNewNote}
+            aria-label={t("sidebar.newNote")}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip content={`${t("sidebar.search")} (Ctrl+K)`} side="right">
           <button
             className={styles.searchButton}
             type="button"
@@ -277,24 +273,25 @@ export function Sidebar({
             onClick={onSearch}
           >
             <Search aria-hidden="true" />
-            <span>{t("sidebar.search")}</span>
-            <kbd className={styles.kbd}>Ctrl K</kbd>
           </button>
         </Tooltip>
       </div>
 
+      <div className={styles.divider} aria-hidden="true" />
+
       <nav className={styles.nav} aria-label={t("app.name")}>
         {navItems.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={cx(styles.navItem, active === item.key && styles.active)}
-            aria-current={active === item.key ? "page" : undefined}
-            onClick={() => handleNavigate(item.key)}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-          </button>
+          <Tooltip key={item.key} content={item.label} side="right">
+            <button
+              type="button"
+              className={cx(styles.navItem, active === item.key && styles.active)}
+              aria-label={item.label}
+              aria-current={active === item.key ? "page" : undefined}
+              onClick={() => handleNavigate(item.key)}
+            >
+              {item.icon}
+            </button>
+          </Tooltip>
         ))}
       </nav>
 
@@ -302,20 +299,25 @@ export function Sidebar({
 
       <div className={styles.footer}>
         {syncConnected ? (
-          <span className={styles.syncStatus}>
-            <span className={styles.syncDot} aria-hidden="true" />
-            {t("sidebar.syncStatus")}
-          </span>
+          <Tooltip content={t("sidebar.syncStatus")} side="right">
+            <span
+              className={styles.syncStatus}
+              role="status"
+              aria-label={t("sidebar.syncStatus")}
+            >
+              <span className={styles.syncDot} aria-hidden="true" />
+            </span>
+          </Tooltip>
         ) : null}
         <div className={styles.footerActions}>
-          <Tooltip content={t("sidebar.settings")} side="top">
+          <Tooltip content={t("sidebar.settings")} side="right">
             <IconButton
               label={t("sidebar.settings")}
               icon={<Settings aria-hidden="true" />}
               onClick={onOpenSettings}
             />
           </Tooltip>
-          <Tooltip content={t("sidebar.collapse")} side="top">
+          <Tooltip content={t("sidebar.collapse")} side="right">
             <IconButton
               label={t("sidebar.collapse")}
               icon={<ChevronLeft aria-hidden="true" />}

@@ -31,7 +31,7 @@ describe("TitleBar", () => {
     expect(screen.getByText("Personal")).toBeInTheDocument();
   });
 
-  it("renders a clean typographic wordmark without a logo mark in the drag region", () => {
+  it("renders the brand logo and app wordmark in the drag region", () => {
     render(<TitleBar vaultName="Personal" />);
 
     const wordmark = screen.getByText("SourisBoard");
@@ -39,7 +39,9 @@ describe("TitleBar", () => {
 
     expect(dragRegion).not.toBeNull();
     expect(dragRegion).toHaveTextContent("SourisBoard");
-    expect(dragRegion?.querySelector("svg")).toBeNull();
+    const logo = dragRegion?.querySelector("svg");
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute("aria-hidden", "true");
   });
 
   it("exposes labelled window controls and wires their callbacks", async () => {

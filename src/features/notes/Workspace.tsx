@@ -5,11 +5,14 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   Check,
+  Clipboard,
+  Copy,
   FileText,
   FolderGit2,
   LoaderCircle,
@@ -17,22 +20,14 @@ import {
   PanelRight,
   PenTool,
   Save,
+  Scissors,
   Sparkles,
   Star,
   Trash2,
 } from "lucide-react";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import { isTauri } from "@/shared/lib/tauri";
-import {
-  documentErrorKey,
-  drawingsApi,
-  type FileSummary,
-  type OpenDocumentRequest,
-} from "@/shared/documents/documents";
-import {
-  appendDrawingReferenceAsync,
-  parseDrawingReferencesAsync,
-} from "@/features/notes/drawingReferences";
+import type { OpenDocumentRequest } from "@/shared/documents/documents";
 import {
   noteErrorKey,
   notesApi,
@@ -45,12 +40,13 @@ import {
 } from "@/features/notes/notes";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
+import {
+  FloatingContextMenu,
+  type ContextMenuItem,
+} from "@/shared/ui/ContextMenu";
 import { NoteListPanel, type NoteSortMode } from "@/features/notes/NoteListPanel";
 import { NoteEditor } from "@/features/notes/NoteEditor";
 import { NoteSidePanel, type NoteOutlineItem } from "@/features/notes/NoteSidePanel";
-import { NoteDrawingReferences } from "@/features/notes/NoteDrawingReferences";
-import { DrawingPickerDialog } from "@/features/drawings/DrawingPickerDialog";
-import { DrawingEditorDialog } from "@/features/drawings/DrawingEditorDialog";
 import { CreateNoteDialog } from "@/features/notes/CreateNoteDialog";
 import { DeleteNoteDialog } from "@/features/notes/DeleteNoteDialog";
 import { CloseGuardDialog } from "@/shared/layout/CloseGuardDialog";
@@ -113,6 +109,7 @@ export interface WorkspaceProps {
   newNoteRequest?: number;
   searchRequest?: number;
   openNoteRequest?: OpenDocumentRequest | null;
+  openListRequest?: number;
 }
 
 export const Workspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
@@ -184,11 +181,12 @@ function BrowserWorkspace({ vault, onNewNote, onNewDrawing }: WorkspaceProps) {
 
 const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
   function NotesWorkspace(
-    { vault, newNoteRequest, searchRequest, openNoteRequest },
+    { vault, newNoteRequest, searchRequest, openNoteRequest, openListRequest },
     ref,
   ) {
     const { t } = useTranslation();
     const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const titleInputRef = useRef<HTMLInputElement | null>(null);
     const activeNoteRef = useRef<NoteFile | null>(null);
     const activeTitleRef = useRef("");
     const draftRef = useRef("");
@@ -204,6 +202,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const deletingRef = useRef(false);
     const loadTokenRef = useRef(0);
     const analysisTokenRef = useRef(0);
+    const lastBacklinksPathRef = useRef<string | null>(null);
 
     const [notes, setNotes] = useState<NoteSummary[]>([]);
     const [folders, setFolders] = useState<string[]>([]);
@@ -239,18 +238,17 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const isMobile = useMediaQuery("(max-width: 900px)");
     const [listPanelOpen, setListPanelOpen] = useState(false);
     const [titleDraft, setTitleDraft] = useState("");
+    const [titleContextMenu, setTitleContextMenu] = useState<{
+      x: number;
+      y: number;
+      start: number;
+      end: number;
+    } | null>(null);
     const [backlinksOpen, setBacklinksOpen] = useState(false);
     const [blockedSwitch, setBlockedSwitch] = useState<{
       title: string;
       errorKey: string | null;
     } | null>(null);
-    const [drawingReferences, setDrawingReferences] = useState<string[]>([]);
-    const [drawings, setDrawings] = useState<FileSummary[]>([]);
-    const [drawingsLoading, setDrawingsLoading] = useState(false);
-    const [drawingsError, setDrawingsError] = useState<string | null>(null);
-    const [drawingsLoaded, setDrawingsLoaded] = useState(false);
-    const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
-    const [activeDrawingPath, setActiveDrawingPath] = useState<string | null>(null);
     const [sortMode, setSortMode] = useState<NoteSortMode>("recent");
     const [favoritePaths, setFavoritePaths] = useState<string[]>([]);
     const [outline, setOutline] = useState<NoteOutlineItem[]>([]);
@@ -274,8 +272,10 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       }
     }, []);
 
-    const loadNotes = useCallback(async () => {
-      setNotesLoading(true);
+    const loadNotes = useCallback(async (options?: { background?: boolean }) => {
+      if (!options?.background) {
+        setNotesLoading(true);
+      }
       setNotesError(null);
       try {
         const list = await notesApi.listNotes();
@@ -284,7 +284,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         const key = noteErrorKey(cause);
         setNotesError(key === "notTauri" ? null : key);
       } finally {
-        setNotesLoading(false);
+        if (!options?.background) {
+          setNotesLoading(false);
+        }
       }
     }, []);
 
@@ -300,8 +302,10 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       }
     }, []);
 
-    const refreshTags = useCallback(async () => {
-      setTagsLoading(true);
+    const refreshTags = useCallback(async (options?: { background?: boolean }) => {
+      if (!options?.background) {
+        setTagsLoading(true);
+      }
       setTagsError(null);
       try {
         const list = await notesApi.getTags();
@@ -310,7 +314,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         const key = noteErrorKey(cause);
         setTagsError(key === "notTauri" ? null : key);
       } finally {
-        setTagsLoading(false);
+        if (!options?.background) {
+          setTagsLoading(false);
+        }
       }
     }, []);
 
@@ -323,21 +329,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         if (key !== "notTauri") {
           setFavoritePaths([]);
         }
-      }
-    }, []);
-
-    const loadDrawings = useCallback(async () => {
-      setDrawingsLoading(true);
-      setDrawingsError(null);
-      try {
-        const list = await drawingsApi.listDrawings();
-        setDrawings(list);
-      } catch (cause) {
-        const key = documentErrorKey(cause);
-        setDrawingsError(key === "notTauri" ? null : key);
-      } finally {
-        setDrawingsLoading(false);
-        setDrawingsLoaded(true);
       }
     }, []);
 
@@ -357,8 +348,8 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       void import("@tauri-apps/api/event")
         .then(({ listen }) =>
           listen("vault://changed", () => {
-            void loadNotes();
-            void refreshTags();
+            void loadNotes({ background: true });
+            void refreshTags({ background: true });
             void loadFavorites();
             void loadFolders();
           }),
@@ -378,21 +369,19 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     }, [loadNotes, refreshTags, loadFavorites, loadFolders]);
 
     useEffect(() => {
-      if (drawingReferences.length === 0 || drawingsLoaded || drawingsLoading) {
-        return;
-      }
-      void loadDrawings();
-    }, [drawingReferences.length, drawingsLoaded, drawingsLoading, loadDrawings]);
-
-    useEffect(() => {
       if (!selectedPath) {
+        lastBacklinksPathRef.current = null;
         setBacklinks([]);
         setBacklinksError(null);
         setBacklinksLoading(false);
         return;
       }
       let cancelled = false;
-      setBacklinksLoading(true);
+      const isNoteSwitch = selectedPath !== lastBacklinksPathRef.current;
+      lastBacklinksPathRef.current = selectedPath;
+      if (isNoteSwitch) {
+        setBacklinksLoading(true);
+      }
       setBacklinksError(null);
       void notesApi
         .getBacklinks(selectedPath)
@@ -407,7 +396,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           }
         })
         .finally(() => {
-          if (!cancelled) {
+          if (!cancelled && isNoteSwitch) {
             setBacklinksLoading(false);
           }
         });
@@ -469,22 +458,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           setNoteTags(extractNoteTags(content));
         })
         .catch(() => undefined);
-      void parseDrawingReferencesAsync(content)
-        .then((references) => {
-          if (token !== analysisTokenRef.current) {
-            return;
-          }
-          setDrawingReferences((current) => {
-            if (
-              references.length === current.length &&
-              references.every((path, index) => path === current[index])
-            ) {
-              return current;
-            }
-            return references;
-          });
-        })
-        .catch(() => undefined);
     }, []);
 
     const applyNote = useCallback(
@@ -511,12 +484,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         setSaveStatus("saved");
         setSaveErrorKey(null);
         setBlockedSwitch(null);
-        setDrawingReferences([]);
         setOutline([]);
         setWordCount(0);
         analyzeContent(note.content);
-        setDrawingPickerOpen(false);
-        setActiveDrawingPath(null);
         setEditorNonce((value) => value + 1);
       },
       [analyzeContent, clearSaveTimer, t],
@@ -563,7 +533,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           }
 
           setBlockedSwitch(null);
-          void refreshTags();
+          void refreshTags({ background: true });
           setBacklinksNonce((value) => value + 1);
           return true;
         } catch (cause) {
@@ -636,6 +606,8 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       ref,
       () => ({
         flush: () => enqueueSave(false),
+        toggleListPanel: () => setListPanelOpen((value) => !value),
+        openListPanel: () => setListPanelOpen(true),
       }),
       [enqueueSave],
     );
@@ -700,55 +672,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       },
       [analyzeContent, clearSaveTimer, scheduleAutosaveIfDirty],
     );
-
-    const insertDrawingReference = useCallback(
-      async (drawingPath: string): Promise<void> => {
-        const next = await appendDrawingReferenceAsync(
-          draftRef.current,
-          drawingPath,
-        );
-        draftRef.current = next;
-        setActiveNote((current) =>
-          current ? { ...current, content: next } : current,
-        );
-        analyzeContent(next);
-        setDrawingPickerOpen(false);
-
-        const dirty = next !== savedContentRef.current;
-        dirtyRef.current = dirty;
-        setSaveStatus(dirty ? "unsaved" : "saved");
-        setSaveErrorKey(null);
-
-        if (dirty) {
-          await enqueueSave(false);
-        }
-      },
-      [analyzeContent, enqueueSave],
-    );
-
-    const openDrawingPicker = useCallback(() => {
-      setDrawingPickerOpen(true);
-      void loadDrawings();
-    }, [loadDrawings]);
-
-    const handleCreateDrawingFromPicker = useCallback(async () => {
-      const created = await drawingsApi.createDrawing(
-        t("notes.drawingPickerCreateTitle"),
-      );
-      const summary: FileSummary = {
-        path: created.path,
-        title: created.title,
-        mtime: created.mtime,
-      };
-      setDrawings((current) => [
-        summary,
-        ...current.filter((item) => item.path !== summary.path),
-      ]);
-      setDrawingsLoaded(true);
-      setDrawingsError(null);
-      await insertDrawingReference(created.path);
-      setActiveDrawingPath(created.path);
-    }, [insertDrawingReference, t]);
 
     const selectNote = useCallback(
       async (path: string, title: string) => {
@@ -853,7 +776,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         if (isMobile) {
           setListPanelOpen(false);
         }
-        void refreshTags();
+        void refreshTags({ background: true });
       },
       [applyNote, isMobile, refreshTags],
     );
@@ -927,7 +850,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
             setSelectedPath(renamed.path);
           }
           setNotesError(null);
-          void refreshTags();
+          void refreshTags({ background: true });
         } catch (cause) {
           setNotesError(noteErrorKey(cause));
         }
@@ -956,6 +879,106 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       void renameNoteFile(note.path, newPath);
     }, [renameNoteFile, titleDraft]);
 
+    const closeTitleContextMenu = useCallback(() => {
+      setTitleContextMenu(null);
+    }, []);
+
+    const handleTitleContextMenu = useCallback(
+      (event: ReactMouseEvent<HTMLInputElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const input = titleInputRef.current;
+        const start = input?.selectionStart ?? 0;
+        const end = input?.selectionEnd ?? titleDraft.length;
+        setTitleContextMenu({
+          x: event.clientX,
+          y: event.clientY,
+          start,
+          end,
+        });
+      },
+      [titleDraft.length],
+    );
+
+    const copyTitleSelection = useCallback(() => {
+      const start = titleContextMenu?.start ?? 0;
+      const end = titleContextMenu?.end ?? titleDraft.length;
+      const selected = start !== end ? titleDraft.slice(start, end) : titleDraft;
+      if (!selected) {
+        return;
+      }
+      void navigator.clipboard?.writeText(selected).catch(() => {});
+    }, [titleContextMenu, titleDraft]);
+
+    const cutTitleSelection = useCallback(() => {
+      const start = titleContextMenu?.start ?? 0;
+      const end = titleContextMenu?.end ?? titleDraft.length;
+      const hasRange = start !== end;
+      const selected = hasRange ? titleDraft.slice(start, end) : titleDraft;
+      if (selected) {
+        void navigator.clipboard?.writeText(selected).catch(() => {});
+      }
+      const nextValue = hasRange
+        ? `${titleDraft.slice(0, start)}${titleDraft.slice(end)}`
+        : "";
+      const nextCaret = hasRange ? start : 0;
+      setTitleDraft(nextValue);
+      queueMicrotask(() => {
+        const input = titleInputRef.current;
+        if (!input) {
+          return;
+        }
+        input.focus();
+        input.setSelectionRange(nextCaret, nextCaret);
+      });
+    }, [titleContextMenu, titleDraft]);
+
+    const pasteIntoTitle = useCallback(() => {
+      const start = titleContextMenu?.start ?? titleDraft.length;
+      const end = titleContextMenu?.end ?? titleDraft.length;
+      void navigator.clipboard
+        ?.readText()
+        .then((text) => {
+          if (!text) {
+            return;
+          }
+          const sanitized = text.replace(/[\r\n]+/g, " ");
+          const nextValue = `${titleDraft.slice(0, start)}${sanitized}${titleDraft.slice(end)}`;
+          const nextCaret = start + sanitized.length;
+          setTitleDraft(nextValue);
+          queueMicrotask(() => {
+            const input = titleInputRef.current;
+            if (!input) {
+              return;
+            }
+            input.focus();
+            input.setSelectionRange(nextCaret, nextCaret);
+          });
+        })
+        .catch(() => {});
+    }, [titleContextMenu, titleDraft]);
+
+    const titleContextMenuItems: ContextMenuItem[] = [
+      {
+        id: "copy",
+        label: t("common.copy"),
+        icon: <Copy aria-hidden="true" />,
+        onSelect: copyTitleSelection,
+      },
+      {
+        id: "cut",
+        label: t("notes.contextCut"),
+        icon: <Scissors aria-hidden="true" />,
+        onSelect: cutTitleSelection,
+      },
+      {
+        id: "paste",
+        label: t("notes.contextPaste"),
+        icon: <Clipboard aria-hidden="true" />,
+        onSelect: pasteIntoTitle,
+      },
+    ];
+
     const moveNote = useCallback(
       (path: string, destinationFolder: string) => {
         const base = path.split(/[\\/]/).filter(Boolean).at(-1);
@@ -976,9 +999,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         } catch {
           // The list refresh below keeps the panel consistent.
         }
-        await loadNotes();
+        await loadNotes({ background: true });
         await loadFolders();
-        void refreshTags();
+        void refreshTags({ background: true });
       },
       [loadFolders, loadNotes, refreshTags],
     );
@@ -993,10 +1016,10 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         } catch (cause) {
           setNotesError(noteErrorKey(cause));
         }
-        await loadNotes();
+        await loadNotes({ background: true });
         await loadFolders();
         await loadFavorites();
-        void refreshTags();
+        void refreshTags({ background: true });
       },
       [loadFavorites, loadFolders, loadNotes, refreshTags],
     );
@@ -1008,10 +1031,10 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         } catch (cause) {
           setNotesError(noteErrorKey(cause));
         }
-        await loadNotes();
+        await loadNotes({ background: true });
         await loadFolders();
         await loadFavorites();
-        void refreshTags();
+        void refreshTags({ background: true });
       },
       [loadFavorites, loadFolders, loadNotes, refreshTags],
     );
@@ -1077,11 +1100,8 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       setSaveStatus("idle");
       setSaveErrorKey(null);
       setBlockedSwitch(null);
-      setDrawingReferences([]);
-      setDrawingPickerOpen(false);
-      setActiveDrawingPath(null);
       setBacklinksNonce((value) => value + 1);
-      void refreshTags();
+      void refreshTags({ background: true });
     }, [enqueueSave, refreshTags, saveStatus]);
 
     const requestDeleteNote = useCallback(
@@ -1104,7 +1124,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         current.filter((item) => item.path !== pendingDelete.path),
       );
       setPendingDelete(null);
-      void refreshTags();
+      void refreshTags({ background: true });
     }, [pendingDelete, refreshTags]);
 
     const handleManualSave = useCallback(() => {
@@ -1166,6 +1186,15 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         focusSearch();
       }
     }, [searchRequest, focusSearch]);
+
+    const previousOpenListRequest = useRef(0);
+    useEffect(() => {
+      const next = openListRequest ?? 0;
+      if (next > 0 && next !== previousOpenListRequest.current) {
+        previousOpenListRequest.current = next;
+        setListPanelOpen(true);
+      }
+    }, [openListRequest]);
 
     useEffect(() => {
       const onKeyDown = (event: KeyboardEvent) => {
@@ -1322,12 +1351,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                     disabled={saveStatus === "saving"}
                   />
                   <IconButton
-                    label={t("notes.insertDrawing")}
-                    icon={<PenTool aria-hidden="true" />}
-                    size="sm"
-                    onClick={openDrawingPicker}
-                  />
-                  <IconButton
                     label={t("notes.backlinksToggle")}
                     icon={<PanelRight aria-hidden="true" />}
                     size="sm"
@@ -1363,6 +1386,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                     <div className={styles.editorContainer}>
                       <div className={styles.documentPage}>
                         <input
+                          ref={titleInputRef}
                           type="text"
                           className={styles.pageTitle}
                           value={titleDraft}
@@ -1370,13 +1394,18 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                           placeholder={t("notes.untitled")}
                           spellCheck={false}
                           onChange={(event) => setTitleDraft(event.target.value)}
+                          onContextMenu={handleTitleContextMenu}
                           onKeyDown={(event) => {
                             if (event.key === "Enter") {
                               event.preventDefault();
                               commitTitle();
                             }
                           }}
-                          onBlur={commitTitle}
+                          onBlur={() => {
+                            if (!titleContextMenu) {
+                              commitTitle();
+                            }
+                          }}
                         />
                         <div className={styles.metaStrip}>
                           {activeFolder ? (
@@ -1401,25 +1430,12 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                           value={activeNote.content}
                           label={t("notes.editorLabel")}
                           onChange={handleEditorChange}
-                          onInsertDrawing={openDrawingPicker}
                           wordCount={wordCount}
                           suggestions={{
                             wikilinks: notes.map((note) => note.title),
                             tags: tags.map((tag) => tag.tag),
                           }}
                         />
-                        {drawingReferences.length > 0 ? (
-                          <NoteDrawingReferences
-                            references={drawingReferences}
-                            drawings={drawings}
-                            loading={drawingsLoading}
-                            errorKey={drawingsError}
-                            onEdit={setActiveDrawingPath}
-                            onRetry={() => {
-                              void loadDrawings();
-                            }}
-                          />
-                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -1491,32 +1507,6 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           </section>
         </div>
 
-        <DrawingPickerDialog
-          open={drawingPickerOpen}
-          onOpenChange={setDrawingPickerOpen}
-          drawings={drawings}
-          loading={drawingsLoading}
-          errorKey={drawingsError}
-          onRetry={() => {
-            void loadDrawings();
-          }}
-          onInsert={insertDrawingReference}
-          onCreate={handleCreateDrawingFromPicker}
-        />
-        <DrawingEditorDialog
-          open={Boolean(activeDrawingPath)}
-          path={activeDrawingPath}
-          fallbackTitle={
-            activeDrawingPath
-              ? drawings.find((drawing) => drawing.path === activeDrawingPath)?.title
-              : undefined
-          }
-          onOpenChange={(open) => {
-            if (!open) {
-              setActiveDrawingPath(null);
-            }
-          }}
-        />
         <CreateNoteDialog
           open={createOpen}
           onOpenChange={(open) => {
@@ -1551,6 +1541,15 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           onConfirm={handleDeletePending}
         />
         <CloseGuardDialog guard={closeGuard} />
+        {titleContextMenu ? (
+          <FloatingContextMenu
+            x={titleContextMenu.x}
+            y={titleContextMenu.y}
+            label={t("notes.pageTitleLabel")}
+            items={titleContextMenuItems}
+            onClose={closeTitleContextMenu}
+          />
+        ) : null}
       </main>
     );
   },

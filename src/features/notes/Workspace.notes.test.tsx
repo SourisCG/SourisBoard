@@ -1,15 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as DocumentsModule from "@/shared/documents/documents";
-import type { FileSummary } from "@/shared/documents/documents";
 import type * as NotesModule from "@/features/notes/notes";
 import type * as TauriModule from "@/shared/lib/tauri";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import i18n from "@/i18n";
 import { Workspace } from "@/features/notes/Workspace";
-import { parseDrawingReferences } from "@/features/notes/drawingReferences";
-import type * as DrawingReferencesModule from "@/features/notes/drawingReferences";
 
 interface CrepeOptions {
   root: HTMLElement;
@@ -60,17 +56,6 @@ const notesMocks = vi.hoisted(() => ({
   getTags: vi.fn<() => Promise<NotesModule.TagCount[]>>(),
   listFolders: vi.fn<() => Promise<string[]>>(),
   analyzeNote: vi.fn<(markdown: string) => Promise<NoteAnalysisResult>>(),
-}));
-
-const drawingReferencesMocks = vi.hoisted(() => ({
-  parseDrawingReferencesAsync: vi.fn<(markdown: string) => Promise<string[]>>(),
-  appendDrawingReferenceAsync: vi.fn<
-    (markdown: string, path: string) => Promise<string>
-  >(),
-}));
-
-const drawingsMocks = vi.hoisted(() => ({
-  listDrawings: vi.fn<() => Promise<FileSummary[]>>(),
 }));
 
 const tauriState = vi.hoisted(() => ({ isTauri: true }));
@@ -142,28 +127,6 @@ vi.mock("@/shared/lib/tauri", async (importOriginal) => {
   };
 });
 
-vi.mock("@/shared/documents/documents", async (importOriginal) => {
-  const actual = await importOriginal<typeof DocumentsModule>();
-
-  return {
-    ...actual,
-    drawingsApi: {
-      ...actual.drawingsApi,
-      listDrawings: drawingsMocks.listDrawings,
-    },
-  };
-});
-
-vi.mock("@/features/notes/drawingReferences", async (importOriginal) => {
-  const actual = await importOriginal<typeof DrawingReferencesModule>();
-
-  return {
-    ...actual,
-    parseDrawingReferencesAsync: drawingReferencesMocks.parseDrawingReferencesAsync,
-    appendDrawingReferenceAsync: drawingReferencesMocks.appendDrawingReferenceAsync,
-  };
-});
-
 vi.mock("@milkdown/crepe", () => ({
   Crepe: crepeMock.FakeCrepe,
   CrepeFeature: crepeMock.CrepeFeature,
@@ -198,12 +161,6 @@ const createdNote = {
   content: "# New idea\n",
   hash: "hash-new",
   mtime: 9,
-};
-
-const sketch: FileSummary = {
-  path: "drawings/sketch.excalidraw",
-  title: "Sketch",
-  mtime: 4,
 };
 
 function renderWorkspace() {
@@ -276,9 +233,6 @@ beforeEach(async () => {
   notesMocks.getTags.mockReset();
   notesMocks.listFolders.mockReset();
   notesMocks.analyzeNote.mockReset();
-  drawingReferencesMocks.parseDrawingReferencesAsync.mockReset();
-  drawingReferencesMocks.appendDrawingReferenceAsync.mockReset();
-  drawingsMocks.listDrawings.mockReset();
 
   notesMocks.listNotes.mockResolvedValue([
     { path: alpha.path, title: alpha.title, mtime: alpha.mtime },
@@ -315,14 +269,6 @@ beforeEach(async () => {
     wordCount: 2,
     drawingReferences: [],
   });
-  drawingReferencesMocks.parseDrawingReferencesAsync.mockImplementation(
-    async (markdown) => parseDrawingReferences(markdown),
-  );
-  drawingReferencesMocks.appendDrawingReferenceAsync.mockImplementation(
-    async (markdown, path) =>
-      `${markdown.trimEnd()}\n\n\`\`\`excalidraw\n${path}\n\`\`\`\n`,
-  );
-  drawingsMocks.listDrawings.mockResolvedValue([sketch]);
 
   await i18n.changeLanguage("en");
 });
@@ -418,6 +364,34 @@ describe("Workspace notes orchestration", () => {
         expect.stringMatching(/renamed[^/]*\.md$/i),
       );
     });
+  });
+
+  it("blocks the native webview context menu on the page title and shows copy/cut/paste", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openNote(user, "Alpha");
+
+    const titleInput = pageTitleInput();
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 120,
+      clientY: 80,
+    });
+    let dispatched = true;
+    act(() => {
+      dispatched = titleInput.dispatchEvent(event);
+    });
+
+    expect(dispatched).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+
+    const menu = await screen.findByRole("menu", { name: "Note title" });
+    expect(menu).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Cut" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Paste" })).toBeInTheDocument();
   });
 
   it("renders backlinks and tags for the active note and can hide the panel", async () => {
@@ -598,6 +572,49 @@ describe("Workspace notes orchestration", () => {
     });
 
     expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("does not flash backlinks or tags loading states when autosave finishes", async () => {
+    const user = userEvent.setup();
+    let resolveTags: ((tags: NotesModule.TagCount[]) => void) | undefined;
+    let resolveBacklinks: ((links: NotesModule.Backlink[]) => void) | undefined;
+    renderWorkspace();
+
+    const editor = await openNote(user, "Alpha");
+    await user.click(screen.getByRole("button", { name: "Toggle backlinks" }));
+    await showNoteList(user);
+
+    notesMocks.getTags.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTags = resolve;
+        }),
+    );
+    notesMocks.getBacklinks.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBacklinks = resolve;
+        }),
+    );
+
+    act(() => {
+      editor.emitMarkdown("# Alpha\n\nUpdated body without flicker");
+    });
+
+    await waitFor(
+      () => {
+        expect(notesMocks.saveNote).toHaveBeenCalled();
+      },
+      { timeout: 2500 },
+    );
+
+    expect(screen.queryByText("Loading backlinks…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading tags…")).not.toBeInTheDocument();
+
+    act(() => {
+      resolveTags?.([{ tag: "#project", count: 3 }]);
+      resolveBacklinks?.([]);
+    });
   });
 
   it("shows a generic save error without conflict actions", async () => {
@@ -924,33 +941,6 @@ describe("Workspace notes orchestration", () => {
 
     await waitFor(() => {
       expect(notesMocks.analyzeNote).toHaveBeenCalledWith(alpha.content);
-    });
-    await waitFor(() => {
-      expect(
-        drawingReferencesMocks.parseDrawingReferencesAsync,
-      ).toHaveBeenCalledWith(alpha.content);
-    });
-  });
-
-  it("appends drawing references through the Rust bridge in Tauri", async () => {
-    const user = userEvent.setup();
-    renderWorkspace();
-
-    await openNote(user, "Alpha");
-    await user.click(screen.getByRole("button", { name: "Insert drawing" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Insert drawing" });
-    const drawingsList = await within(dialog).findByRole("list", {
-      name: "Drawings",
-    });
-    await user.click(
-      await within(drawingsList).findByRole("button", { name: /Sketch/ }),
-    );
-
-    await waitFor(() => {
-      expect(
-        drawingReferencesMocks.appendDrawingReferenceAsync,
-      ).toHaveBeenCalledWith(alpha.content, sketch.path);
     });
   });
 

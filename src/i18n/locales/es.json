@@ -236,7 +236,11 @@
     "conflictReload": "Recargar",
     "conflictOverwrite": "Sobrescribir",
     "switchBlocked": "No se pudo cambiar a «{{title}}» porque el archivo actual no se guardó. Guárdalo y vuelve a intentarlo.",
-    "switchBlockedConflict": "No se pudo cambiar a «{{title}}» porque el archivo actual tiene un conflicto de contenido. Usa Recargar o Sobrescribir y vuelve a intentarlo."
+    "switchBlockedConflict": "No se pudo cambiar a «{{title}}» porque el archivo actual tiene un conflicto de contenido. Usa Recargar o Sobrescribir y vuelve a intentarlo.",
+    "contextMenuLabel": "Acciones para «{{title}}»",
+    "contextOpen": "Abrir",
+    "contextRename": "Cambiar nombre",
+    "renameConfirm": "Cambiar nombre"
   },
   "drawings": {
     "title": "Dibujos",
@@ -265,6 +269,8 @@
     "titlePlaceholder": "Un nuevo boceto",
     "titleRequired": "Escribe un título para el dibujo.",
     "createAction": "Crear dibujo",
+    "renameTitle": "Cambiar nombre del dibujo",
+    "renameDescription": "Elige un nuevo título para este dibujo.",
     "deleteTitle": "¿Eliminar dibujo?",
     "deleteConfirm": "Eliminar dibujo"
   },
@@ -311,6 +317,8 @@
     "titlePlaceholder": "Un nuevo tablero",
     "titleRequired": "Escribe un título para el lienzo.",
     "createAction": "Crear lienzo",
+    "renameTitle": "Cambiar nombre del lienzo",
+    "renameDescription": "Elige un nuevo título para este lienzo.",
     "deleteTitle": "¿Eliminar lienzo?",
     "deleteConfirm": "Eliminar lienzo",
     "toolbarLabel": "Herramientas del lienzo",

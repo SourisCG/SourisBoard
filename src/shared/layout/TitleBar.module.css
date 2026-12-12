@@ -34,7 +34,14 @@
 .wordmark {
   position: relative;
   display: inline-flex;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
+}
+
+.logo {
+  flex: none;
+  display: block;
 }
 
 .appName {

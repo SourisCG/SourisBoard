@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { Copy, ExternalLink, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import styles from "@/features/notes/NoteContextMenu.module.css";
 
@@ -10,6 +10,7 @@ export interface NoteContextMenuProps {
   title: string;
   children: ReactNode;
   onOpen: () => void;
+  onRename?: () => void;
   onDelete?: () => void;
 }
 
@@ -44,6 +45,7 @@ export function NoteContextMenu({
   title,
   children,
   onOpen,
+  onRename,
   onDelete,
 }: NoteContextMenuProps) {
   const { t } = useTranslation();
@@ -84,6 +86,15 @@ export function NoteContextMenu({
             <ExternalLink aria-hidden="true" />
             <span>{t("notes.contextOpen")}</span>
           </ContextMenu.Item>
+          {onRename ? (
+            <ContextMenu.Item className={styles.item} onSelect={onRename}>
+              <Pencil aria-hidden="true" />
+              <span>{t("notes.renameAction")}</span>
+              <span className={styles.shortcut} aria-hidden="true">
+                F2
+              </span>
+            </ContextMenu.Item>
+          ) : null}
           <ContextMenu.Item
             className={styles.item}
             onSelect={copyPath}

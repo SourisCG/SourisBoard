@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { DragEvent, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import * as ContextMenu from "@radix-ui/react-context-menu";
@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import type { NoteSummary, SearchHit } from "@/features/notes/notes";
+import { canHandleRenameShortcut } from "@/shared/documents/documents";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -215,8 +216,25 @@ export function NoteListPanel({
   const isMobile = useMediaQuery("(max-width: 900px)");
   const hiddenOnMobile = isMobile && !open;
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [selectedRenamePath, setSelectedRenamePath] = useState<string | null>(null);
   const favoriteSet = useMemo(() => new Set(favoritePaths), [favoritePaths]);
   const showRowControls = selectedPath === null;
+
+  useEffect(() => {
+    if (!onRenameNote || !selectedPath) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!canHandleRenameShortcut(event)) {
+        return;
+      }
+      event.preventDefault();
+      setSelectedRenamePath(selectedPath);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onRenameNote, selectedPath]);
 
   const tree = useMemo(() => {
     const { rootNotes, folders: treeFolders } = buildTree(notes, folders);
@@ -363,6 +381,7 @@ export function NoteListPanel({
             selectedPath={selectedPath}
             onSelectNote={onSelectNote}
             onDeleteNote={onDeleteNote}
+            onRenameNote={onRenameNote}
           />
         ) : !hasTreeContent ? (
           <div className={styles.feedback}>
@@ -400,6 +419,18 @@ export function NoteListPanel({
         onOpenChange={setCreateFolderOpen}
         onCreate={createFolder}
       />
+      {onRenameNote ? (
+        <RenameNoteDialog
+          open={selectedRenamePath !== null}
+          onOpenChange={(next) => {
+            if (!next) {
+              setSelectedRenamePath(null);
+            }
+          }}
+          oldPath={selectedRenamePath ?? selectedPath ?? ""}
+          onRename={onRenameNote}
+        />
+      ) : null}
     </aside>
   );
 }
@@ -477,6 +508,13 @@ function FolderRow({
         aria-label={node.name}
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "F2" && onRenameFolder) {
+            event.preventDefault();
+            event.stopPropagation();
+            setRenameOpen(true);
+          }
+        }}
       >
         {expanded ? (
           <ChevronDown aria-hidden="true" />
@@ -519,6 +557,9 @@ function FolderRow({
                 >
                   <Pencil aria-hidden="true" />
                   <span>{t("notes.renameFolder")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    F2
+                  </span>
                 </ContextMenu.Item>
               ) : null}
               {onDeleteFolder ? (
@@ -604,6 +645,7 @@ interface SearchListProps {
   selectedPath: string | null;
   onSelectNote: (path: string, title: string) => void;
   onDeleteNote?: (path: string, title: string) => void;
+  onRenameNote?: (oldPath: string, newPath: string) => void;
 }
 
 function SearchList({
@@ -614,6 +656,7 @@ function SearchList({
   selectedPath,
   onSelectNote,
   onDeleteNote,
+  onRenameNote,
 }: SearchListProps) {
   const { t } = useTranslation();
 
@@ -655,6 +698,7 @@ function SearchList({
           snippet={hit.snippet}
           onSelectNote={onSelectNote}
           onDeleteNote={onDeleteNote}
+          onRenameNote={onRenameNote}
         />
       ))}
     </ul>
@@ -709,6 +753,7 @@ function NoteRow({
         path={path}
         title={title}
         onOpen={openNote}
+        onRename={onRenameNote ? () => setRenameOpen(true) : undefined}
         onDelete={onDeleteNote ? () => onDeleteNote(path, title) : undefined}
       >
         <button
@@ -717,6 +762,13 @@ function NoteRow({
           aria-current={selected ? "page" : undefined}
           aria-label={t("notes.openNoteNamed", { title })}
           onClick={openNote}
+          onKeyDown={(event) => {
+            if (event.key === "F2" && onRenameNote) {
+              event.preventDefault();
+              event.stopPropagation();
+              setRenameOpen(true);
+            }
+          }}
           title={path}
         >
           <span className={styles.noteTitle}>{title}</span>
@@ -768,6 +820,9 @@ function NoteRow({
                 >
                   <Pencil aria-hidden="true" />
                   <span>{t("notes.renameAction")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    F2
+                  </span>
                 </DropdownMenu.Item>
               ) : null}
               {onMoveNote ? (
@@ -892,6 +947,12 @@ function RenameFolderDialog({
   const formId = useId();
   const [folder, setFolder] = useState(oldFolder);
 
+  useEffect(() => {
+    if (open) {
+      setFolder(oldFolder);
+    }
+  }, [oldFolder, open]);
+
   return (
     <Dialog
       open={open}
@@ -993,6 +1054,12 @@ function RenameNoteDialog({
   const { t } = useTranslation();
   const formId = useId();
   const [path, setPath] = useState(oldPath);
+
+  useEffect(() => {
+    if (open) {
+      setPath(oldPath);
+    }
+  }, [oldPath, open]);
 
   return (
     <Dialog

@@ -535,4 +535,81 @@ describe("NoteListPanel", () => {
       "notes/empty-folder",
     );
   });
+
+  it("renames a note from its right-click context menu", async () => {
+    const user = userEvent.setup();
+    const { props } = renderPanel();
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const alphaButton = within(list).getByRole("button", {
+      name: "Open note “Alpha”",
+    });
+    fireEvent.contextMenu(alphaButton);
+    await user.click(await screen.findByRole("menuitem", { name: "Rename note" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename note" });
+    const input = within(dialog).getByLabelText("New path");
+    await user.clear(input);
+    await user.type(input, "notes/alpha-context.md");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+    await waitFor(() => {
+      expect(props.onRenameNote).toHaveBeenCalledWith(
+        "notes/alpha.md",
+        "notes/alpha-context.md",
+      );
+    });
+  });
+
+  it("renames a focused note row when pressing F2", async () => {
+    const user = userEvent.setup();
+    const { props } = renderPanel();
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const betaButton = within(list).getByRole("button", {
+      name: "Open note “Beta”",
+    });
+    betaButton.focus();
+    fireEvent.keyDown(betaButton, { key: "F2" });
+
+    const dialog = await screen.findByRole("dialog", { name: "Rename note" });
+    const input = within(dialog).getByLabelText("New path");
+    expect(input).toHaveValue("notes/beta.md");
+    await user.clear(input);
+    await user.type(input, "notes/beta-f2.md");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+    await waitFor(() => {
+      expect(props.onRenameNote).toHaveBeenCalledWith(
+        "notes/beta.md",
+        "notes/beta-f2.md",
+      );
+    });
+  });
+
+  it("renames a focused folder row when pressing F2", async () => {
+    const user = userEvent.setup();
+    const { props } = renderPanel({ notes: [], folders: ["notes/work"] });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const folderButton = within(list).getByRole("button", { name: "work" });
+    folderButton.focus();
+    fireEvent.keyDown(folderButton, { key: "F2" });
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /rename folder|renameFolder/i,
+    });
+    const input = within(dialog).getByLabelText("Folder name");
+    expect(input).toHaveValue("notes/work");
+    await user.clear(input);
+    await user.type(input, "notes/projects");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+    await waitFor(() => {
+      expect(props.onRenameFolder).toHaveBeenCalledWith(
+        "notes/work",
+        "notes/projects",
+      );
+    });
+  });
 });

@@ -22,12 +22,15 @@ import {
   deleteCanvas,
   deleteDrawing,
   documentErrorKey,
+  documentPathForTitle,
   drawingErrorKey,
   drawingsApi,
   listCanvases,
   listDrawings,
   readCanvas,
   readDrawing,
+  renameCanvas,
+  renameDrawing,
   saveCanvas,
   saveDrawing,
 } from "@/shared/documents/documents";
@@ -103,6 +106,7 @@ describe("drawing API wrappers", () => {
     expect(drawingsApi.readDrawing).toBe(readDrawing);
     expect(drawingsApi.saveDrawing).toBe(saveDrawing);
     expect(drawingsApi.deleteDrawing).toBe(deleteDrawing);
+    expect(drawingsApi.renameDrawing).toBe(renameDrawing);
   });
 });
 
@@ -145,6 +149,7 @@ describe("canvas API wrappers", () => {
     expect(canvasesApi.readCanvas).toBe(readCanvas);
     expect(canvasesApi.saveCanvas).toBe(saveCanvas);
     expect(canvasesApi.deleteCanvas).toBe(deleteCanvas);
+    expect(canvasesApi.renameCanvas).toBe(renameCanvas);
   });
 });
 
@@ -173,5 +178,35 @@ describe("documentErrorKey", () => {
   it("keeps the drawing and canvas aliases in sync", () => {
     expect(drawingErrorKey).toBe(documentErrorKey);
     expect(canvasErrorKey).toBe(documentErrorKey);
+  });
+});
+
+describe("documentPathForTitle", () => {
+  it("preserves parent directories and builds a slugged path", () => {
+    expect(
+      documentPathForTitle(
+        "drawings/nested/sketch.excalidraw",
+        "Café Architecture!",
+        ".excalidraw",
+      ),
+    ).toBe("drawings/nested/cafe-architecture.excalidraw");
+
+    expect(
+      documentPathForTitle("alpha.canvas.json", "Sprint Plan", ".canvas.json"),
+    ).toBe("sprint-plan.canvas.json");
+  });
+
+  it("strips duplicate extension suffixes and falls back to untitled", () => {
+    expect(
+      documentPathForTitle(
+        "drawings/old.excalidraw",
+        "New Sketch.excalidraw",
+        ".excalidraw",
+      ),
+    ).toBe("drawings/new-sketch.excalidraw");
+
+    expect(
+      documentPathForTitle("canvases/old.canvas.json", "   ", ".canvas.json"),
+    ).toBe("canvases/untitled.canvas.json");
   });
 });

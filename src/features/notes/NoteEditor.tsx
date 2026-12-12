@@ -20,7 +20,6 @@ import {
   ListOrdered,
   LoaderCircle,
   Minus,
-  PenTool,
   Quote,
   Scissors,
   SquareCode,
@@ -31,6 +30,7 @@ import type { Editor } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import {
   createCodeBlockCommand,
+  inlineCodeSchema,
   insertHrCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
@@ -89,7 +89,6 @@ export interface NoteEditorProps {
   label: string;
   onChange: (markdown: string) => void;
   value?: string;
-  onInsertDrawing?: () => void;
   suggestions?: EditorSuggestions;
   showToolbar?: boolean;
   showWordCount?: boolean;
@@ -101,9 +100,8 @@ export function NoteEditor({
   label,
   onChange,
   value,
-  onInsertDrawing,
   suggestions,
-  showToolbar = false,
+  showToolbar = true,
   showWordCount = true,
   wordCount = 0,
 }: NoteEditorProps) {
@@ -177,6 +175,19 @@ export function NoteEditor({
         });
 
         instance = crepe;
+        const rawEditor = crepe.editor as { use?: (plugin: unknown) => unknown } | undefined;
+        if (
+          rawEditor &&
+          typeof rawEditor.use === "function" &&
+          typeof inlineCodeSchema?.extendSchema === "function"
+        ) {
+          rawEditor.use(
+            inlineCodeSchema.extendSchema((prev) => (ctx) => ({
+              ...prev(ctx),
+              inclusive: true,
+            })),
+          );
+        }
         crepe.on((listener) => {
           listener.markdownUpdated((_ctx, next, previous) => {
             if (next !== previous) {
@@ -299,6 +310,9 @@ export function NoteEditor({
     if (!editor) {
       return;
     }
+    rootRef.current
+      ?.querySelector<HTMLElement>('[contenteditable="true"]')
+      ?.focus();
     editor.action(action);
   }, []);
 
@@ -408,13 +422,6 @@ export function NoteEditor({
             onSelect: () =>
               runCommand(callCommand(toggleTaskListCommand.key)),
           },
-          {
-            id: "insert-drawing",
-            label: t("notes.insertDrawing"),
-            icon: <PenTool aria-hidden="true" />,
-            disabled: !onInsertDrawing,
-            onSelect: () => onInsertDrawing?.(),
-          },
         ] satisfies ContextMenuItem[],
       }
     : null;
@@ -521,14 +528,8 @@ export function NoteEditor({
         icon: <Minus aria-hidden="true" />,
         run: () => runCommand(callCommand(insertHrCommand.key)),
       },
-      {
-        id: "insert-drawing",
-        label: t("notes.insertDrawing"),
-        icon: <PenTool aria-hidden="true" />,
-        run: () => onInsertDrawing?.(),
-      },
     ],
-    [onInsertDrawing, runCommand, t],
+    [runCommand, t],
   );
 
   const applySlashCommand = useCallback(
@@ -636,12 +637,48 @@ export function NoteEditor({
         </div>
       ) : null}
       {showToolbar ? (
-        <div className={styles.toolbar} role="toolbar" aria-label={t("notes.formatToolbar")}>
+        <div
+          className={styles.toolbar}
+          role="toolbar"
+          aria-label={t("notes.formatToolbar")}
+        >
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.slashHeading1")}
+            title={t("notes.slashHeading1")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(wrapInHeadingCommand.key, 1))}
+          >
+            <Heading1 aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.formatHeading")}
+            title={t("notes.slashHeading2")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(wrapInHeadingCommand.key, 2))}
+          >
+            <Heading2 aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.slashHeading3")}
+            title={t("notes.slashHeading3")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(wrapInHeadingCommand.key, 3))}
+          >
+            <Heading3 aria-hidden="true" />
+          </button>
+          <span className={styles.toolbarDivider} aria-hidden="true" />
           <button
             type="button"
             className={styles.toolButton}
             aria-label={t("notes.formatBold")}
             title={t("notes.formatBold")}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => runCommand(callCommand(toggleStrongCommand.key))}
           >
             <Bold aria-hidden="true" />
@@ -651,6 +688,7 @@ export function NoteEditor({
             className={styles.toolButton}
             aria-label={t("notes.formatItalic")}
             title={t("notes.formatItalic")}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => runCommand(callCommand(toggleEmphasisCommand.key))}
           >
             <Italic aria-hidden="true" />
@@ -658,17 +696,40 @@ export function NoteEditor({
           <button
             type="button"
             className={styles.toolButton}
-            aria-label={t("notes.formatHeading")}
-            title={t("notes.formatHeading")}
-            onClick={() => runCommand(callCommand(wrapInHeadingCommand.key, 2))}
+            aria-label={t("notes.formatCode")}
+            title={t("notes.formatCode")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(toggleInlineCodeCommand.key))}
           >
-            <Heading2 aria-hidden="true" />
+            <Code2 aria-hidden="true" />
+          </button>
+          <span className={styles.toolbarDivider} aria-hidden="true" />
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.slashBulletList")}
+            title={t("notes.slashBulletList")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(wrapInBulletListCommand.key))}
+          >
+            <List aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.slashOrderedList")}
+            title={t("notes.slashOrderedList")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(wrapInOrderedListCommand.key))}
+          >
+            <ListOrdered aria-hidden="true" />
           </button>
           <button
             type="button"
             className={styles.toolButton}
             aria-label={t("notes.formatTaskList")}
             title={t("notes.formatTaskList")}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => runCommand(callCommand(toggleTaskListCommand.key))}
           >
             <ListChecks aria-hidden="true" />
@@ -676,17 +737,40 @@ export function NoteEditor({
           <button
             type="button"
             className={styles.toolButton}
-            aria-label={t("notes.formatCode")}
-            title={t("notes.formatCode")}
-            onClick={() => runCommand(callCommand(toggleInlineCodeCommand.key))}
+            aria-label={t("notes.slashQuote")}
+            title={t("notes.slashQuote")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(wrapInBlockquoteCommand.key))}
           >
-            <Code2 aria-hidden="true" />
+            <Quote aria-hidden="true" />
           </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.slashCodeBlock")}
+            title={t("notes.slashCodeBlock")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(createCodeBlockCommand.key))}
+          >
+            <SquareCode aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.toolButton}
+            aria-label={t("notes.slashDivider")}
+            title={t("notes.slashDivider")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runCommand(callCommand(insertHrCommand.key))}
+          >
+            <Minus aria-hidden="true" />
+          </button>
+          <span className={styles.toolbarDivider} aria-hidden="true" />
           <button
             type="button"
             className={styles.toolButton}
             aria-label={t("notes.formatWikilink")}
             title={t("notes.formatWikilink")}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => insertSnippet("[[")}
           >
             <Link2 aria-hidden="true" />
@@ -696,21 +780,11 @@ export function NoteEditor({
             className={styles.toolButton}
             aria-label={t("notes.formatTag")}
             title={t("notes.formatTag")}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => insertSnippet("#")}
           >
             <Tag aria-hidden="true" />
           </button>
-          {onInsertDrawing ? (
-            <button
-              type="button"
-              className={styles.toolButton}
-              aria-label={t("notes.insertDrawing")}
-              title={t("notes.insertDrawing")}
-              onClick={onInsertDrawing}
-            >
-              <PenTool aria-hidden="true" />
-            </button>
-          ) : null}
         </div>
       ) : null}
       <div className={styles.editorArea}>
@@ -755,6 +829,7 @@ export function NoteEditor({
                 <button
                   type="button"
                   className={styles.autocompleteItem}
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => applySuggestion(suggestion)}
                 >
                   {suggestion.kind === "tag" ? "#" : ""}

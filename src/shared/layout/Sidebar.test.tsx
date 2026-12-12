@@ -65,14 +65,13 @@ beforeEach(async () => {
 });
 
 describe("Sidebar", () => {
-  it("renders the vault once through the top switcher and all navigation labels", () => {
+  it("renders the vault switcher avatar and all icon navigation buttons in the activity bar", () => {
     renderSidebar();
 
-    expect(screen.getAllByText("Personal")).toHaveLength(1);
     expect(
       screen.getByRole("button", { name: "Switch vault: Personal" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(vault.path)).toBeInTheDocument();
+    expect(screen.getByText("P")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "SourisBoard" })).toBeInTheDocument();
 
     for (const label of ["Notes", "Drawings", "Canvases", "Favorites", "Tags"]) {
@@ -88,7 +87,7 @@ describe("Sidebar", () => {
   it("does not render the duplicate bottom vault chip", () => {
     renderSidebar();
 
-    expect(screen.getAllByText("Personal")).toHaveLength(1);
+    expect(screen.queryByText("Personal")).not.toBeInTheDocument();
     expect(screen.queryByTitle(vault.name)).not.toBeInTheDocument();
   });
 
@@ -131,21 +130,28 @@ describe("Sidebar", () => {
   it("omits the sync indicator when Drive status is not provided", () => {
     renderSidebar();
 
-    expect(screen.queryByText("Everything synced")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: "Everything synced" }),
+    ).not.toBeInTheDocument();
     expect(document.querySelector(`.${styles.syncDot}`)).toBeNull();
   });
 
   it("omits the fake green sync dot when Drive is disconnected", () => {
     renderSidebar({ driveStatus: { connected: false, syncing: false } });
 
-    expect(screen.queryByText("Everything synced")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: "Everything synced" }),
+    ).not.toBeInTheDocument();
     expect(document.querySelector(`.${styles.syncDot}`)).toBeNull();
   });
 
   it("shows the Drive sync indicator only when Drive is connected", () => {
     renderSidebar({ driveStatus: { connected: true, syncing: false } });
 
-    expect(screen.getByText("Everything synced")).toBeInTheDocument();
+    expect(
+      screen.getByRole("status", { name: "Everything synced" }),
+    ).toBeInTheDocument();
+    expect(document.querySelector(`.${styles.syncDot}`)).not.toBeNull();
   });
 
   it("hides completely and reports the hidden state when collapsed", async () => {

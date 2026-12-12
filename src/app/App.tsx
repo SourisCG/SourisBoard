@@ -105,6 +105,7 @@ export function App() {
   const [newNoteRequest, setNewNoteRequest] = useState(0);
   const [newDrawingRequest, setNewDrawingRequest] = useState(0);
   const [newCanvasRequest, setNewCanvasRequest] = useState(0);
+  const [listPanelRequest, setListPanelRequest] = useState(0);
   const [searchRequest, setSearchRequest] = useState(0);
   const [noteOpenRequest, setNoteOpenRequest] = useState<OpenDocumentRequest | null>(
     null,
@@ -488,6 +489,13 @@ export function App() {
     (next: SidebarSection) => {
       void (async () => {
         if (next === section) {
+          if (next === "notes") {
+            notesRef.current?.toggleListPanel?.();
+          } else if (next === "drawings") {
+            drawingsRef.current?.toggleListPanel?.();
+          } else if (next === "canvases") {
+            canvasesRef.current?.toggleListPanel?.();
+          }
           return;
         }
         if (!(await flushSection(section))) {
@@ -498,6 +506,9 @@ export function App() {
         }
         if (next !== "drawings") {
           setDrawingOpenRequest(null);
+        }
+        if (next === "notes" || next === "drawings" || next === "canvases") {
+          setListPanelRequest((value) => value + 1);
         }
         setSection(next);
       })();
@@ -707,6 +718,7 @@ export function App() {
                 vault={activeVault}
                 openRequest={drawingOpenRequest}
                 newDrawingRequest={newDrawingRequest}
+                openListRequest={listPanelRequest}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
             ) : section === "canvases" ? (
@@ -716,6 +728,7 @@ export function App() {
                 vault={activeVault}
                 openRequest={canvasOpenRequest}
                 newCanvasRequest={newCanvasRequest}
+                openListRequest={listPanelRequest}
                 onOpenNote={handleOpenNoteFromCanvas}
                 onOpenDrawing={handleOpenDrawingFromCanvas}
               />
@@ -741,6 +754,7 @@ export function App() {
                 newNoteRequest={newNoteRequest}
                 searchRequest={searchRequest}
                 openNoteRequest={noteOpenRequest}
+                openListRequest={listPanelRequest}
               />
             )}
           </>

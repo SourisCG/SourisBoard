@@ -47,7 +47,9 @@ import type {
 } from "@xyflow/react";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import {
+  canHandleRenameShortcut,
   documentErrorKey,
+  documentPathForTitle,
   drawingsApi,
   canvasesApi,
   type FileDocument,
@@ -78,6 +80,7 @@ import {
 } from "@/shared/documents/DocumentSaveStatus";
 import { CreateDocumentDialog } from "@/shared/documents/CreateDocumentDialog";
 import { DeleteDocumentDialog } from "@/shared/documents/DeleteDocumentDialog";
+import { RenameDocumentDialog } from "@/shared/documents/RenameDocumentDialog";
 import { CloseGuardDialog } from "@/shared/layout/CloseGuardDialog";
 import { CanvasNodeActionsContext } from "@/features/canvas/CanvasNodeContext";
 import {
@@ -175,6 +178,7 @@ export interface CanvasWorkspaceProps {
   vault: VaultSummary;
   openRequest?: OpenDocumentRequest | null;
   newCanvasRequest?: number;
+  openListRequest?: number;
   onOpenNote?: (path: string, title: string) => void;
   onOpenDrawing?: (path: string, title: string) => void;
 }
@@ -183,7 +187,7 @@ export const CanvasWorkspace = forwardRef<
   DocumentWorkspaceHandle,
   CanvasWorkspaceProps
 >(function CanvasWorkspace(
-  { vault, openRequest, newCanvasRequest, onOpenNote, onOpenDrawing },
+  { vault, openRequest, newCanvasRequest, openListRequest, onOpenNote, onOpenDrawing },
   ref,
 ) {
   const { t } = useTranslation();
@@ -224,6 +228,8 @@ export const CanvasWorkspace = forwardRef<
   const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<FileSummary | null>(null);
+  const [sceneNonce, setSceneNonce] = useState(0);
   const [listPanelOpen, setListPanelOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [blockedSwitch, setBlockedSwitch] = useState<{
@@ -335,6 +341,7 @@ export const CanvasWorkspace = forwardRef<
       setSaveErrorKey(null);
       setBlockedSwitch(null);
       setHasSelection(false);
+      setSceneNonce((value) => value + 1);
       selectionRef.current = { nodes: new Set(), edges: new Set() };
 
       if (!parsed) {
@@ -516,6 +523,8 @@ export const CanvasWorkspace = forwardRef<
     ref,
     () => ({
       flush: () => enqueueSave(false),
+      toggleListPanel: () => setListPanelOpen((value) => !value),
+      openListPanel: () => setListPanelOpen(true),
     }),
     [enqueueSave],
   );
@@ -833,6 +842,15 @@ export const CanvasWorkspace = forwardRef<
     }
   }, [newCanvasRequest, requestCreate]);
 
+  const previousOpenListRequest = useRef(0);
+  useEffect(() => {
+    const next = openListRequest ?? 0;
+    if (next > 0 && next !== previousOpenListRequest.current) {
+      previousOpenListRequest.current = next;
+      setListPanelOpen(true);
+    }
+  }, [openListRequest]);
+
   const handleCreate = useCallback(
     async (title: string) => {
       const created = await canvasesApi.createCanvas(title);
@@ -903,6 +921,81 @@ export const CanvasWorkspace = forwardRef<
     setSaveErrorKey(null);
     setBlockedSwitch(null);
   }, [enqueueSave, saveStatus, setEdges, setNodes]);
+
+  const handleRenameCanvas = useCallback(
+    async (oldPath: string, newTitle: string) => {
+      const newPath = documentPathForTitle(oldPath, newTitle, ".canvas.json");
+      if (newPath === oldPath) {
+        return;
+      }
+      if (activeCanvasRef.current?.path === oldPath) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          throw lastSaveErrorRef.current ?? new Error("Save failed");
+        }
+      }
+
+      const renamed = await canvasesApi.renameCanvas(oldPath, newPath);
+      const resolvedTitle =
+        renamed.title?.trim() || newTitle.trim() || t("documents.untitled");
+      const summary: FileSummary = {
+        path: renamed.path,
+        title: resolvedTitle,
+        mtime: renamed.mtime,
+      };
+      setCanvases((current) =>
+        [
+          ...current.filter(
+            (item) => item.path !== oldPath && item.path !== renamed.path,
+          ),
+          summary,
+        ].sort((left, right) => left.path.localeCompare(right.path)),
+      );
+
+      if (activeCanvasRef.current?.path === oldPath) {
+        activeCanvasRef.current = renamed;
+        activeTitleRef.current = resolvedTitle;
+        savedMtimeRef.current = renamed.mtime;
+        setActiveCanvas(renamed);
+        setActiveTitle(resolvedTitle);
+        setSelectedPath(renamed.path);
+      } else if (selectedPath === oldPath) {
+        activeTitleRef.current = resolvedTitle;
+        setActiveTitle(resolvedTitle);
+        setSelectedPath(renamed.path);
+      }
+    },
+    [enqueueSave, selectedPath, t],
+  );
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!canHandleRenameShortcut(event)) {
+        return;
+      }
+      const targetPath = selectedPath ?? activeCanvasRef.current?.path ?? null;
+      if (!targetPath) {
+        return;
+      }
+      const target =
+        canvases.find((item) => item.path === targetPath) ??
+        (activeCanvasRef.current?.path === targetPath
+          ? {
+              path: activeCanvasRef.current.path,
+              title: activeTitleRef.current || activeCanvasRef.current.title,
+              mtime: activeCanvasRef.current.mtime,
+            }
+          : null);
+      if (!target) {
+        return;
+      }
+      event.preventDefault();
+      setRenameTarget(target);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [canvases, selectedPath]);
 
   const handleManualSave = useCallback(() => {
     void enqueueSave(false);
@@ -1151,6 +1244,7 @@ export const CanvasWorkspace = forwardRef<
           onNew={() => {
             void requestCreate();
           }}
+          onRename={(item) => setRenameTarget(item)}
           onRetry={() => {
             void loadCanvases();
           }}
@@ -1258,7 +1352,7 @@ export const CanvasWorkspace = forwardRef<
                     <div className={styles.flowArea}>
                       <TextNodeChangeContext.Provider value={updateTextNode}>
                         <ReactFlow
-                          key={activeCanvas.path}
+                          key={sceneNonce}
                           nodes={nodes}
                           edges={edges}
                           nodeTypes={nodeTypes}
@@ -1507,6 +1601,27 @@ export const CanvasWorkspace = forwardRef<
         requiredMessage={t("canvases.titleRequired")}
         submitLabel={t("canvases.createAction")}
         onCreate={handleCreate}
+      />
+      <RenameDocumentDialog
+        open={renameTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setRenameTarget(null);
+          }
+        }}
+        title={t("canvases.renameTitle")}
+        description={t("canvases.renameDescription")}
+        fieldLabel={t("canvases.titleLabel")}
+        placeholder={t("canvases.titlePlaceholder")}
+        requiredMessage={t("canvases.titleRequired")}
+        submitLabel={t("documents.renameConfirm")}
+        initialValue={renameTarget?.title ?? ""}
+        onRename={async (newTitle) => {
+          if (!renameTarget) {
+            return;
+          }
+          await handleRenameCanvas(renameTarget.path, newTitle);
+        }}
       />
       <DeleteDocumentDialog
         open={deleteOpen}

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, LoaderCircle, Plus } from "lucide-react";
+import * as ContextMenu from "@radix-ui/react-context-menu";
+import { AlertTriangle, ExternalLink, LoaderCircle, Pencil, Plus } from "lucide-react";
 import type { FileSummary } from "@/shared/documents/documents";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -23,6 +24,7 @@ export interface DocumentListPanelProps {
   selectedPath: string | null;
   onSelect: (path: string, title: string) => void;
   onNew: () => void;
+  onRename?: (item: FileSummary) => void;
   onRetry: () => void;
   open: boolean;
 }
@@ -42,6 +44,7 @@ export function DocumentListPanel({
   selectedPath,
   onSelect,
   onNew,
+  onRename,
   onRetry,
   open,
 }: DocumentListPanelProps) {
@@ -93,23 +96,65 @@ export function DocumentListPanel({
           <ul className={styles.list} aria-label={listLabel}>
             {items.map((item) => {
               const selected = item.path === selectedPath;
+              const itemButton = (
+                <button
+                  type="button"
+                  className={cx(styles.itemButton, selected && styles.selected)}
+                  aria-current={selected ? "page" : undefined}
+                  onClick={() => onSelect(item.path, item.title)}
+                  onKeyDown={(event) => {
+                    if (event.key === "F2" && onRename) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onRename(item);
+                    }
+                  }}
+                  title={item.path}
+                >
+                  <span className={styles.itemIcon} aria-hidden="true">
+                    {icon}
+                  </span>
+                  <span className={styles.itemText}>
+                    <span className={styles.itemTitle}>{item.title}</span>
+                    <span className={styles.itemPath}>{item.path}</span>
+                  </span>
+                </button>
+              );
+
               return (
                 <li key={item.path}>
-                  <button
-                    type="button"
-                    className={cx(styles.itemButton, selected && styles.selected)}
-                    aria-current={selected ? "page" : undefined}
-                    onClick={() => onSelect(item.path, item.title)}
-                    title={item.path}
-                  >
-                    <span className={styles.itemIcon} aria-hidden="true">
-                      {icon}
-                    </span>
-                    <span className={styles.itemText}>
-                      <span className={styles.itemTitle}>{item.title}</span>
-                      <span className={styles.itemPath}>{item.path}</span>
-                    </span>
-                  </button>
+                  <ContextMenu.Root>
+                    <ContextMenu.Trigger asChild>{itemButton}</ContextMenu.Trigger>
+                    <ContextMenu.Portal>
+                      <ContextMenu.Content
+                        className={styles.menu}
+                        collisionPadding={8}
+                        aria-label={t("documents.contextMenuLabel", {
+                          title: item.title,
+                        })}
+                      >
+                        <ContextMenu.Item
+                          className={styles.menuItem}
+                          onSelect={() => onSelect(item.path, item.title)}
+                        >
+                          <ExternalLink aria-hidden="true" />
+                          <span>{t("documents.contextOpen")}</span>
+                        </ContextMenu.Item>
+                        {onRename ? (
+                          <ContextMenu.Item
+                            className={styles.menuItem}
+                            onSelect={() => onRename(item)}
+                          >
+                            <Pencil aria-hidden="true" />
+                            <span>{t("documents.contextRename")}</span>
+                            <span className={styles.shortcut} aria-hidden="true">
+                              F2
+                            </span>
+                          </ContextMenu.Item>
+                        ) : null}
+                      </ContextMenu.Content>
+                    </ContextMenu.Portal>
+                  </ContextMenu.Root>
                 </li>
               );
             })}

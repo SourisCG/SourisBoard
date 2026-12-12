@@ -27,7 +27,9 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import {
+  canHandleRenameShortcut,
   documentErrorKey,
+  documentPathForTitle,
   drawingsApi,
   type FileDocument,
   type FileSummary,
@@ -45,6 +47,7 @@ import {
 } from "@/shared/documents/DocumentSaveStatus";
 import { CreateDocumentDialog } from "@/shared/documents/CreateDocumentDialog";
 import { DeleteDocumentDialog } from "@/shared/documents/DeleteDocumentDialog";
+import { RenameDocumentDialog } from "@/shared/documents/RenameDocumentDialog";
 import { CollaborationDialog } from "@/features/drawings/CollaborationDialog";
 import { CloseGuardDialog } from "@/shared/layout/CloseGuardDialog";
 import { useDrawingCollab } from "@/features/drawings/useDrawingCollab";
@@ -75,12 +78,15 @@ class EditorBoundary extends Component<EditorBoundaryProps, { failed: boolean }>
 
 export interface DocumentWorkspaceHandle {
   flush: () => Promise<boolean>;
+  toggleListPanel?: () => void;
+  openListPanel?: () => void;
 }
 
 export interface DrawingsWorkspaceProps {
   vault: VaultSummary;
   openRequest?: OpenDocumentRequest | null;
   newDrawingRequest?: number;
+  openListRequest?: number;
   onOpenSettings?: () => void;
 }
 
@@ -88,7 +94,7 @@ export const DrawingsWorkspace = forwardRef<
   DocumentWorkspaceHandle,
   DrawingsWorkspaceProps
 >(function DrawingsWorkspace(
-  { vault, openRequest, newDrawingRequest, onOpenSettings },
+  { vault, openRequest, newDrawingRequest, openListRequest, onOpenSettings },
   ref,
 ) {
   const { t, i18n } = useTranslation();
@@ -124,6 +130,7 @@ export const DrawingsWorkspace = forwardRef<
   const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<FileSummary | null>(null);
   const [listPanelOpen, setListPanelOpen] = useState(false);
   const [collabOpen, setCollabOpen] = useState(false);
   const [blockedSwitch, setBlockedSwitch] = useState<{
@@ -361,6 +368,8 @@ export const DrawingsWorkspace = forwardRef<
     ref,
     () => ({
       flush: () => enqueueSave(false),
+      toggleListPanel: () => setListPanelOpen((value) => !value),
+      openListPanel: () => setListPanelOpen(true),
     }),
     [enqueueSave],
   );
@@ -484,6 +493,15 @@ export const DrawingsWorkspace = forwardRef<
     }
   }, [newDrawingRequest, requestCreate]);
 
+  const previousOpenListRequest = useRef(0);
+  useEffect(() => {
+    const next = openListRequest ?? 0;
+    if (next > 0 && next !== previousOpenListRequest.current) {
+      previousOpenListRequest.current = next;
+      setListPanelOpen(true);
+    }
+  }, [openListRequest]);
+
   const handleCreate = useCallback(
     async (title: string) => {
       const created = await drawingsApi.createDrawing(title);
@@ -552,6 +570,81 @@ export const DrawingsWorkspace = forwardRef<
     setSaveErrorKey(null);
     setBlockedSwitch(null);
   }, [enqueueSave, saveStatus]);
+
+  const handleRenameDrawing = useCallback(
+    async (oldPath: string, newTitle: string) => {
+      const newPath = documentPathForTitle(oldPath, newTitle, ".excalidraw");
+      if (newPath === oldPath) {
+        return;
+      }
+      if (activeDocumentRef.current?.path === oldPath) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          throw lastSaveErrorRef.current ?? new Error("Save failed");
+        }
+      }
+
+      const renamed = await drawingsApi.renameDrawing(oldPath, newPath);
+      const resolvedTitle =
+        renamed.title?.trim() || newTitle.trim() || t("documents.untitled");
+      const summary: FileSummary = {
+        path: renamed.path,
+        title: resolvedTitle,
+        mtime: renamed.mtime,
+      };
+      setDrawings((current) =>
+        [
+          ...current.filter(
+            (item) => item.path !== oldPath && item.path !== renamed.path,
+          ),
+          summary,
+        ].sort((left, right) => left.path.localeCompare(right.path)),
+      );
+
+      if (activeDocumentRef.current?.path === oldPath) {
+        activeDocumentRef.current = renamed;
+        activeTitleRef.current = resolvedTitle;
+        savedMtimeRef.current = renamed.mtime;
+        setActiveDocument(renamed);
+        setActiveTitle(resolvedTitle);
+        setSelectedPath(renamed.path);
+      } else if (selectedPath === oldPath) {
+        activeTitleRef.current = resolvedTitle;
+        setActiveTitle(resolvedTitle);
+        setSelectedPath(renamed.path);
+      }
+    },
+    [enqueueSave, selectedPath, t],
+  );
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!canHandleRenameShortcut(event)) {
+        return;
+      }
+      const targetPath = selectedPath ?? activeDocumentRef.current?.path ?? null;
+      if (!targetPath) {
+        return;
+      }
+      const target =
+        drawings.find((item) => item.path === targetPath) ??
+        (activeDocumentRef.current?.path === targetPath
+          ? {
+              path: activeDocumentRef.current.path,
+              title: activeTitleRef.current || activeDocumentRef.current.title,
+              mtime: activeDocumentRef.current.mtime,
+            }
+          : null);
+      if (!target) {
+        return;
+      }
+      event.preventDefault();
+      setRenameTarget(target);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [drawings, selectedPath]);
 
   const handleManualSave = useCallback(() => {
     void enqueueSave(false);
@@ -644,6 +737,7 @@ export const DrawingsWorkspace = forwardRef<
           onNew={() => {
             void requestCreate();
           }}
+          onRename={(item) => setRenameTarget(item)}
           onRetry={() => {
             void loadDrawings();
           }}
@@ -739,7 +833,7 @@ export const DrawingsWorkspace = forwardRef<
                   </div>
                 ) : editorData ? (
                   <EditorBoundary
-                    key={`${activeDocument.path}:${editorNonce}`}
+                    key={editorNonce}
                     fallback={
                       <div className={styles.editorState} role="alert">
                         <AlertTriangle aria-hidden="true" />
@@ -756,7 +850,7 @@ export const DrawingsWorkspace = forwardRef<
                       }
                     >
                       <DrawingEditor
-                        key={`${activeDocument.path}:${editorNonce}`}
+                        key={editorNonce}
                         title={
                           activeTitle || activeDocument.title || t("documents.untitled")
                         }
@@ -831,6 +925,27 @@ export const DrawingsWorkspace = forwardRef<
         requiredMessage={t("drawings.titleRequired")}
         submitLabel={t("drawings.createAction")}
         onCreate={handleCreate}
+      />
+      <RenameDocumentDialog
+        open={renameTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setRenameTarget(null);
+          }
+        }}
+        title={t("drawings.renameTitle")}
+        description={t("drawings.renameDescription")}
+        fieldLabel={t("drawings.titleLabel")}
+        placeholder={t("drawings.titlePlaceholder")}
+        requiredMessage={t("drawings.titleRequired")}
+        submitLabel={t("documents.renameConfirm")}
+        initialValue={renameTarget?.title ?? ""}
+        onRename={async (newTitle) => {
+          if (!renameTarget) {
+            return;
+          }
+          await handleRenameDrawing(renameTarget.path, newTitle);
+        }}
       />
       <CollaborationDialog
         open={collabOpen}

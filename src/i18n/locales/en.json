@@ -236,7 +236,11 @@
     "conflictReload": "Reload",
     "conflictOverwrite": "Overwrite",
     "switchBlocked": "Couldn’t switch to “{{title}}” because the current file was not saved. Save it and try again.",
-    "switchBlockedConflict": "Couldn’t switch to “{{title}}” because the current file has a content conflict. Use Reload or Overwrite, then try again."
+    "switchBlockedConflict": "Couldn’t switch to “{{title}}” because the current file has a content conflict. Use Reload or Overwrite, then try again.",
+    "contextMenuLabel": "Actions for “{{title}}”",
+    "contextOpen": "Open",
+    "contextRename": "Rename",
+    "renameConfirm": "Rename"
   },
   "drawings": {
     "title": "Drawings",
@@ -265,6 +269,8 @@
     "titlePlaceholder": "A new sketch",
     "titleRequired": "Enter a title for the drawing.",
     "createAction": "Create drawing",
+    "renameTitle": "Rename drawing",
+    "renameDescription": "Choose a new title for this drawing.",
     "deleteTitle": "Delete drawing?",
     "deleteConfirm": "Delete drawing"
   },
@@ -311,6 +317,8 @@
     "titlePlaceholder": "A new board",
     "titleRequired": "Enter a title for the canvas.",
     "createAction": "Create canvas",
+    "renameTitle": "Rename canvas",
+    "renameDescription": "Choose a new title for this canvas.",
     "deleteTitle": "Delete canvas?",
     "deleteConfirm": "Delete canvas",
     "toolbarLabel": "Canvas tools",
