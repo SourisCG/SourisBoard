@@ -129,7 +129,7 @@ test.describe("desktop web smoke", () => {
     }
   });
 
-  test("titlebar and share brand render typographic wordmarks without logo SVGs", async ({
+  test("titlebar renders brand logo SVG and share brand renders wordmark", async ({
     page,
   }) => {
     await setDesktopPreferences(page, { language: "en", theme: "light" });
@@ -137,7 +137,7 @@ test.describe("desktop web smoke", () => {
 
     const dragRegion = page.locator("[data-tauri-drag-region]");
     await expect(dragRegion).toContainText("SourisBoard");
-    await expect(dragRegion.locator("svg")).toHaveCount(0);
+    await expect(dragRegion.locator("svg")).toHaveCount(1);
 
     await setSharePreferences(page, { language: "en", theme: "light" });
     await page.goto(shareUrl());

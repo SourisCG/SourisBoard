@@ -102,14 +102,14 @@ for (const theme of themes) {
       await expectNoSeriousA11yViolations(page, `share join page (${theme})`);
     });
 
-    test(`titlebar and share brand omit logo SVGs (${theme})`, async ({ page }) => {
+    test(`titlebar brand logo and share wordmark (${theme})`, async ({ page }) => {
       await setDesktopPreferences(page, { language: "en", theme });
       await page.goto("/");
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 
       const dragRegion = page.locator("[data-tauri-drag-region]");
       await expect(dragRegion).toContainText("SourisBoard");
-      await expect(dragRegion.locator("svg")).toHaveCount(0);
+      await expect(dragRegion.locator("svg")).toHaveCount(1);
 
       await setSharePreferences(page, { language: "en", theme });
       await page.goto(shareUrl());

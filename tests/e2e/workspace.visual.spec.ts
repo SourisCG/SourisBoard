@@ -648,7 +648,7 @@ test.describe("workspace visual audit", () => {
     await goToSection(page, "Drawings");
     await expect(
       page.getByRole("complementary", { name: "Drawings" }),
-    ).toBeHidden();
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Show drawing list" }),
     ).toBeVisible();
@@ -659,7 +659,7 @@ test.describe("workspace visual audit", () => {
     await goToSection(page, "Canvases");
     await expect(
       page.getByRole("complementary", { name: "Canvases" }),
-    ).toBeHidden();
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Show canvas list" }),
     ).toBeVisible();
@@ -754,7 +754,6 @@ test.describe("workspace visual audit", () => {
     await screenshot(page, "notes-light.png");
 
     await goToSection(page, "Drawings");
-    await page.getByRole("button", { name: "Show drawing list" }).click();
     await expect(
       page.getByRole("complementary", { name: "Drawings" }),
     ).toBeVisible();
@@ -789,7 +788,6 @@ test.describe("workspace visual audit", () => {
     await screenshot(page, "notes-dark.png");
 
     await goToSection(page, "Canvases");
-    await page.getByRole("button", { name: "Show canvas list" }).click();
     await expect(
       page.getByRole("complementary", { name: "Canvases" }),
     ).toBeVisible();
