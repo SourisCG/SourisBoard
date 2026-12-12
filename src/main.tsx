@@ -8,9 +8,11 @@ import "@xyflow/react/dist/style.css";
 import "@/styles/global.css";
 import "@/i18n";
 import { TooltipProvider } from "@/shared/ui/Tooltip";
+import { installCanvasFilterPolyfill } from "@/shared/lib/canvasFilterPolyfill";
 import { applyTheme, getThemePreference } from "@/shared/lib/theme";
 import { App } from "./app/App";
 
+installCanvasFilterPolyfill();
 applyTheme(getThemePreference());
 
 const root = document.getElementById("root");
