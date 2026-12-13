@@ -4,11 +4,23 @@ All notable changes to SourisBoard are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project intends to use [Semantic Versioning](https://semver.org/) once releases exist.
 
-No version has been released yet. The `Unreleased` section tracks the current development state and may change without notice.
+The latest release is `1.0.0` (2026-12-13). The `Unreleased` section tracks changes after that release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
 ### Added
+
+- Per-vault Google Drive sync confirmation and dedicated `My Drive / SourisBoard / <VaultName>` folders so vaults never mix in Drive.
+- VSCode-style collapsible folder trees, nested subfolders, and drag-and-drop organization across Notes, Drawings, and Canvases.
+- Fedora COPR packaging (`packaging/fedora/sourisboard.spec`, desktop entry, AppStream metadata, and `.copr/Makefile`).
+- Linux native file explorer portal support (`GTK_USE_PORTAL=1`) and GPU-accelerated Wayland compositing.
+- Security hardening for asset base64 size limits, Google OAuth browser URL validation, HTTPS-only external video embeds, and sandboxed video iframes.
+- Drive settings hide the configured OAuth client ID behind a generic status and a change action; the client secret remains backend-only.
+- Organized Vaults menu (`VaultsDialog`) in the onboarding screen, title bar, and sidebar: search, Recent/A-Z sort, scrollable list for many vaults, and removal from the registry.
+- VSCode-style root handling in Notes, Drawings, and Canvases: create at the root, move files to the root or between folders via drag-and-drop, context menu, or move dialog.
+- COPR source build now fails closed on SHA-256 mismatch or missing checksums; OpenStreetMap tiles are requested with `no-referrer`; personal contact data removed from packaging metadata.
 
 - Tauri 2 desktop host and React/TypeScript app shell with a custom titlebar, CSS Modules, Radix primitives, light/dark themes, and English/Spanish UI.
 - Vault lifecycle: create, open, detect, move, remove from registry, close, startup restore, external registry, corrupt-registry preservation, and verified cross-filesystem moves.
@@ -26,6 +38,9 @@ No version has been released yet. The `Unreleased` section tracks the current de
 - Frontend, Rust, host, Worker, property, snapshot, and HTTP-mock tests; i18n and documentation parity scripts.
 
 ### Changed
+
+- Streamlined the Onboarding screen by removing generic marketing copy and keeping concise functional summaries and vault actions.
+- Major performance improvements across Notes, Drawings, Canvases, background vault watcher, and the `share` collaboration web app (editor instance reuse, keep-alive workspaces, zero-allocation scene diffing, incremental Yjs sync, and reduced awareness re-renders).
 
 - The desktop app is now runnable from source with `pnpm tauri dev`; the frontend is wired to the Tauri command bridge.
 - The vault sidebar now supports switching, creating, opening, moving, removing, and closing vaults.

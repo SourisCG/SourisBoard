@@ -388,8 +388,12 @@ async function installTauriMock(page: Page, theme: Theme): Promise<void> {
             return data.favorites;
           case "list_drawings":
             return data.drawings.map(summarize);
+          case "list_drawing_folders":
+            return [];
           case "list_canvases":
             return data.canvases.map(summarize);
+          case "list_canvas_folders":
+            return [];
           case "list_notes_by_tag": {
             const tag = String(payload.tag ?? "").toLowerCase();
             return data.notes

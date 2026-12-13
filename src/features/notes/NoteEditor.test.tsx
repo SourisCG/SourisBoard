@@ -146,10 +146,21 @@ const milkdownMocks = vi.hoisted(() => {
       insertHrCommand: command("insertHrCommand"),
       toggleTaskListCommand: command("toggleTaskListCommand"),
       toggleInlineCodeCommand: command("toggleInlineCodeCommand"),
+      toggleStrikethroughCommand: command("toggleStrikethroughCommand"),
       turnIntoTextCommand: command("turnIntoTextCommand"),
+      liftListItemCommand: command("liftListItemCommand"),
+      sinkListItemCommand: command("sinkListItemCommand"),
+      insertTableCommand: command("insertTableCommand"),
+      undoCommand: command("undoCommand"),
+      redoCommand: command("redoCommand"),
     },
   };
 });
+
+vi.mock("@milkdown/kit/plugin/history", () => ({
+  undoCommand: milkdownMocks.commands.undoCommand,
+  redoCommand: milkdownMocks.commands.redoCommand,
+}));
 
 vi.mock("@milkdown/kit/utils", () => ({
   callCommand: milkdownMocks.callCommand,
@@ -170,6 +181,10 @@ vi.mock("@milkdown/kit/preset/commonmark", () => ({
   wrapInBlockquoteCommand: milkdownMocks.commands.wrapInBlockquoteCommand,
   createCodeBlockCommand: milkdownMocks.commands.createCodeBlockCommand,
   insertHrCommand: milkdownMocks.commands.insertHrCommand,
+  liftListItemCommand: milkdownMocks.commands.liftListItemCommand,
+  sinkListItemCommand: milkdownMocks.commands.sinkListItemCommand,
+  inlineCodeSchema: { extendSchema: vi.fn(() => () => undefined) },
+  htmlSchema: { node: {} },
 }));
 
 vi.mock("@milkdown/kit/preset/gfm", () => ({
@@ -178,6 +193,8 @@ vi.mock("@milkdown/kit/preset/gfm", () => ({
   wrapInHeadingCommand: milkdownMocks.commands.wrapInHeadingCommand,
   toggleTaskListCommand: milkdownMocks.commands.toggleTaskListCommand,
   toggleInlineCodeCommand: milkdownMocks.commands.toggleInlineCodeCommand,
+  toggleStrikethroughCommand: milkdownMocks.commands.toggleStrikethroughCommand,
+  insertTableCommand: milkdownMocks.commands.insertTableCommand,
   turnIntoTextCommand: milkdownMocks.commands.turnIntoTextCommand,
   wrapInBulletListCommand: milkdownMocks.commands.wrapInBulletListCommand,
   wrapInOrderedListCommand: milkdownMocks.commands.wrapInOrderedListCommand,
@@ -578,9 +595,53 @@ describe("NoteEditor", () => {
     expect(call).toBeDefined();
     const [inserted, range] = call as [string, { from: number; to: number }];
     expect(applyReplacement(text, inserted, range)).toBe(
-      "before Alpha]] after",
+      "before [[Alpha]] after",
     );
     expect(range.to).toBe("before [[".length + 1);
+  });
+
+  it("filters wikilink suggestions as the user types and opens wikilinks on click", async () => {
+    const user = userEvent.setup();
+    const onOpenWikilink = vi.fn();
+    const text = "See [[Al";
+    render(
+      <NoteEditor
+        defaultValue={text}
+        label="Note editor"
+        onChange={vi.fn()}
+        onOpenWikilink={onOpenWikilink}
+        suggestions={{ wikilinks: ["Alpha", "Beta"], tags: ["#task"] }}
+      />,
+    );
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, text.length));
+    });
+
+    const suggestions = await screen.findByRole("list", {
+      name: "Suggestions",
+    });
+    expect(within(suggestions).getByRole("button", { name: /Alpha/ })).toBeInTheDocument();
+    expect(within(suggestions).queryByRole("button", { name: /Beta/ })).not.toBeInTheDocument();
+
+    await user.click(within(suggestions).getByRole("button", { name: /Alpha/ }));
+    const [inserted, range] = milkdownMocks.replaceRange.mock.calls.at(-1) as [
+      string,
+      { from: number; to: number },
+    ];
+    expect(applyReplacement(text, inserted, range)).toBe("See [[Alpha]]");
+
+    const editable = screen.getByTestId("crepe-content");
+    const wikiSpan = document.createElement("span");
+    wikiSpan.setAttribute("data-wikilink-target", "Alpha");
+    wikiSpan.textContent = "[[Alpha]]";
+    editable.appendChild(wikiSpan);
+    await user.click(wikiSpan);
+    expect(onOpenWikilink).toHaveBeenCalledWith("Alpha");
   });
 
   it("shows tag suggestions for the ProseMirror cursor and inserts at the cursor range", async () => {
@@ -798,5 +859,132 @@ describe("NoteEditor", () => {
     await waitFor(() => {
       expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
     });
+  });
+
+  it("supports Google Docs toolbar actions, tables, collapsible sections, and media dialog", async () => {
+    const user = userEvent.setup();
+    render(<NoteEditor defaultValue="Hello" label="Note editor" onChange={vi.fn()} />);
+    await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+
+    await user.click(within(toolbar).getByRole("button", { name: "Undo" }));
+    expectCommandDispatched(milkdownMocks.commands.undoCommand);
+
+    await user.click(within(toolbar).getByRole("button", { name: "Redo" }));
+    expectCommandDispatched(milkdownMocks.commands.redoCommand);
+
+    await user.click(within(toolbar).getByRole("button", { name: "Strikethrough" }));
+    expectCommandDispatched(milkdownMocks.commands.toggleStrikethroughCommand);
+
+    await user.click(within(toolbar).getByRole("button", { name: "Insert table" }));
+    expect(milkdownMocks.callCommand).toHaveBeenCalledWith(
+      milkdownMocks.commands.insertTableCommand.key,
+      { row: 3, col: 3 },
+    );
+
+    await user.click(within(toolbar).getByRole("button", { name: "Collapsible section" }));
+    expect(milkdownMocks.insert).toHaveBeenCalledWith(
+      expect.stringContaining("<details open>"),
+    );
+
+    await user.click(within(toolbar).getByRole("button", { name: "Insert video" }));
+    const dialog = await screen.findByRole("dialog", { name: "Insert video" });
+    await user.type(
+      within(dialog).getByLabelText("URL or vault path"),
+      "https://youtu.be/dQw4w9WgXcQ",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Insert" }));
+
+    expect(milkdownMocks.insert).toHaveBeenCalledWith(
+      expect.stringContaining("```video"),
+    );
+  });
+
+  it("offers Mermaid diagram and GeoJSON map in the slash menu", async () => {
+    const user = userEvent.setup();
+    render(<NoteEditor defaultValue="/" label="Note editor" onChange={vi.fn()} />);
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter("/", 1));
+    });
+
+    const menu = await screen.findByRole("listbox", { name: "Insert block" });
+    await user.click(within(menu).getByRole("option", { name: "Mermaid diagram" }));
+    expect(milkdownMocks.insert).toHaveBeenCalledWith(
+      expect.stringContaining("```mermaid"),
+    );
+
+    act(() => {
+      instance.emitSelection(selectionAfter("/", 1));
+    });
+    const menuAgain = await screen.findByRole("listbox", { name: "Insert block" });
+    await user.click(within(menuAgain).getByRole("option", { name: "GeoJSON map" }));
+    expect(milkdownMocks.insert).toHaveBeenCalledWith(
+      expect.stringContaining("```geojson"),
+    );
+  });
+
+  it("does not open wikilink autocomplete when the cursor is inside an already closed wikilink", async () => {
+    const text = "See [[12 12 26]] here";
+    render(
+      <NoteEditor
+        defaultValue={text}
+        label="Note editor"
+        onChange={vi.fn()}
+        suggestions={{ wikilinks: ["Alpha", "Beta"], tags: [] }}
+      />,
+    );
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter(text, "See [[12 ".length));
+    });
+
+    expect(
+      screen.queryByRole("list", { name: "Suggestions" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an empty-vault hint for [[ when no other notes exist and offers linking a new name when typed", async () => {
+    render(
+      <NoteEditor
+        defaultValue="[["
+        label="Note editor"
+        onChange={vi.fn()}
+        suggestions={{ wikilinks: [], tags: [] }}
+      />,
+    );
+    const instance = await waitForInstance();
+    await waitFor(() => {
+      expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      instance.emitSelection(selectionAfter("[[", 2));
+    });
+
+    const list = await screen.findByRole("list", { name: "Suggestions" });
+    expect(
+      within(list).getByText("No other notes yet — type a note name"),
+    ).toBeInTheDocument();
+
+    act(() => {
+      instance.emitSelection(selectionAfter("[[Nueva", "[[Nueva".length));
+    });
+
+    expect(
+      await within(list).findByRole("button", { name: "Link “Nueva”" }),
+    ).toBeInTheDocument();
   });
 });

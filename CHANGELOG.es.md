@@ -4,11 +4,23 @@ Todos los cambios notables de SourisBoard se documentan en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto pretende usar [Versionado Semántico](https://semver.org/lang/es/) cuando existan versiones publicadas.
 
-Todavía no se ha publicado ninguna versión. La sección `Unreleased` refleja el estado actual del desarrollo y puede cambiar sin aviso.
+La última versión publicada es `1.0.0` (2026-12-13). La sección `Unreleased` refleja los cambios posteriores a esa versión.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
 ### Añadido
+
+- Confirmación por vault antes de sincronizar con Google Drive y carpeta dedicada `Mi unidad / SourisBoard / <NombreDelVault>` para no mezclar vaults ni ensuciar Drive.
+- Árbol de carpetas colapsable estilo VSCode, subcarpetas anidadas y arrastrar/soltar en Notas, Dibujos y Lienzos.
+- Empaquetado para Fedora COPR (`packaging/fedora/sourisboard.spec`, lanzador `.desktop`, metadatos AppStream y `.copr/Makefile`).
+- Soporte de explorador de archivos nativo en Linux (`GTK_USE_PORTAL=1`) y renderizado acelerado por GPU en Wayland.
+- Endurecimiento de seguridad: validación previa de tamaño base64 al guardar assets, verificación estricta de URL `https://accounts.google.com` al abrir OAuth, embeds de video externos solo por `https://` e iframes con `sandbox`.
+- Los ajustes de Drive ocultan el ID de cliente OAuth configurado tras un estado genérico y una acción para cambiarlo; el secreto de cliente permanece solo en el backend.
+- Menú organizado de Vaults (`VaultsDialog`) en la pantalla de inicio, la barra de título y la barra lateral: búsqueda, orden Reciente/A-Z, lista desplazable para muchos vaults y quitar del registro.
+- Manejo de raíz estilo VSCode en Notas, Dibujos y Lienzos: crear en la raíz y mover archivos a la raíz o entre carpetas con arrastrar/soltar, menú contextual o diálogo de mover.
+- La construcción de COPR ahora falla si el SHA-256 no coincide o falta; los mosaicos de OpenStreetMap se piden con `no-referrer`; se quitaron datos de contacto personales de los metadatos de empaquetado.
 
 - Host de escritorio Tauri 2 y shell de React/TypeScript con barra de título propia, CSS Modules, primitivas de Radix, temas claro/oscuro e interfaz en inglés/español.
 - Ciclo de vida del vault: crear, abrir, detectar, mover, quitar del registro, cerrar, restaurar al iniciar, registro externo, conservación de registros dañados y movimientos verificados entre sistemas de archivos.
@@ -26,6 +38,9 @@ Todavía no se ha publicado ninguna versión. La sección `Unreleased` refleja e
 - Pruebas de frontend, Rust, host, Worker, propiedades, instantáneas y HTTP simulado; scripts de paridad de idiomas y documentación.
 
 ### Cambiado
+
+- Pantalla de inicio simplificada sin texto genérico, dejando acciones principales y resúmenes breves de funcionamiento.
+- Mejoras importantes de rendimiento en Notas, Dibujos, Lienzos, watcher del vault y la app web `share` (reutilización de editores, workspaces persistentes, detección de escena sin asignaciones, sincronización incremental en Yjs y menos re-renders).
 
 - La app de escritorio ya se puede ejecutar desde el código con `pnpm tauri dev`; el frontend está conectado al puente de comandos de Tauri.
 - La barra lateral del vault ahora permite cambiar, crear, abrir, mover, quitar y cerrar vaults.

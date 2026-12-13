@@ -1,8 +1,10 @@
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
   Cloud,
   FileText,
+  FolderKanban,
   FolderOpen,
   FolderPlus,
   PenTool,
@@ -10,6 +12,7 @@ import {
 import type { VaultSummary } from "@/shared/lib/tauri";
 import { isTauri } from "@/shared/lib/tauri";
 import { Button } from "@/shared/ui/Button";
+import { VaultsDialog } from "@/shared/layout/VaultsDialog";
 import styles from "@/features/onboarding/Onboarding.module.css";
 
 export interface OnboardingProps {
@@ -21,6 +24,8 @@ export interface OnboardingProps {
   onCreateCustom: () => void;
   onOpenExisting: () => void;
   onOpenVault: (vault: VaultSummary) => void;
+  onOpenVaults?: () => void;
+  onRemoveVault?: (vault: VaultSummary) => void;
 }
 
 export function Onboarding({
@@ -32,20 +37,36 @@ export function Onboarding({
   onCreateCustom,
   onOpenExisting,
   onOpenVault,
+  onOpenVaults,
+  onRemoveVault,
 }: OnboardingProps) {
   const { t, i18n } = useTranslation();
+  const [vaultsDialogOpen, setVaultsDialogOpen] = useState(false);
+
+  const sortedVaults = useMemo(() => {
+    return [...vaults].sort((left, right) => {
+      const leftTime = left.lastOpenedAt ? Date.parse(left.lastOpenedAt) : 0;
+      const rightTime = right.lastOpenedAt ? Date.parse(right.lastOpenedAt) : 0;
+      const safeLeft = Number.isFinite(leftTime) ? leftTime : 0;
+      const safeRight = Number.isFinite(rightTime) ? rightTime : 0;
+      return safeRight - safeLeft;
+    });
+  }, [vaults]);
+
+  const openVaultsMenu = () => {
+    if (onOpenVaults) {
+      onOpenVaults();
+    } else {
+      setVaultsDialogOpen(true);
+    }
+  };
 
   return (
     <main className={styles.page}>
       <div className={styles.glow} aria-hidden="true" />
       <div className={styles.content}>
-        <div className={styles.brand}>
-          <span className={styles.wordmark}>{t("app.name")}</span>
-        </div>
-
-        <p className={styles.eyebrow}>{t("onboarding.eyebrow")}</p>
-        <h1 className={styles.title}>{t("onboarding.title")}</h1>
-        <p className={styles.subtitle}>{t("onboarding.subtitle")}</p>
+        <h1 className={styles.title}>{t("app.name")}</h1>
+        <p className={styles.subtitle}>{t("onboarding.summary")}</p>
 
         {!isTauri ? (
           <div className={styles.notice} role="status">
@@ -96,39 +117,67 @@ export function Onboarding({
         ) : null}
 
         <section className={styles.recent} aria-labelledby="recent-title">
-          <h2 id="recent-title" className={styles.sectionTitle}>
-            {t("onboarding.recentVaults")}
-          </h2>
-          {vaults.length === 0 ? (
+          <div className={styles.recentHeader}>
+            <div className={styles.recentTitleRow}>
+              <h2 id="recent-title" className={styles.sectionTitle}>
+                {t("onboarding.recentVaults")}
+              </h2>
+              {sortedVaults.length > 0 ? (
+                <span className={styles.vaultCountPill}>{sortedVaults.length}</span>
+              ) : null}
+            </div>
+            {sortedVaults.length > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<FolderKanban aria-hidden="true" />}
+                onClick={openVaultsMenu}
+              >
+                {t("onboarding.manageVaults")}
+              </Button>
+            ) : null}
+          </div>
+          {sortedVaults.length === 0 ? (
             <p className={styles.empty}>{t("onboarding.noRecentVaults")}</p>
           ) : (
-            <ul className={styles.vaultList}>
-              {vaults.slice(0, 5).map((vault) => (
-                <li key={vault.id}>
-                  <button
-                    type="button"
-                    className={styles.vaultCard}
-                    onClick={() => onOpenVault(vault)}
-                    disabled={!isTauri || busy}
-                  >
-                    <span className={styles.vaultAvatar} aria-hidden="true">
-                      {vault.name.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className={styles.vaultMeta}>
-                      <span className={styles.vaultName}>{vault.name}</span>
-                      <span className={styles.vaultPath}>{vault.path}</span>
-                    </span>
-                    {vault.lastOpenedAt ? (
-                      <time className={styles.vaultTime} dateTime={vault.lastOpenedAt}>
-                        {new Date(vault.lastOpenedAt).toLocaleDateString(
-                          i18n.language,
-                        )}
-                      </time>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className={styles.vaultList}>
+                {sortedVaults.slice(0, 5).map((vault) => (
+                  <li key={vault.id}>
+                    <button
+                      type="button"
+                      className={styles.vaultCard}
+                      onClick={() => onOpenVault(vault)}
+                      disabled={!isTauri || busy}
+                    >
+                      <span className={styles.vaultAvatar} aria-hidden="true">
+                        {vault.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className={styles.vaultMeta}>
+                        <span className={styles.vaultName}>{vault.name}</span>
+                        <span className={styles.vaultPath}>{vault.path}</span>
+                      </span>
+                      {vault.lastOpenedAt ? (
+                        <time className={styles.vaultTime} dateTime={vault.lastOpenedAt}>
+                          {new Date(vault.lastOpenedAt).toLocaleDateString(
+                            i18n.language,
+                          )}
+                        </time>
+                      ) : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {sortedVaults.length > 5 ? (
+                <button
+                  type="button"
+                  className={styles.viewAllButton}
+                  onClick={openVaultsMenu}
+                >
+                  {t("onboarding.viewAllVaults", { count: sortedVaults.length })}
+                </button>
+              ) : null}
+            </>
           )}
         </section>
 
@@ -150,6 +199,20 @@ export function Onboarding({
           />
         </div>
       </div>
+      {!onOpenVaults ? (
+        <VaultsDialog
+          open={vaultsDialogOpen}
+          onOpenChange={setVaultsDialogOpen}
+          vaults={vaults}
+          defaultPath={defaultPath}
+          busy={busy}
+          onOpenVault={onOpenVault}
+          onCreateDefault={onCreateDefault}
+          onCreateCustom={onCreateCustom}
+          onOpenExisting={onOpenExisting}
+          onRemoveVault={onRemoveVault}
+        />
+      ) : null}
     </main>
   );
 }

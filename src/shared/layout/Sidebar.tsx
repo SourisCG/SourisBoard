@@ -5,6 +5,7 @@ import {
   Check,
   ChevronLeft,
   Cloud,
+  FolderKanban,
   FolderOpen,
   FolderPlus,
   LayoutDashboard,
@@ -54,6 +55,7 @@ export interface SidebarProps {
   onMoveVault?: () => void;
   onRemoveVault?: () => void;
   onCloseVault?: () => void;
+  onOpenVaults?: () => void;
 }
 
 export function Sidebar({
@@ -79,6 +81,7 @@ export function Sidebar({
   onMoveVault,
   onRemoveVault,
   onCloseVault,
+  onOpenVaults,
 }: SidebarProps) {
   const { t } = useTranslation();
   const isCompact = useMediaQuery("(max-width: 900px)");
@@ -113,6 +116,17 @@ export function Sidebar({
         ? vaults
         : [vault, ...vaults]
       : [vault];
+  const sortedRegistered = [...registered].sort((left, right) => {
+    const leftTime = left.lastOpenedAt ? Date.parse(left.lastOpenedAt) : 0;
+    const rightTime = right.lastOpenedAt ? Date.parse(right.lastOpenedAt) : 0;
+    const safeLeft = Number.isFinite(leftTime) ? leftTime : 0;
+    const safeRight = Number.isFinite(rightTime) ? rightTime : 0;
+    return safeRight - safeLeft || left.name.localeCompare(right.name);
+  });
+  const quickVaults = sortedRegistered.slice(0, 6);
+  if (!quickVaults.some((item) => item.id === vault.id)) {
+    quickVaults[quickVaults.length - 1] = vault;
+  }
   const canCreateDefault = defaultPath !== null && Boolean(handleCreateDefault);
 
   const navItems: Array<{
@@ -165,10 +179,12 @@ export function Sidebar({
               aria-label={t("vault.switch")}
             >
               <DropdownMenu.Label className={styles.menuLabel}>
-                {t("sidebar.vaults")}
+                {registered.length > 1
+                  ? `${t("sidebar.vaults")} · ${registered.length}`
+                  : t("sidebar.vaults")}
               </DropdownMenu.Label>
               <DropdownMenu.RadioGroup value={vault.id} aria-label={t("vault.switch")}>
-                {registered.map((item) => (
+                {quickVaults.map((item) => (
                   <DropdownMenu.RadioItem
                     key={item.id}
                     value={item.id}
@@ -195,6 +211,17 @@ export function Sidebar({
                   </DropdownMenu.RadioItem>
                 ))}
               </DropdownMenu.RadioGroup>
+
+              {onOpenVaults ? (
+                <DropdownMenu.Item
+                  className={styles.menuItem}
+                  onSelect={onOpenVaults}
+                  disabled={busy}
+                >
+                  <FolderKanban aria-hidden="true" />
+                  <span>{t("vault.manageAllCount", { count: registered.length })}</span>
+                </DropdownMenu.Item>
+              ) : null}
 
               <DropdownMenu.Separator className={styles.menuSeparator} />
 

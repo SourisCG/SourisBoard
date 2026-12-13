@@ -697,6 +697,15 @@ impl FileDocumentService {
         self.create_document_with_content(title, self.kind.default_content())
     }
 
+    /// Creates a document in an optional vault-relative folder with default content.
+    pub fn create_document_in_folder(
+        &self,
+        folder: Option<&str>,
+        title: &str,
+    ) -> Result<FileDocument, DocumentError> {
+        self.create_document_with_content_in_folder(folder, title, self.kind.default_content())
+    }
+
     /// Creates a document with explicit content.
     ///
     /// Content must be valid JSON and fit within [`MAX_DOCUMENT_BYTES`].
@@ -706,14 +715,28 @@ impl FileDocumentService {
         title: &str,
         content: &str,
     ) -> Result<FileDocument, DocumentError> {
+        self.create_document_with_content_in_folder(None, title, content)
+    }
+
+    /// Creates a document in an optional folder with explicit content.
+    pub fn create_document_with_content_in_folder(
+        &self,
+        folder: Option<&str>,
+        title: &str,
+        content: &str,
+    ) -> Result<FileDocument, DocumentError> {
         let title = validate_title(title)?;
         validate_content(content)?;
         let slug = slugify(title);
+        let folder_relative = match folder {
+            Some(value) if !value.trim().is_empty() => self.normalize_folder_path(value)?,
+            _ => self.directory.clone(),
+        };
 
         let mut counter = 1usize;
         let relative = loop {
             let filename = slug_filename(&slug, counter, self.kind);
-            let candidate = format!("{}/{}", self.directory, filename);
+            let candidate = format!("{}/{}", folder_relative, filename);
             if !self.path_exists(&candidate)? {
                 break candidate;
             }
@@ -1030,6 +1053,210 @@ impl FileDocumentService {
     /// Concise alias for [`FileDocumentService::delete_document`].
     pub fn delete(&self, path: &str) -> Result<DeleteDocumentResult, DocumentError> {
         self.delete_document(path)
+    }
+
+    /// Creates a subfolder below this service's directory.
+    pub fn create_folder(&self, folder: Option<&str>) -> Result<String, DocumentError> {
+        let relative = match folder {
+            Some(value) if !value.trim().is_empty() => self.normalize_folder_path(value)?,
+            _ => self.directory.clone(),
+        };
+        let requested = self.root.join(&relative);
+        let resolved = fsutil::resolve_within(&self.root, &relative)
+            .map_err(|error| map_unsafe(error, &requested))?;
+        fsutil::ensure_dir(&resolved).map_err(|error| map_io(error, &resolved))?;
+        Ok(relative)
+    }
+
+    /// Lists every subfolder below this service's directory, including empty ones.
+    pub fn list_folders(&self) -> Result<Vec<String>, DocumentError> {
+        let requested = self.root.join(&self.directory);
+        let directory = match fsutil::resolve_within(&self.root, &self.directory) {
+            Ok(resolved) => resolved,
+            Err(error) => return Err(map_unsafe(error, &requested)),
+        };
+        match fs::metadata(&directory) {
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err(DocumentError::InvalidName {
+                    reason: format!(
+                        "document directory is not a directory: {}",
+                        requested.display()
+                    ),
+                });
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(map_io(error, &directory)),
+        }
+
+        let mut folders = Vec::new();
+        let walker = WalkDir::new(&directory)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|entry| {
+                if entry.depth() == 0 {
+                    return true;
+                }
+                if !entry.file_type().is_dir() {
+                    return false;
+                }
+                let name = entry.file_name().to_string_lossy();
+                !name.starts_with('.')
+            });
+
+        for entry in walker {
+            let entry = entry.map_err(|error| {
+                let path = error
+                    .path()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| directory.clone());
+                DocumentError::Io {
+                    path,
+                    source: io::Error::other(error),
+                }
+            })?;
+            if entry.depth() == 0 || !entry.file_type().is_dir() {
+                continue;
+            }
+            let rel =
+                entry
+                    .path()
+                    .strip_prefix(&self.root)
+                    .map_err(|_| DocumentError::InvalidName {
+                        reason: "folder escaped vault root".to_owned(),
+                    })?;
+            let normalized = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            folders.push(normalized);
+        }
+
+        folders.sort();
+        Ok(folders)
+    }
+
+    /// Atomically moves a subfolder subtree to a new location below this service's directory.
+    /// Returns `(old_doc_path, new_doc_path)` pairs for every moved document.
+    pub fn rename_folder(
+        &self,
+        old_folder: &str,
+        new_folder: &str,
+    ) -> Result<Vec<(String, String)>, DocumentError> {
+        let old_relative = self.normalize_folder_path(old_folder)?;
+        let new_relative = self.normalize_folder_path(new_folder)?;
+        if old_relative == new_relative {
+            return Ok(Vec::new());
+        }
+        if new_relative.starts_with(&format!("{old_relative}/")) {
+            return Err(DocumentError::InvalidName {
+                reason: format!("cannot move a folder into itself: {new_relative}"),
+            });
+        }
+
+        let source_req = self.root.join(&old_relative);
+        fs::symlink_metadata(&source_req).map_err(|error| map_io(error, &source_req))?;
+        let source = fsutil::resolve_within(&self.root, &old_relative)
+            .map_err(|error| map_unsafe(error, &source_req))?;
+        let source_meta = fs::metadata(&source).map_err(|error| map_io(error, &source))?;
+        if !source_meta.is_dir() {
+            return Err(DocumentError::PathNotFound { path: source_req });
+        }
+
+        let target = self.root.join(&new_relative);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => {
+                return Err(DocumentError::InvalidName {
+                    reason: format!("target already exists: {new_relative}"),
+                });
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(map_io(error, &target)),
+        }
+
+        let affected: Vec<String> = self
+            .list_documents()?
+            .into_iter()
+            .filter(|doc| doc.path.starts_with(&format!("{old_relative}/")))
+            .map(|doc| doc.path)
+            .collect();
+
+        let destination = self.write_target(&new_relative)?;
+        if let Some(parent) = destination.parent() {
+            fsutil::ensure_dir(parent).map_err(|error| map_io(error, parent))?;
+        }
+        fs::rename(&source, &destination).map_err(|error| map_io(error, &source))?;
+
+        let mut renamed = Vec::with_capacity(affected.len());
+        let old_prefix = format!("{old_relative}/");
+        for old_doc in affected {
+            let next_path = {
+                let suffix = old_doc.strip_prefix(&old_prefix).ok_or_else(|| {
+                    DocumentError::InvalidName {
+                        reason: format!("path is outside the renamed folder: {old_doc}"),
+                    }
+                })?;
+                format!("{new_relative}/{suffix}")
+            };
+            renamed.push((old_doc, next_path));
+        }
+        Ok(renamed)
+    }
+
+    /// Moves a subfolder subtree into `.trash/<timestamp>/<original-folder>`.
+    pub fn delete_folder(&self, folder: &str) -> Result<(), DocumentError> {
+        let relative = self.normalize_folder_path(folder)?;
+        let requested = self.root.join(&relative);
+        fs::symlink_metadata(&requested).map_err(|error| map_io(error, &requested))?;
+        let resolved = fsutil::resolve_within(&self.root, &relative)
+            .map_err(|error| map_unsafe(error, &requested))?;
+        let metadata = fs::metadata(&resolved).map_err(|error| map_io(error, &resolved))?;
+        if !metadata.is_dir() {
+            return Err(DocumentError::PathNotFound { path: requested });
+        }
+
+        let timestamp = OffsetDateTime::now_utc()
+            .format(TRASH_TIMESTAMP_FORMAT)
+            .expect("the built-in trash timestamp format is valid");
+        let mut counter = 0usize;
+        let trash_path = loop {
+            let suffix = if counter == 0 {
+                relative.clone()
+            } else {
+                format!("{relative}-{counter}")
+            };
+            let candidate = format!(".trash/{timestamp}/{suffix}");
+            if !self.path_exists(&candidate)? {
+                break candidate;
+            }
+            counter += 1;
+            if counter > 1_000_000 {
+                return Err(DocumentError::InvalidName {
+                    reason: "could not find a free trash path".to_owned(),
+                });
+            }
+        };
+
+        let destination = self.write_target(&trash_path)?;
+        fs::rename(&resolved, &destination).map_err(|error| map_io(error, &resolved))?;
+        Ok(())
+    }
+
+    fn normalize_folder_path(&self, input: &str) -> Result<String, DocumentError> {
+        let normalized = normalize_relative_path(input)?;
+        if normalized == self.directory {
+            return Err(DocumentError::InvalidName {
+                reason: "cannot target the root document directory directly".to_owned(),
+            });
+        }
+        let dir_prefix = format!("{}/", self.directory);
+        let relative = if normalized.starts_with(&dir_prefix) {
+            normalized
+        } else {
+            format!("{}/{}", self.directory, normalized)
+        };
+        Ok(relative)
     }
 
     fn path_exists(&self, relative: &str) -> Result<bool, DocumentError> {
@@ -1822,5 +2049,43 @@ mod tests {
         }
         assert_eq!(DocumentKind::from_directory("notes"), None);
         assert_eq!(DocumentKind::from_extension("md"), None);
+    }
+
+    #[test]
+    fn document_folders_support_nested_create_list_rename_and_delete() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let drawings = FileDocumentService::for_drawings(root).unwrap();
+
+        assert_eq!(
+            drawings.create_folder(Some("sprint/ui")).unwrap(),
+            "drawings/sprint/ui"
+        );
+        let doc = drawings
+            .create_document_in_folder(Some("drawings/sprint/ui"), "Wireframe")
+            .unwrap();
+        assert_eq!(doc.path, "drawings/sprint/ui/wireframe.excalidraw");
+        assert_eq!(
+            drawings.list_folders().unwrap(),
+            vec!["drawings/sprint", "drawings/sprint/ui"]
+        );
+
+        let moved = drawings
+            .rename_folder("drawings/sprint", "drawings/archive")
+            .unwrap();
+        assert_eq!(
+            moved,
+            vec![(
+                "drawings/sprint/ui/wireframe.excalidraw".to_owned(),
+                "drawings/archive/ui/wireframe.excalidraw".to_owned()
+            )]
+        );
+        assert!(drawings
+            .read_document("drawings/archive/ui/wireframe.excalidraw")
+            .is_ok());
+
+        drawings.delete_folder("drawings/archive").unwrap();
+        assert!(drawings.list_folders().unwrap().is_empty());
+        assert!(drawings.list_documents().unwrap().is_empty());
     }
 }

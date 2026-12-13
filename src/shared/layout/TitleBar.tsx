@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Minus, Square, X, Copy, PanelLeftOpen } from "lucide-react";
+import { FolderKanban, Minus, Square, X, Copy, PanelLeftOpen } from "lucide-react";
 import { IconButton } from "@/shared/ui/IconButton";
 import { BrandLogo } from "@/shared/ui/BrandLogo";
 import { useWindowControls } from "@/shared/lib/window";
@@ -9,12 +9,16 @@ export interface TitleBarProps {
   vaultName?: string;
   sidebarHidden?: boolean;
   onToggleSidebar?: () => void;
+  onOpenVaults?: () => void;
+  vaultCount?: number;
 }
 
 export function TitleBar({
   vaultName,
   sidebarHidden = false,
   onToggleSidebar,
+  onOpenVaults,
+  vaultCount,
 }: TitleBarProps) {
   const { t } = useTranslation();
   const { maximized, minimize, toggleMaximize, close } = useWindowControls();
@@ -49,6 +53,22 @@ export function TitleBar({
           </>
         ) : null}
       </div>
+      {onOpenVaults ? (
+        <div className={styles.titleActions}>
+          <button
+            type="button"
+            className={styles.vaultsButton}
+            aria-label={t("vault.openMenu")}
+            onClick={onOpenVaults}
+          >
+            <FolderKanban aria-hidden="true" />
+            <span className={styles.vaultsLabel}>{t("sidebar.vaults")}</span>
+            {typeof vaultCount === "number" && vaultCount > 0 ? (
+              <span className={styles.vaultCount}>{vaultCount}</span>
+            ) : null}
+          </button>
+        </div>
+      ) : null}
       <div className={styles.controls}>
         <IconButton
           label={t("titlebar.minimize")}

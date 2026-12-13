@@ -12,6 +12,7 @@ import {
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { DriveConnectionCard } from "@/features/drive/DriveConnectionCard";
+import { DriveCard } from "@/features/drive/DriveCard";
 import { DriveStorageCard } from "@/features/drive/DriveStorageCard";
 import { DriveSelectionCard } from "@/features/drive/DriveSelectionCard";
 import { DriveSyncCard } from "@/features/drive/DriveSyncCard";
@@ -31,6 +32,7 @@ import {
   type DriveProgress,
   type DriveSettings,
   type DriveStatus,
+  type DriveVaultSync,
 } from "@/features/drive/drive";
 import { isTauri } from "@/shared/lib/tauri";
 import styles from "@/features/drive/DriveWorkspace.module.css";
@@ -74,6 +76,9 @@ export function DriveWorkspace() {
   const [savingClientId, setSavingClientId] = useState(false);
   const [savingSelection, setSavingSelection] = useState(false);
   const [selectionSaved, setSelectionSaved] = useState(false);
+  const [vaultSync, setVaultSync] = useState<DriveVaultSync | null>(null);
+  const [savingVaultSync, setSavingVaultSync] = useState(false);
+  const [localOnlyDismissed, setLocalOnlyDismissed] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [resolving, setResolving] = useState<DriveConflictResolver | null>(null);
 
@@ -113,13 +118,19 @@ export function DriveWorkspace() {
     setLoading(true);
     setErrorKey(null);
     setConflictsLoading(true);
-    const [settingsResult, statusResult, selectionResult, conflictsResult] =
-      await Promise.allSettled([
-        driveApi.getSettings(),
-        driveApi.getStatus(),
-        driveApi.getSelection(),
-        driveApi.getConflicts(),
-      ]);
+    const [
+      settingsResult,
+      statusResult,
+      selectionResult,
+      conflictsResult,
+      vaultSyncResult,
+    ] = await Promise.allSettled([
+      driveApi.getSettings(),
+      driveApi.getStatus(),
+      driveApi.getSelection(),
+      driveApi.getConflicts(),
+      driveApi.getVaultSync(),
+    ]);
 
     let firstError: unknown = null;
 
@@ -153,6 +164,11 @@ export function DriveWorkspace() {
       setConflictsError(null);
     } else {
       setConflictsError(driveErrorKey(conflictsResult.reason));
+    }
+
+    if (vaultSyncResult.status === "fulfilled") {
+      setVaultSync(vaultSyncResult.value);
+      setLocalOnlyDismissed(false);
     }
 
     if (firstError !== null) {
@@ -222,6 +238,13 @@ export function DriveWorkspace() {
       if (next.error) {
         setErrorKey(driveErrorKey(next.error));
       }
+      void driveApi
+        .getVaultSync()
+        .then((nextVaultSync) => {
+          setVaultSync(nextVaultSync);
+          setLocalOnlyDismissed(false);
+        })
+        .catch(() => undefined);
       void refreshConflicts();
     } catch (cause) {
       setErrorKey(driveErrorKey(cause));
@@ -291,6 +314,20 @@ export function DriveWorkspace() {
       setErrorKey(driveErrorKey(cause));
     } finally {
       setSavingSelection(false);
+    }
+  };
+
+  const handleSetVaultSync = async (enabled: boolean) => {
+    setSavingVaultSync(true);
+    setErrorKey(null);
+    try {
+      const next = await driveApi.setVaultSync(enabled);
+      setVaultSync(next);
+      setLocalOnlyDismissed(!enabled);
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setSavingVaultSync(false);
     }
   };
 
@@ -447,9 +484,48 @@ export function DriveWorkspace() {
                 }}
               />
 
+              {status?.connected && vaultSync && !vaultSync.enabled && !localOnlyDismissed ? (
+                <DriveCard
+                  className={styles.wide}
+                  icon={<Cloud aria-hidden="true" />}
+                  title={t("drive.vaultSync.promptTitle", {
+                    vault: vaultSync.vaultName,
+                  })}
+                  description={t("drive.vaultSync.promptBody", {
+                    path: vaultSync.vaultPath,
+                    remote: vaultSync.remoteFolderPath,
+                  })}
+                  action={
+                    <div className={styles.bannerActions}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={savingVaultSync}
+                        onClick={() => setLocalOnlyDismissed(true)}
+                      >
+                        {t("drive.vaultSync.keepLocal")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        loading={savingVaultSync}
+                        onClick={() => {
+                          void handleSetVaultSync(true);
+                        }}
+                      >
+                        {t("drive.vaultSync.confirm")}
+                      </Button>
+                    </div>
+                  }
+                >
+                  {null}
+                </DriveCard>
+              ) : null}
+
               <DriveSyncCard
                 className={styles.wide}
                 status={status}
+                vaultSync={vaultSync}
+                savingVaultSync={savingVaultSync}
                 progress={progress}
                 activity={activity}
                 syncing={syncing}
@@ -457,6 +533,9 @@ export function DriveWorkspace() {
                 locale={locale}
                 onSync={() => {
                   void handleSync();
+                }}
+                onToggleVaultSync={(enabled) => {
+                  void handleSetVaultSync(enabled);
                 }}
               />
 

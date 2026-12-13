@@ -6,16 +6,17 @@ Esta página describe la estrategia de pruebas, los comandos exactos, los result
 
 ## Estado
 
-El repositorio tiene pruebas automatizadas para el frontend web, el workspace de Rust y el protocolo del Cloudflare Worker. En el momento de esta actualización:
+El repositorio tiene pruebas automatizadas para el frontend web, el workspace de Rust, el protocolo del Cloudflare Worker y las páginas de escritorio/share. En el momento de la versión `v1.0.0`:
 
-- `pnpm test`: pasan 367 pruebas y 1 prueba está marcada como fallo esperado, en 34 archivos.
-- `cargo test --workspace --locked`: pasan 352 pruebas.
-- `pnpm --dir infra/cloudflare test`: pasan 22 pruebas del protocolo del Worker.
+- `pnpm test`: pasan 602 pruebas de frontend en 55 archivos.
+- `cargo test --workspace --locked`: pasan 503 pruebas de Rust.
+- `pnpm --dir infra/cloudflare test`: pasan 46 pruebas del protocolo del Worker.
+- `pnpm test:e2e`: pasan 14 pruebas Playwright; la de colaboración en vivo se omite sin relay.
+- `pnpm test:a11y`: pasan 10 pruebas de accesibilidad.
+- `pnpm test:visual`: pasan 10 pruebas de regresión visual.
 - `pnpm --dir share build` produce la página estática para compartir.
 
-El fallo esperado documenta un error conocido del espacio de Drive: tras la carga inicial, una lista de conflictos vacía puede quedarse en estado de carga en lugar de mostrar el mensaje "No hay conflictos".
-
-Las pruebas de extremo a extremo con Playwright y las de regresión visual no están implementadas. Google Drive y la colaboración tienen pruebas unitarias, con HTTP simulado y en memoria, pero la CI no usa una cuenta real de Google, un dominio desplegado en Cloudflare ni TURN. El flujo de publicación manual aplica pruebas de humo a los artefactos Linux y Windows sin firmar; no forma parte de la CI de pull requests.
+Playwright cubre los flujos de escritorio en `tests/e2e` y las bases visuales en `tests/visual`. Los trabajos de E2E y accesibilidad se ejecutan en la CI de pull requests; el flujo de regresión visual se ejecuta cada noche y también puede lanzarse manualmente. Google Drive y la colaboración siguen usando pruebas unitarias, con HTTP simulado y en memoria en CI; las cuentas reales de Google, un dominio desplegado en Cloudflare y TURN siguen siendo validación manual. El flujo de publicación aplica pruebas de humo a los artefactos Linux y Windows sin firmar.
 
 ## Estrategia
 
@@ -27,8 +28,8 @@ Las pruebas de extremo a extremo con Playwright y las de regresión visual no es
 | Comprobaciones estáticas         | TypeScript, ESLint, Stylelint, rustfmt, Clippy            | Tipos, estilo de código, convenciones CSS, lints de Rust                                                                                                          |
 | Comprobaciones de documentación  | `pnpm i18n:check`, `pnpm docs:check`                      | Paridad de idiomas, pares, enlaces relativos                                                                                                                      |
 | Comprobaciones de compilación    | Vite, Tauri, build de share, typecheck del Worker         | Frontend de producción, página para compartir, tipos del Worker                                                                                                   |
-| Extremo a extremo                | Reservado en `tests/e2e/`                                 | Flujos de escritorio y operaciones reales de archivos                                                                                                             |
-| Regresión visual                 | Reservado en `tests/visual/`                              | Estabilidad de tema y diseño                                                                                                                                      |
+| Extremo a extremo                | Playwright, puente Tauri simulado                          | Bienvenida, ajustes, página share, espacio del vault, notas, carpetas, dibujos, lienzos y comprobaciones a11y                                                      |
+| Regresión visual                 | Capturas Playwright                                        | Bienvenida, UI Lab, página share, temas, idiomas y estabilidad del diseño                                                                                          |
 | Validación manual en vivo        | Windows, Linux, Google Drive, Cloudflare, TURN            | Consentimiento OAuth, sincronización real, señalización desplegada, redes restrictivas                                                                            |
 
 ## Comandos y resultados esperados
@@ -37,10 +38,13 @@ Ejecuta todos los comandos desde la raíz del repositorio.
 
 | Comando                                                          | Resultado esperado                                                     | Estado actual                                        |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- |
-| `pnpm test`                                                      | La suite de Vitest pasa y termina con código 0.                        | Pasa; 367 pruebas y 1 fallo esperado en 34 archivos. |
+| `pnpm test`                                                      | La suite de Vitest pasa y termina con código 0.                        | Pasa; 602 pruebas en 55 archivos.                    |
 | `pnpm test:watch`                                                | Vitest sigue en marcha y repite las pruebas afectadas.                 | Comando de desarrollo.                               |
 | `pnpm test:coverage`                                             | Vitest escribe cobertura V8.                                           | Comando de desarrollo.                               |
-| `cargo test --workspace --locked`                                | Todas las pruebas de Rust pasan y terminan con código 0.               | Pasa; 352 pruebas.                                   |
+| `pnpm test:e2e`                                                  | Las pruebas Playwright de escritorio y share pasan.                    | Pasa; 14 pruebas, 1 omitida sin relay.               |
+| `pnpm test:a11y`                                                 | Las pruebas de accesibilidad con Axe pasan.                            | Pasa; 10 pruebas.                                    |
+| `pnpm test:visual`                                               | Las capturas coinciden con las bases visuales.                         | Pasa; 10 pruebas.                                    |
+| `cargo test --workspace --locked`                                | Todas las pruebas de Rust pasan y terminan con código 0.               | Pasa; 503 pruebas.                                   |
 | `pnpm lint`                                                      | ESLint y Stylelint pasan sin errores.                                  | Pasa.                                                |
 | `pnpm typecheck`                                                 | TypeScript pasa sin errores.                                           | Pasa.                                                |
 | `pnpm build`                                                     | TypeScript pasa y Vite escribe `dist/`.                                | Pasa.                                                |
@@ -51,7 +55,7 @@ Ejecuta todos los comandos desde la raíz del repositorio.
 | `pnpm --dir share typecheck`                                     | TypeScript de la página para compartir pasa.                           | Pasa.                                                |
 | `pnpm --dir share build`                                         | TypeScript pasa y Vite escribe `share/dist`.                           | Pasa; los avisos de chunks grandes son esperados.    |
 | `pnpm --dir infra/cloudflare typecheck`                          | TypeScript del Worker pasa.                                            | Pasa.                                                |
-| `pnpm --dir infra/cloudflare test`                               | Las pruebas del protocolo del Worker pasan.                            | Pasa; 22 pruebas.                                    |
+| `pnpm --dir infra/cloudflare test`                               | Las pruebas del protocolo del Worker pasan.                            | Pasa; 46 pruebas.                                    |
 
 Un check rojo no es motivo para ignorarlo. Registra el primer error y evita introducir fallos nuevos.
 

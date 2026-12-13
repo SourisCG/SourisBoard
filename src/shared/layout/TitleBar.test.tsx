@@ -72,4 +72,21 @@ describe("TitleBar", () => {
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Maximize" })).not.toBeInTheDocument();
   });
+
+  it("renders a vaults menu button outside the drag region when onOpenVaults is provided", async () => {
+    const user = userEvent.setup();
+    const onOpenVaults = vi.fn();
+    render(<TitleBar vaultName="Personal" onOpenVaults={onOpenVaults} vaultCount={12} />);
+
+    const vaultsBtn = screen.getByRole("button", { name: "Open vaults menu" });
+    expect(vaultsBtn).toHaveTextContent("Vaults");
+    expect(vaultsBtn).toHaveTextContent("12");
+    expect(vaultsBtn.closest("[data-tauri-drag-region]")).toBeNull();
+
+    const dragRegion = screen.getByText("SourisBoard").closest("[data-tauri-drag-region]");
+    expect(dragRegion?.querySelectorAll("svg")).toHaveLength(1);
+
+    await user.click(vaultsBtn);
+    expect(onOpenVaults).toHaveBeenCalledTimes(1);
+  });
 });

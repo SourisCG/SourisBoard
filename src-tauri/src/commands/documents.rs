@@ -22,11 +22,12 @@ fn list_documents_in(
 fn create_document_in(
     active: &mut ActiveVault,
     kind: DocumentKind,
+    folder: Option<&str>,
     title: &str,
 ) -> Result<FileDocumentDto, String> {
     let document = active
         .documents(kind)
-        .create_document(title)
+        .create_document_in_folder(folder, title)
         .map_err(document_error)?;
     Ok(FileDocumentDto::from(document))
 }
@@ -131,11 +132,83 @@ pub(crate) async fn list_drawings(
 #[tauri::command]
 pub(crate) async fn create_drawing(
     title: String,
+    folder: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<FileDocumentDto, String> {
     let state = state.inner().clone();
     run_blocking(move || {
-        state.with_active(|active| create_document_in(active, DocumentKind::Drawing, &title))
+        state.with_active(|active| {
+            create_document_in(active, DocumentKind::Drawing, folder.as_deref(), &title)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_drawing_folders(
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Drawing)
+                .list_folders()
+                .map_err(document_error)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn create_drawing_folder(
+    folder: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Drawing)
+                .create_folder(folder.as_deref())
+                .map_err(document_error)
+        })
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) async fn rename_drawing_folder(
+    old_folder: String,
+    new_folder: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Drawing)
+                .rename_folder(&old_folder, &new_folder)
+                .map(|_| ())
+                .map_err(document_error)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_drawing_folder(
+    folder: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Drawing)
+                .delete_folder(&folder)
+                .map_err(document_error)
+        })
     })
     .await
 }
@@ -212,11 +285,81 @@ pub(crate) async fn list_canvases(
 #[tauri::command]
 pub(crate) async fn create_canvas(
     title: String,
+    folder: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<FileDocumentDto, String> {
     let state = state.inner().clone();
     run_blocking(move || {
-        state.with_active(|active| create_document_in(active, DocumentKind::Canvas, &title))
+        state.with_active(|active| {
+            create_document_in(active, DocumentKind::Canvas, folder.as_deref(), &title)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_canvas_folders(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Canvas)
+                .list_folders()
+                .map_err(document_error)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn create_canvas_folder(
+    folder: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Canvas)
+                .create_folder(folder.as_deref())
+                .map_err(document_error)
+        })
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) async fn rename_canvas_folder(
+    old_folder: String,
+    new_folder: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Canvas)
+                .rename_folder(&old_folder, &new_folder)
+                .map(|_| ())
+                .map_err(document_error)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_canvas_folder(
+    folder: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    run_blocking(move || {
+        state.with_active(|active| {
+            active
+                .documents(DocumentKind::Canvas)
+                .delete_folder(&folder)
+                .map_err(document_error)
+        })
     })
     .await
 }
@@ -311,7 +454,8 @@ mod tests {
         let config = config_dir(&dir);
         let mut active = active_vault(&config, create_vault(&dir, "Documents Test"));
 
-        let drawing = create_document_in(&mut active, DocumentKind::Drawing, "Board").unwrap();
+        let drawing =
+            create_document_in(&mut active, DocumentKind::Drawing, None, "Board").unwrap();
         assert_eq!(drawing.path, "drawings/board.excalidraw");
         assert_eq!(drawing.title, "board");
         assert_eq!(
@@ -357,7 +501,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(invalid, "invalid_content");
 
-        let canvas = create_document_in(&mut active, DocumentKind::Canvas, "Flow").unwrap();
+        let canvas = create_document_in(&mut active, DocumentKind::Canvas, None, "Flow").unwrap();
         assert_eq!(canvas.path, "canvases/flow.canvas.json");
         assert_eq!(
             list_documents_in(&mut active, DocumentKind::Canvas)

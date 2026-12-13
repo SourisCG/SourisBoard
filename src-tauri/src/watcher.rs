@@ -18,7 +18,7 @@ use walkdir::WalkDir;
 use crate::state::AppState;
 
 const EVENT_VAULT_CHANGED: &str = "vault://changed";
-const POLL_INTERVAL: Duration = Duration::from_millis(500);
+const POLL_INTERVAL: Duration = Duration::from_millis(2500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileState {
@@ -104,7 +104,10 @@ fn watch_loop(app: AppHandle, state: AppState) {
             continue;
         }
 
-        let paths: Vec<String> = changed.into_iter().collect();
+        let paths = filter_self_saved_paths(&state, changed.into_iter().collect());
+        if paths.is_empty() {
+            continue;
+        }
         let mut synced = false;
         for path in &paths {
             if sync_note(&state, path).is_ok() {
@@ -116,6 +119,17 @@ fn watch_loop(app: AppHandle, state: AppState) {
             let _ = app.emit(EVENT_VAULT_CHANGED, VaultChangedEvent { paths });
         }
     }
+}
+
+fn filter_self_saved_paths(state: &AppState, paths: Vec<String>) -> Vec<String> {
+    state
+        .with_active(|active| {
+            Ok(paths
+                .into_iter()
+                .filter(|path| !active.consume_self_saved(path))
+                .collect())
+        })
+        .unwrap_or_default()
 }
 
 fn sync_note(state: &AppState, relative: &str) -> Result<bool, String> {
@@ -240,5 +254,41 @@ mod tests {
             Some("notes/nested/a.md")
         );
         assert_eq!(relative_path(root, Path::new("/elsewhere/a.md")), None);
+    }
+
+    #[test]
+    fn filter_self_saved_paths_suppresses_recent_app_saves() {
+        let dir = tempdir().unwrap();
+        let config = dir.path().join("config");
+        fs::create_dir_all(&config).unwrap();
+        let vault_root = dir.path().join("vault");
+        let vault = souris_core::Vault::create(&vault_root, "Test").unwrap();
+        let record = souris_core::VaultRecord::new(vault.id(), vault.name(), vault.path());
+        let active = crate::state::ActiveVault::open(
+            &config,
+            vault,
+            crate::dto::VaultSummary::from(&record),
+        )
+        .unwrap();
+        let state = AppState::new(
+            config.clone(),
+            dir.path().join("data"),
+            souris_core::VaultRegistry::default(),
+        );
+        {
+            let mut guard = state.lock_active().unwrap();
+            *guard = Some(active);
+            guard.as_mut().unwrap().mark_self_saved("notes/self.md");
+        }
+
+        let filtered = filter_self_saved_paths(
+            &state,
+            vec!["notes/self.md".to_owned(), "notes/external.md".to_owned()],
+        );
+        assert_eq!(filtered, vec!["notes/external.md"]);
+
+        // Once consumed, a subsequent external edit to the same path is no longer suppressed.
+        let second_pass = filter_self_saved_paths(&state, vec!["notes/self.md".to_owned()]);
+        assert_eq!(second_pass, vec!["notes/self.md"]);
     }
 }

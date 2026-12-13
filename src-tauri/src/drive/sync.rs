@@ -242,6 +242,48 @@ fn is_valid_app_root(details: &souris_drive::DriveFileDetails) -> bool {
         && details.owned_by_me == Some(true)
 }
 
+pub(crate) async fn ensure_vault_root(
+    client: &DriveClient,
+    app_root_id: &str,
+    folder_name: &str,
+    current: Option<&str>,
+) -> Result<String, DriveFailure> {
+    let children = list_all_files(client, app_root_id).await?;
+    if let Some(current) = current {
+        if children.iter().any(|file| file.id == current) {
+            match client.get_file_info(current).await {
+                Ok(details) if is_valid_vault_root(&details, folder_name) => {
+                    return Ok(current.to_owned())
+                }
+                Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
+                Err(error) => return Err(DriveFailure::from_drive(error)),
+            }
+        }
+    }
+    for file in children {
+        if !file.is_folder() || file.is_trashed() || file.name.as_deref() != Some(folder_name) {
+            continue;
+        }
+        match client.get_file_info(&file.id).await {
+            Ok(details) if is_valid_vault_root(&details, folder_name) => return Ok(file.id),
+            Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
+            Err(error) => return Err(DriveFailure::from_drive(error)),
+        }
+    }
+    let folder = client
+        .create_folder(folder_name, Some(app_root_id))
+        .await
+        .map_err(DriveFailure::from_drive)?;
+    Ok(folder.id)
+}
+
+fn is_valid_vault_root(details: &souris_drive::DriveFileDetails, expected_name: &str) -> bool {
+    details.is_folder()
+        && !details.is_trashed()
+        && details.name.as_deref() == Some(expected_name)
+        && details.owned_by_me == Some(true)
+}
+
 async fn list_all_files(
     client: &DriveClient,
     folder_id: &str,
@@ -2182,6 +2224,21 @@ mod tests {
         details.owned_by_me = Some(true);
         details.mime_type = Some("text/plain".to_owned());
         assert!(!is_valid_app_root(&details));
+    }
+
+    #[test]
+    fn vault_root_validation_requires_expected_vault_name_and_ownership() {
+        let mut details = souris_drive::DriveFileDetails {
+            id: "vault-folder".to_owned(),
+            name: Some("Work Notes".to_owned()),
+            mime_type: Some(souris_drive::FOLDER_MIME_TYPE.to_owned()),
+            owned_by_me: Some(true),
+            ..souris_drive::DriveFileDetails::default()
+        };
+        assert!(is_valid_vault_root(&details, "Work Notes"));
+        assert!(!is_valid_vault_root(&details, "Other Vault"));
+        details.owned_by_me = Some(false);
+        assert!(!is_valid_vault_root(&details, "Work Notes"));
     }
 
     #[test]

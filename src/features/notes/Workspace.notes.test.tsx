@@ -85,7 +85,9 @@ const crepeMock = vi.hoisted(() => {
       });
     }
 
-    async create(): Promise<void> {}
+    async create(): Promise<{ action: ReturnType<typeof vi.fn> }> {
+      return { action: vi.fn() };
+    }
 
     async destroy(): Promise<void> {
       this.destroyed = true;
@@ -208,14 +210,16 @@ function pageTitleInput(): HTMLElement {
 async function openNote(user: User, title: string) {
   const panel = await showNoteList(user);
   const list = await within(panel).findByRole("list", { name: "Notes" });
-  const before = crepeMock.FakeCrepe.instances.length;
   await user.click(
     within(list).getByRole("button", { name: `Open note “${title}”` }),
   );
   await waitFor(() => {
     expect(screen.queryByText("Loading editor…")).not.toBeInTheDocument();
   });
-  const instance = await waitForCrepe(before + 1);
+  await waitFor(() => {
+    expect((pageTitleInput() as HTMLTextAreaElement).value).toBe(title);
+  });
+  const instance = await waitForCrepe(1);
   return instance;
 }
 

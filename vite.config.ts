@@ -34,6 +34,20 @@ export default defineConfig({
     },
   },
   clearScreen: false,
+  optimizeDeps: {
+    include: [
+      "react",
+      "react-dom",
+      "i18next",
+      "react-i18next",
+      "lucide-react",
+      "@excalidraw/excalidraw",
+      "@xyflow/react",
+      "@milkdown/crepe",
+      "yjs",
+      "y-protocols/awareness",
+    ],
+  },
   server: {
     port: 1420,
     strictPort: true,

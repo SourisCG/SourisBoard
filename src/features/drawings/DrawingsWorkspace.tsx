@@ -31,6 +31,7 @@ import {
   documentErrorKey,
   documentPathForTitle,
   drawingsApi,
+  moveDocumentToFolder,
   type FileDocument,
   type FileSummary,
   type OpenDocumentRequest,
@@ -84,6 +85,7 @@ export interface DocumentWorkspaceHandle {
 
 export interface DrawingsWorkspaceProps {
   vault: VaultSummary;
+  active?: boolean;
   openRequest?: OpenDocumentRequest | null;
   newDrawingRequest?: number;
   openListRequest?: number;
@@ -94,7 +96,14 @@ export const DrawingsWorkspace = forwardRef<
   DocumentWorkspaceHandle,
   DrawingsWorkspaceProps
 >(function DrawingsWorkspace(
-  { vault, openRequest, newDrawingRequest, openListRequest, onOpenSettings },
+  {
+    vault,
+    active = true,
+    openRequest,
+    newDrawingRequest,
+    openListRequest,
+    onOpenSettings,
+  },
   ref,
 ) {
   const { t, i18n } = useTranslation();
@@ -116,6 +125,8 @@ export const DrawingsWorkspace = forwardRef<
   const loadTokenRef = useRef(0);
 
   const [drawings, setDrawings] = useState<FileSummary[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [createFolderTarget, setCreateFolderTarget] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -137,6 +148,7 @@ export const DrawingsWorkspace = forwardRef<
     title: string;
     errorKey: string | null;
   } | null>(null);
+  const editorFlushRef = useRef<(() => Promise<string | null>) | null>(null);
 
   const language = i18n.resolvedLanguage?.startsWith("es") ? "es-ES" : "en";
 
@@ -160,8 +172,14 @@ export const DrawingsWorkspace = forwardRef<
     setListLoading(true);
     setListError(null);
     try {
-      const list = await drawingsApi.listDrawings();
+      const [list, folderList] = await Promise.all([
+        drawingsApi.listDrawings(),
+        typeof drawingsApi.listFolders === "function"
+          ? drawingsApi.listFolders().catch(() => [] as string[])
+          : Promise.resolve([] as string[]),
+      ]);
       setDrawings(list);
+      setFolders(folderList);
     } catch (cause) {
       const key = documentErrorKey(cause);
       setListError(key === "notTauri" ? null : key);
@@ -175,7 +193,11 @@ export const DrawingsWorkspace = forwardRef<
   }, [loadDrawings]);
 
   const applyDocument = useCallback(
-    async (document: FileDocument, title?: string): Promise<boolean> => {
+    async (
+      document: FileDocument,
+      title?: string,
+      options?: { remount?: boolean },
+    ): Promise<boolean> => {
       clearSaveTimer();
       const token = ++loadTokenRef.current;
       const resolvedTitle =
@@ -188,7 +210,9 @@ export const DrawingsWorkspace = forwardRef<
         return false;
       }
       activeDocumentRef.current = document;
-      editorApiRef.current = null;
+      if (options?.remount) {
+        editorApiRef.current = null;
+      }
       activeTitleRef.current = resolvedTitle;
       draftRef.current = document.content;
       savedContentRef.current = document.content;
@@ -201,7 +225,9 @@ export const DrawingsWorkspace = forwardRef<
       setEditorLoading(false);
       setSaveErrorKey(null);
       setBlockedSwitch(null);
-      setEditorNonce((value) => value + 1);
+      if (options?.remount) {
+        setEditorNonce((value) => value + 1);
+      }
 
       if (!parsed) {
         setEditorData(null);
@@ -225,6 +251,10 @@ export const DrawingsWorkspace = forwardRef<
       const document = activeDocumentRef.current;
       if (!document) {
         return true;
+      }
+      const flushed = await editorFlushRef.current?.();
+      if (flushed !== null && flushed !== undefined) {
+        draftRef.current = flushed;
       }
       const content = draftRef.current;
       const expectedMtime = force ? null : savedMtimeRef.current;
@@ -383,19 +413,25 @@ export const DrawingsWorkspace = forwardRef<
         : saveErrorKey,
   });
 
+  const handleEditorDirty = useCallback(() => {
+    dirtyRef.current = true;
+    setSaveStatus((prev) => (prev === "unsaved" ? prev : "unsaved"));
+    setSaveErrorKey((prev) => (prev === null ? prev : null));
+  }, []);
+
   const handleEditorChange = useCallback(
     (content: string) => {
       draftRef.current = content;
       const dirty = content !== savedContentRef.current;
       dirtyRef.current = dirty;
       if (dirty) {
-        setSaveStatus("unsaved");
-        setSaveErrorKey(null);
+        setSaveStatus((prev) => (prev === "unsaved" ? prev : "unsaved"));
+        setSaveErrorKey((prev) => (prev === null ? prev : null));
         scheduleAutosaveIfDirty();
       } else {
         clearSaveTimer();
-        setSaveStatus("saved");
-        setSaveErrorKey(null);
+        setSaveStatus((prev) => (prev === "saved" ? prev : "saved"));
+        setSaveErrorKey((prev) => (prev === null ? prev : null));
       }
     },
     [clearSaveTimer, scheduleAutosaveIfDirty],
@@ -504,7 +540,10 @@ export const DrawingsWorkspace = forwardRef<
 
   const handleCreate = useCallback(
     async (title: string) => {
-      const created = await drawingsApi.createDrawing(title);
+      const created = createFolderTarget
+        ? await drawingsApi.createDrawing(title, createFolderTarget)
+        : await drawingsApi.createDrawing(title);
+      setCreateFolderTarget(null);
       const resolvedTitle = created.title?.trim() || title;
       const summary: FileSummary = {
         path: created.path,
@@ -521,7 +560,83 @@ export const DrawingsWorkspace = forwardRef<
         setListPanelOpen(false);
       }
     },
-    [applyDocument, isMobile],
+    [applyDocument, createFolderTarget, isMobile],
+  );
+
+  const handleCreateFolder = useCallback(
+    async (folder: string) => {
+      await drawingsApi.createFolder(folder);
+      await loadDrawings();
+    },
+    [loadDrawings],
+  );
+
+  const handleRenameFolder = useCallback(
+    async (oldFolder: string, newFolder: string) => {
+      await drawingsApi.renameFolder(oldFolder, newFolder);
+      const oldPrefix = `${oldFolder}/`;
+      const normalizedNew = newFolder.startsWith("drawings/")
+        ? newFolder
+        : `drawings/${newFolder}`;
+      if (activeDocumentRef.current?.path.startsWith(oldPrefix)) {
+        const nextPath = `${normalizedNew}/${activeDocumentRef.current.path.slice(oldPrefix.length)}`;
+        activeDocumentRef.current = { ...activeDocumentRef.current, path: nextPath };
+        setActiveDocument((current) =>
+          current ? { ...current, path: nextPath } : current,
+        );
+        setSelectedPath(nextPath);
+      }
+      await loadDrawings();
+    },
+    [loadDrawings],
+  );
+
+  const handleDeleteFolder = useCallback(
+    async (folder: string) => {
+      await drawingsApi.deleteFolder(folder);
+      const prefix = `${folder}/`;
+      if (activeDocumentRef.current?.path.startsWith(prefix)) {
+        activeDocumentRef.current = null;
+        setActiveDocument(null);
+        setSelectedPath(null);
+        setEditorData(null);
+        setSaveStatus("idle");
+      }
+      await loadDrawings();
+    },
+    [loadDrawings],
+  );
+
+  const handleMoveDrawing = useCallback(
+    async (oldPath: string, destinationFolder: string) => {
+      const newPath = moveDocumentToFolder(oldPath, destinationFolder, "drawings");
+      if (newPath === oldPath) {
+        return;
+      }
+      if (activeDocumentRef.current?.path === oldPath) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          return;
+        }
+      }
+      const renamed = await drawingsApi.renameDrawing(oldPath, newPath);
+      const resolvedTitle = renamed.title?.trim() || renamed.path;
+      setDrawings((current) =>
+        current
+          .map((item) =>
+            item.path === oldPath
+              ? { path: renamed.path, title: resolvedTitle, mtime: renamed.mtime }
+              : item,
+          )
+          .sort((left, right) => left.path.localeCompare(right.path)),
+      );
+      if (activeDocumentRef.current?.path === oldPath) {
+        activeDocumentRef.current = renamed;
+        setActiveDocument(renamed);
+        setSelectedPath(renamed.path);
+      }
+    },
+    [enqueueSave],
   );
 
   const handleDelete = useCallback(async () => {
@@ -618,6 +733,9 @@ export const DrawingsWorkspace = forwardRef<
   );
 
   useEffect(() => {
+    if (!active) {
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!canHandleRenameShortcut(event)) {
         return;
@@ -644,7 +762,7 @@ export const DrawingsWorkspace = forwardRef<
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [drawings, selectedPath]);
+  }, [active, drawings, selectedPath]);
 
   const handleManualSave = useCallback(() => {
     void enqueueSave(false);
@@ -667,7 +785,7 @@ export const DrawingsWorkspace = forwardRef<
       if (token !== loadTokenRef.current) {
         return;
       }
-      await applyDocument(fresh);
+      await applyDocument(fresh, undefined, { remount: true });
     } catch (cause) {
       if (token === loadTokenRef.current) {
         setEditorError(documentErrorKey(cause));
@@ -695,7 +813,7 @@ export const DrawingsWorkspace = forwardRef<
           if (token !== loadTokenRef.current) {
             return;
           }
-          await applyDocument(document, title);
+          await applyDocument(document, title, { remount: true });
         } catch (cause) {
           if (token === loadTokenRef.current) {
             setEditorError(documentErrorKey(cause));
@@ -735,6 +853,7 @@ export const DrawingsWorkspace = forwardRef<
             void selectDocument(path, title);
           }}
           onNew={() => {
+            setCreateFolderTarget(null);
             void requestCreate();
           }}
           onRename={(item) => setRenameTarget(item)}
@@ -742,6 +861,24 @@ export const DrawingsWorkspace = forwardRef<
             void loadDrawings();
           }}
           open={listPanelOpen}
+          rootDirectory="drawings"
+          folders={folders}
+          onCreateFolder={(folder) => {
+            void handleCreateFolder(folder);
+          }}
+          onNewInFolder={(folder) => {
+            setCreateFolderTarget(folder);
+            setCreateOpen(true);
+          }}
+          onRenameFolder={(oldFolder, newFolder) => {
+            void handleRenameFolder(oldFolder, newFolder);
+          }}
+          onDeleteFolder={(folder) => {
+            void handleDeleteFolder(folder);
+          }}
+          onMoveItem={(path, destinationFolder) => {
+            void handleMoveDrawing(path, destinationFolder);
+          }}
         />
         ) : null}
 
@@ -851,6 +988,7 @@ export const DrawingsWorkspace = forwardRef<
                     >
                       <DrawingEditor
                         key={editorNonce}
+                        documentKey={activeDocument.path}
                         title={
                           activeTitle || activeDocument.title || t("documents.untitled")
                         }
@@ -861,6 +999,8 @@ export const DrawingsWorkspace = forwardRef<
                         isCollaborating={collab.phase !== "idle"}
                         onPointerUpdate={collab.onPointerUpdate}
                         onUserFollow={collab.onUserFollow}
+                        onDirty={handleEditorDirty}
+                        flushRef={editorFlushRef}
                         onChangeContent={handleEditorChange}
                         onApiReady={(api) => {
                           editorApiRef.current = api;
@@ -917,7 +1057,12 @@ export const DrawingsWorkspace = forwardRef<
 
       <CreateDocumentDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next);
+          if (!next) {
+            setCreateFolderTarget(null);
+          }
+        }}
         title={t("drawings.createTitle")}
         description={t("drawings.createDescription")}
         fieldLabel={t("drawings.titleLabel")}

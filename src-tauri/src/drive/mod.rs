@@ -20,13 +20,17 @@ use crate::AppState;
 
 use self::error::{
     DriveFailure, DRIVE_ERROR, MISSING_CLIENT_ID, MISSING_CLIENT_SECRET, NOT_CONNECTED,
-    SYNC_IN_PROGRESS,
+    SYNC_IN_PROGRESS, VAULT_SYNC_NOT_ENABLED,
 };
 use self::oauth::{BrowserOpener, LoopbackListener, SystemBrowserOpener};
-use self::settings::{validate_client_id, validate_selection_paths, DriveSettings, StoredConflict};
+use self::settings::{
+    sanitize_vault_folder_name, validate_client_id, validate_selection_paths, DriveSettings,
+    StoredConflict,
+};
 use self::sync::{
-    ensure_app_root, resolve_conflict, run_sync, ConflictResolution, DriveRemote, ResolveInput,
-    SyncEvents, SyncInput, SyncReport, MAX_SYNC_TRANSFER_BYTES, MAX_TRANSFER_BYTES,
+    ensure_app_root, ensure_vault_root, resolve_conflict, run_sync, ConflictResolution,
+    DriveRemote, ResolveInput, SyncEvents, SyncInput, SyncReport, APP_FOLDER_NAME,
+    MAX_SYNC_TRANSFER_BYTES, MAX_TRANSFER_BYTES,
 };
 use self::tokens::{
     merge_refreshed_tokens, needs_refresh, KeyringTokenStore, TokenStore, DEFAULT_KEYCHAIN_ACCOUNT,
@@ -41,6 +45,16 @@ const EVENT_ERROR: &str = "drive://error";
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DriveSettingsDto {
     pub client_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DriveVaultSyncDto {
+    pub vault_id: String,
+    pub vault_name: String,
+    pub vault_path: String,
+    pub enabled: bool,
+    pub remote_folder_path: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -468,13 +482,6 @@ impl DriveManager {
             } else {
                 None
             };
-            let root_folder_id = match ensure_app_root(&client, current_root.as_deref()).await {
-                Ok(id) => Some(id),
-                Err(error) => {
-                    status_error.get_or_insert(error.code);
-                    None
-                }
-            };
             self.token_store.save(&account, &tokens)?;
             *self
                 .tokens
@@ -485,13 +492,14 @@ impl DriveManager {
                     settings.conflicts.clear();
                     settings.selection = None;
                     settings.last_sync_at = None;
+                    settings.vault_syncs.clear();
                 }
                 settings.prepare_connect(&account);
                 settings.account = Some(account);
                 settings.email = email;
                 settings.quota_used = quota_used;
                 settings.quota_total = quota_total;
-                settings.root_folder_id = root_folder_id;
+                settings.root_folder_id = current_root;
             })?;
             self.set_last_error(status_error);
             Ok::<DriveStatusDto, DriveFailure>(self.status())
@@ -590,11 +598,42 @@ impl DriveManager {
         Ok((client, root_id, settings))
     }
 
+    pub(crate) fn vault_sync_status(
+        &self,
+        vault_id: &str,
+        vault_name: &str,
+        vault_path: &str,
+    ) -> DriveVaultSyncDto {
+        let settings = self.settings_snapshot();
+        let folder_name = sanitize_vault_folder_name(vault_name);
+        DriveVaultSyncDto {
+            vault_id: vault_id.to_owned(),
+            vault_name: vault_name.to_owned(),
+            vault_path: vault_path.to_owned(),
+            enabled: settings.is_vault_sync_enabled(vault_id),
+            remote_folder_path: format!("{APP_FOLDER_NAME}/{folder_name}"),
+        }
+    }
+
+    pub(crate) fn set_vault_sync(
+        &self,
+        vault_id: &str,
+        vault_name: &str,
+        vault_path: &str,
+        enabled: bool,
+    ) -> Result<DriveVaultSyncDto, DriveFailure> {
+        self.mutate_settings(|settings| {
+            settings.set_vault_sync(vault_id, enabled);
+        })?;
+        Ok(self.vault_sync_status(vault_id, vault_name, vault_path))
+    }
+
     pub(crate) async fn sync_now(
         &self,
         app: AppHandle,
         vault_root: PathBuf,
         vault_id: String,
+        vault_name: String,
     ) -> Result<DriveStatusDto, DriveFailure> {
         let _guard = FlagGuard::acquire(
             &self.syncing,
@@ -602,7 +641,9 @@ impl DriveManager {
             "a Drive sync is already running",
         )?;
         let events = AppEvents::new(app);
-        let result = self.sync_inner(&events, vault_root, &vault_id).await;
+        let result = self
+            .sync_inner(&events, vault_root, &vault_id, &vault_name)
+            .await;
         match result {
             Ok(report) => {
                 if let Err(error) = self.persist_report(&report, &vault_id).await {
@@ -632,15 +673,37 @@ impl DriveManager {
         events: &dyn SyncEvents,
         vault_root: PathBuf,
         vault_id: &str,
+        vault_name: &str,
     ) -> Result<SyncReport, DriveFailure> {
         self.load_tokens()?
             .ok_or_else(|| DriveFailure::new(NOT_CONNECTED, "Google Drive is not connected"))?;
         let settings = self.settings_snapshot();
+        if !settings.is_vault_sync_enabled(vault_id) {
+            return Err(DriveFailure::new(
+                VAULT_SYNC_NOT_ENABLED,
+                "Google Drive sync has not been enabled for this vault",
+            ));
+        }
         let selection = settings.sync_selection();
         if selection.roots.is_empty() {
             return Ok(SyncReport::default());
         }
-        let (client, root_id, _settings) = self.ensure_client().await?;
+        let (client, app_root_id, settings) = self.ensure_client().await?;
+        let folder_name = sanitize_vault_folder_name(vault_name);
+        let vault_folder_id = ensure_vault_root(
+            &client,
+            &app_root_id,
+            &folder_name,
+            settings.vault_folder_id(vault_id),
+        )
+        .await?;
+        if settings.vault_folder_id(vault_id) != Some(vault_folder_id.as_str()) {
+            let folder_id_copy = vault_folder_id.clone();
+            let folder_name_copy = folder_name.clone();
+            self.mutate_settings(|settings| {
+                settings.set_vault_folder(vault_id, folder_id_copy, folder_name_copy);
+            })?;
+        }
         let bases = load_bases(self.manifest_path(vault_id)?).await?;
         let remote = DriveRemote::new(client);
         let report = run_sync(
@@ -649,7 +712,7 @@ impl DriveManager {
             SyncInput {
                 vault_root: &vault_root,
                 selection: &selection,
-                root_id: &root_id,
+                root_id: &vault_folder_id,
                 bases: &bases,
                 existing_conflicts: &settings.conflicts,
                 now_ms: Manifest::now_ms(),
@@ -685,6 +748,7 @@ impl DriveManager {
         app: AppHandle,
         vault_root: PathBuf,
         vault_id: String,
+        vault_name: String,
         path: String,
         resolution: Option<String>,
     ) -> Result<Vec<ConflictDto>, DriveFailure> {
@@ -712,7 +776,15 @@ impl DriveManager {
                         "no stored conflict matches that path",
                     )
                 })?;
-            let (client, root_id, _settings) = self.ensure_client().await?;
+            let (client, app_root_id, settings) = self.ensure_client().await?;
+            let folder_name = sanitize_vault_folder_name(&vault_name);
+            let root_id = ensure_vault_root(
+                &client,
+                &app_root_id,
+                &folder_name,
+                settings.vault_folder_id(&vault_id),
+            )
+            .await?;
             let remote = DriveRemote::new(client);
             let report = resolve_conflict(
                 &remote,
@@ -856,12 +928,49 @@ pub(crate) fn drive_set_selection(
 }
 
 #[tauri::command]
+pub(crate) fn drive_get_vault_sync(
+    state: State<'_, AppState>,
+) -> Result<DriveVaultSyncDto, String> {
+    let active = state
+        .lock_active()
+        .map_err(|_| error::IO_ERROR.to_owned())?;
+    let active = active.as_ref().ok_or_else(|| error::IO_ERROR.to_owned())?;
+    Ok(state.drive.vault_sync_status(
+        active.vault.id(),
+        active.vault.name(),
+        &active.vault.path().to_string_lossy(),
+    ))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) fn drive_set_vault_sync(
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<DriveVaultSyncDto, String> {
+    let (vault_id, vault_name, vault_path) = {
+        let active = state
+            .lock_active()
+            .map_err(|_| error::IO_ERROR.to_owned())?;
+        let active = active.as_ref().ok_or_else(|| error::IO_ERROR.to_owned())?;
+        (
+            active.vault.id().to_owned(),
+            active.vault.name().to_owned(),
+            active.vault.path().to_string_lossy().into_owned(),
+        )
+    };
+    state
+        .drive
+        .set_vault_sync(&vault_id, &vault_name, &vault_path, enabled)
+        .map_err(|error| error.code.to_owned())
+}
+
+#[tauri::command]
 pub(crate) async fn drive_sync_now(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<DriveStatusDto, String> {
     let manager = state.drive.clone();
-    let (vault_root, vault_id) = {
+    let (vault_root, vault_id, vault_name) = {
         let active = state
             .lock_active()
             .map_err(|_| error::IO_ERROR.to_owned())?;
@@ -869,10 +978,11 @@ pub(crate) async fn drive_sync_now(
         (
             active.vault.path().to_path_buf(),
             active.vault.id().to_owned(),
+            active.vault.name().to_owned(),
         )
     };
     manager
-        .sync_now(app, vault_root, vault_id)
+        .sync_now(app, vault_root, vault_id, vault_name)
         .await
         .map_err(|error| error.code.to_owned())
 }
@@ -890,7 +1000,7 @@ pub(crate) async fn drive_resolve_conflict(
     state: State<'_, AppState>,
 ) -> Result<Vec<ConflictDto>, String> {
     let manager = state.drive.clone();
-    let (vault_root, vault_id) = {
+    let (vault_root, vault_id, vault_name) = {
         let active = state
             .lock_active()
             .map_err(|_| error::IO_ERROR.to_owned())?;
@@ -898,10 +1008,11 @@ pub(crate) async fn drive_resolve_conflict(
         (
             active.vault.path().to_path_buf(),
             active.vault.id().to_owned(),
+            active.vault.name().to_owned(),
         )
     };
     manager
-        .resolve(app, vault_root, vault_id, path, resolution)
+        .resolve(app, vault_root, vault_id, vault_name, path, resolution)
         .await
         .map_err(|error| error.code.to_owned())
 }

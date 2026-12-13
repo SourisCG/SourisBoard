@@ -1,3 +1,4 @@
+pub(crate) mod assets;
 pub(crate) mod documents;
 pub(crate) mod graph;
 pub(crate) mod notes;

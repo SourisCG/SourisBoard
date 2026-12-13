@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { Copy, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import {
+  ChevronRight,
+  Copy,
+  CornerUpLeft,
+  ExternalLink,
+  Folder,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import styles from "@/features/notes/NoteContextMenu.module.css";
 
@@ -12,6 +20,10 @@ export interface NoteContextMenuProps {
   onOpen: () => void;
   onRename?: () => void;
   onDelete?: () => void;
+  isNested?: boolean;
+  folders?: string[];
+  onMoveToRoot?: () => void;
+  onMoveToFolder?: (folder: string) => void;
 }
 
 async function copyToClipboard(value: string): Promise<boolean> {
@@ -47,10 +59,16 @@ export function NoteContextMenu({
   onOpen,
   onRename,
   onDelete,
+  isNested = false,
+  folders = [],
+  onMoveToRoot,
+  onMoveToFolder,
 }: NoteContextMenuProps) {
   const { t } = useTranslation();
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
   const clearTimerRef = useRef<number | null>(null);
+  const currentFolder = path.split("/").slice(0, -1).join("/");
+  const destinationFolders = folders.filter((folder) => folder !== currentFolder);
 
   useEffect(() => {
     return () => {
@@ -94,6 +112,40 @@ export function NoteContextMenu({
                 F2
               </span>
             </ContextMenu.Item>
+          ) : null}
+          {isNested && onMoveToRoot ? (
+            <ContextMenu.Item className={styles.item} onSelect={onMoveToRoot}>
+              <CornerUpLeft aria-hidden="true" />
+              <span>{t("notes.moveToRoot")}</span>
+            </ContextMenu.Item>
+          ) : null}
+          {onMoveToFolder && destinationFolders.length > 0 ? (
+            <ContextMenu.Sub>
+              <ContextMenu.SubTrigger className={styles.item}>
+                <Folder aria-hidden="true" />
+                <span>{t("notes.moveToFolder")}</span>
+                <ChevronRight className={styles.subChevron} aria-hidden="true" />
+              </ContextMenu.SubTrigger>
+              <ContextMenu.Portal>
+                <ContextMenu.SubContent className={styles.menu} collisionPadding={8}>
+                  {destinationFolders.map((folder) => {
+                    const label = folder.startsWith("notes/")
+                      ? folder.slice("notes/".length)
+                      : folder;
+                    return (
+                      <ContextMenu.Item
+                        key={folder}
+                        className={styles.item}
+                        onSelect={() => onMoveToFolder(folder)}
+                      >
+                        <Folder aria-hidden="true" />
+                        <span>{label}</span>
+                      </ContextMenu.Item>
+                    );
+                  })}
+                </ContextMenu.SubContent>
+              </ContextMenu.Portal>
+            </ContextMenu.Sub>
           ) : null}
           <ContextMenu.Item
             className={styles.item}

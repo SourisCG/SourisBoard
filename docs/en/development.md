@@ -117,10 +117,10 @@ Run from the repository root.
 | `pnpm build`                                                     | Type-check and create the production frontend build.    | Passes.                                                 |
 | `pnpm lint`                                                      | Run ESLint and Stylelint.                               | Passes.                                                 |
 | `pnpm typecheck`                                                 | Run TypeScript without emitting files.                  | Passes.                                                 |
-| `pnpm test`                                                      | Run the Vitest suite once.                              | Passes; 367 tests plus 1 expected failure in 34 files.  |
+| `pnpm test`                                                      | Run the Vitest suite once.                              | Passes; 602 tests in 55 files.  |
 | `pnpm test:watch`                                                | Run Vitest in watch mode.                               | Development command.                                    |
 | `pnpm test:coverage`                                             | Run Vitest with V8 coverage.                            | Development command.                                    |
-| `cargo test --workspace --locked`                                | Run all Rust tests.                                     | Passes; 352 tests.                                      |
+| `cargo test --workspace --locked`                                | Run all Rust tests.                                     | Passes; 503 tests.                                      |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Lint the Rust workspace.                                | Passes clean in CI.                                     |
 | `cargo fmt --all -- --check`                                     | Check Rust formatting.                                  | Passes in CI.                                           |
 | `pnpm i18n:check`                                                | Verify English/Spanish locale key parity.               | Passes.                                                 |

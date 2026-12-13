@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "./components/Icon";
 import { Lobby } from "./components/Lobby";
 import { PageShell } from "./components/PageShell";
-import { Workspace } from "./components/Workspace";
 import { detectLanguage, storeLanguage, translate } from "./i18n";
+
+const loadWorkspace = () =>
+  import("./components/Workspace").then((mod) => ({ default: mod.Workspace }));
+const LazyWorkspace = lazy(loadWorkspace);
 import type { Language, Translator } from "./i18n";
 import { getStoredName, normalizeName, storeName } from "./profile";
 import { parseShareLocation } from "./room";
@@ -138,6 +141,12 @@ export function App() {
             ? t("invalidParseBody")
             : t("invalidBody");
 
+  useEffect(() => {
+    if (view.kind === "lobby" && link.status === "valid") {
+      void loadWorkspace();
+    }
+  }, [link.status, view.kind]);
+
   if (view.kind === "lobby" && link.status === "valid") {
     return (
       <Lobby
@@ -155,18 +164,20 @@ export function App() {
 
   if (view.kind === "room" && link.status === "valid") {
     return (
-      <Workspace
-        link={link}
-        userName={name}
-        language={language}
-        theme={theme}
-        t={t}
-        onChangeLanguage={changeLanguage}
-        onToggleTheme={toggleTheme}
-        onLeave={handleLeave}
-        onEnd={handleEnd}
-        onRename={handleRename}
-      />
+      <Suspense fallback={null}>
+        <LazyWorkspace
+          link={link}
+          userName={name}
+          language={language}
+          theme={theme}
+          t={t}
+          onChangeLanguage={changeLanguage}
+          onToggleTheme={toggleTheme}
+          onLeave={handleLeave}
+          onEnd={handleEnd}
+          onRename={handleRename}
+        />
+      </Suspense>
     );
   }
 

@@ -195,4 +195,34 @@ describe("Sidebar", () => {
       screen.getByRole("button", { name: "Collapse sidebar" }),
     ).toBeInTheDocument();
   });
+
+  it("caps quick-switch vaults in the dropdown and exposes the full Vaults menu item", async () => {
+    const user = userEvent.setup();
+    const onOpenVaults = vi.fn();
+    const manyVaults: VaultSummary[] = Array.from({ length: 8 }, (_, idx) => ({
+      id: `vault-${idx + 1}`,
+      name: `Vault ${idx + 1}`,
+      path: `/home/souris/Vaults/V${idx + 1}`,
+      lastOpenedAt: `2026-01-${String(20 - idx).padStart(2, "0")}T10:00:00.000Z`,
+    }));
+
+    render(
+      <TooltipProvider>
+        <SidebarUnderTest
+          vault={manyVaults[0]!}
+          vaults={manyVaults}
+          onOpenSettings={vi.fn()}
+          onOpenVaults={onOpenVaults}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Switch vault: Vault 1" }));
+    expect(await screen.findByText("Vaults · 8")).toBeInTheDocument();
+    const allVaultsItem = await screen.findByRole("menuitem", {
+      name: "All vaults (8)…",
+    });
+    await user.click(allVaultsItem);
+    expect(onOpenVaults).toHaveBeenCalledTimes(1);
+  });
 });

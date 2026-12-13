@@ -99,6 +99,9 @@ export async function mergeDrawingSceneExtrasAsync(
   serialized: string,
   extras: Record<string, unknown>,
 ): Promise<string> {
+  if (Object.keys(extras).length === 0) {
+    return serialized;
+  }
   if (isTauri) {
     return invoke<string>("merge_drawing_scene_extras", { serialized, extras });
   }

@@ -18,6 +18,14 @@ export interface DriveSelection {
   paths: string[];
 }
 
+export interface DriveVaultSync {
+  vaultId: string;
+  vaultName: string;
+  vaultPath: string;
+  enabled: boolean;
+  remoteFolderPath: string;
+}
+
 export type DriveConflictResolution = "keepLocal" | "keepRemote" | "keepBoth";
 
 export interface DriveConflict {
@@ -62,6 +70,7 @@ export const DRIVE_ERROR_CODES = [
   "mass_deletion_blocked",
   "download_too_large",
   "content_too_large",
+  "vault_sync_not_enabled",
 ] as const;
 
 export type DriveErrorCode = (typeof DRIVE_ERROR_CODES)[number];
@@ -83,6 +92,7 @@ const DRIVE_ERROR_KEYS: Record<string, string> = {
   mass_deletion_blocked: "massDeletionBlocked",
   download_too_large: "downloadTooLarge",
   content_too_large: "contentTooLarge",
+  vault_sync_not_enabled: "driveVaultSyncNotEnabled",
   not_tauri: "notTauri",
 };
 
@@ -190,6 +200,12 @@ export const driveApi = {
   },
   setSelection(paths: string[]): Promise<void> {
     return invoke<void>("drive_set_selection", { paths });
+  },
+  getVaultSync(): Promise<DriveVaultSync> {
+    return invoke<DriveVaultSync>("drive_get_vault_sync");
+  },
+  setVaultSync(enabled: boolean): Promise<DriveVaultSync> {
+    return invoke<DriveVaultSync>("drive_set_vault_sync", { enabled });
   },
   syncNow(): Promise<void> {
     return invoke<void>("drive_sync_now");

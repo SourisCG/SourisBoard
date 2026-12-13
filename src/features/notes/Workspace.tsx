@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -72,20 +73,18 @@ function toOutlineItems(
   }));
 }
 
-function slugifyTitle(title: string): string {
-  const slug = title
+function sanitizeTitleFileName(title: string): string {
+  const cleaned = title
     .trim()
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || "untitled";
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+  return cleaned || "untitled";
 }
 
 function notePathForTitle(path: string, title: string): string {
   const folder = path.split(/[\\/]/).slice(0, -1).join("/");
-  const filename = `${slugifyTitle(title)}.md`;
+  const filename = `${sanitizeTitleFileName(title)}.md`;
   return folder ? `${folder}/${filename}` : filename;
 }
 
@@ -104,6 +103,7 @@ function extractNoteTags(content: string): string[] {
 
 export interface WorkspaceProps {
   vault: VaultSummary;
+  active?: boolean;
   onNewNote?: () => void;
   onNewDrawing?: () => void;
   newNoteRequest?: number;
@@ -181,12 +181,19 @@ function BrowserWorkspace({ vault, onNewNote, onNewDrawing }: WorkspaceProps) {
 
 const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
   function NotesWorkspace(
-    { vault, newNoteRequest, searchRequest, openNoteRequest, openListRequest },
+    {
+      vault,
+      active = true,
+      newNoteRequest,
+      searchRequest,
+      openNoteRequest,
+      openListRequest,
+    },
     ref,
   ) {
     const { t } = useTranslation();
     const searchInputRef = useRef<HTMLInputElement | null>(null);
-    const titleInputRef = useRef<HTMLInputElement | null>(null);
+    const titleInputRef = useRef<HTMLTextAreaElement | null>(null);
     const activeNoteRef = useRef<NoteFile | null>(null);
     const activeTitleRef = useRef("");
     const draftRef = useRef("");
@@ -253,7 +260,30 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     const [favoritePaths, setFavoritePaths] = useState<string[]>([]);
     const [outline, setOutline] = useState<NoteOutlineItem[]>([]);
     const [wordCount, setWordCount] = useState(0);
+    const [charCount, setCharCount] = useState(0);
     const [noteTags, setNoteTags] = useState<string[]>([]);
+    const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
+    const [pageWidthMode, setPageWidthMode] = useState<"page" | "wide">(() => {
+      try {
+        return localStorage.getItem("sourisboard:notesPageWidth") === "wide"
+          ? "wide"
+          : "page";
+      } catch {
+        return "page";
+      }
+    });
+
+    const togglePageWidth = useCallback(() => {
+      setPageWidthMode((current) => {
+        const next = current === "page" ? "wide" : "page";
+        try {
+          localStorage.setItem("sourisboard:notesPageWidth", next);
+        } catch {
+          // Ignore storage errors in restricted environments.
+        }
+        return next;
+      });
+    }, []);
 
     useEffect(() => {
       if (isNarrow) {
@@ -265,10 +295,33 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       setTitleDraft(activeTitle);
     }, [activeTitle, activeNote?.path]);
 
+    useEffect(() => {
+      const resize = () => {
+        const el = titleInputRef.current;
+        if (!el) {
+          return;
+        }
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight}px`;
+      };
+      resize();
+      window.addEventListener("resize", resize);
+      return () => window.removeEventListener("resize", resize);
+    }, [titleDraft, activeNote?.path, pageWidthMode]);
+
+    const analysisTimerRef = useRef<number | null>(null);
+
     const clearSaveTimer = useCallback(() => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
+      }
+    }, []);
+
+    const clearAnalysisTimer = useCallback(() => {
+      if (analysisTimerRef.current !== null) {
+        window.clearTimeout(analysisTimerRef.current);
+        analysisTimerRef.current = null;
       }
     }, []);
 
@@ -460,9 +513,28 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         .catch(() => undefined);
     }, []);
 
+    const scheduleAnalyzeContent = useCallback(
+      (content: string) => {
+        clearAnalysisTimer();
+        analysisTimerRef.current = window.setTimeout(() => {
+          analysisTimerRef.current = null;
+          setCharCount(content.length);
+          analyzeContent(content);
+        }, 300);
+      },
+      [analyzeContent, clearAnalysisTimer],
+    );
+
+    useEffect(() => {
+      return () => {
+        clearAnalysisTimer();
+      };
+    }, [clearAnalysisTimer]);
+
     const applyNote = useCallback(
-      (note: NoteFile, title?: string) => {
+      (note: NoteFile, title?: string, options?: { remount?: boolean }) => {
         clearSaveTimer();
+        clearAnalysisTimer();
         loadTokenRef.current += 1;
         const resolvedTitle =
           note.title?.trim() ||
@@ -486,10 +558,13 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         setBlockedSwitch(null);
         setOutline([]);
         setWordCount(0);
+        setCharCount(note.content.length);
         analyzeContent(note.content);
-        setEditorNonce((value) => value + 1);
+        if (options?.remount) {
+          setEditorNonce((value) => value + 1);
+        }
       },
-      [analyzeContent, clearSaveTimer, t],
+      [analyzeContent, clearAnalysisTimer, clearSaveTimer, t],
     );
 
     const runSave = useCallback(
@@ -659,18 +734,18 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         draftRef.current = markdown;
         const dirty = markdown !== savedContentRef.current;
         dirtyRef.current = dirty;
-        analyzeContent(markdown);
+        scheduleAnalyzeContent(markdown);
         if (dirty) {
-          setSaveStatus("unsaved");
-          setSaveErrorKey(null);
+          setSaveStatus((prev) => (prev === "unsaved" ? prev : "unsaved"));
+          setSaveErrorKey((prev) => (prev === null ? prev : null));
           scheduleAutosaveIfDirty();
         } else {
           clearSaveTimer();
-          setSaveStatus("saved");
-          setSaveErrorKey(null);
+          setSaveStatus((prev) => (prev === "saved" ? prev : "saved"));
+          setSaveErrorKey((prev) => (prev === null ? prev : null));
         }
       },
-      [analyzeContent, clearSaveTimer, scheduleAutosaveIfDirty],
+      [clearSaveTimer, scheduleAnalyzeContent, scheduleAutosaveIfDirty],
     );
 
     const selectNote = useCallback(
@@ -733,6 +808,31 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         }
       },
       [applyNote, enqueueSave, isMobile, saveErrorKey, saveStatus],
+    );
+
+    const openWikilinkTarget = useCallback(
+      (rawTarget: string) => {
+        const needle = rawTarget.trim().toLowerCase();
+        if (!needle) {
+          return;
+        }
+        const normalizedNeedle = needle.replace(/\.md$/, "");
+        const match = notes.find((note) => {
+          const titleLower = note.title.trim().toLowerCase();
+          const pathLower = note.path.toLowerCase();
+          const stemLower = (pathLower.split("/").pop() ?? "").replace(/\.md$/, "");
+          return (
+            titleLower === needle ||
+            stemLower === normalizedNeedle ||
+            pathLower === needle ||
+            pathLower.replace(/\.md$/, "") === normalizedNeedle
+          );
+        });
+        if (match) {
+          void selectNote(match.path, match.title);
+        }
+      },
+      [notes, selectNote],
     );
 
     const requestCreate = useCallback(
@@ -884,7 +984,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     }, []);
 
     const handleTitleContextMenu = useCallback(
-      (event: ReactMouseEvent<HTMLInputElement>) => {
+      (event: ReactMouseEvent<HTMLTextAreaElement>) => {
         event.preventDefault();
         event.stopPropagation();
         const input = titleInputRef.current;
@@ -985,8 +1085,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         if (!base) {
           return;
         }
-        const folder = destinationFolder.replace(/[\\/]+$/, "");
-        const newPath = folder ? `${folder}/${base}` : base;
+        const cleaned = destinationFolder.trim().replace(/^\/+|\/+$/g, "");
+        const targetFolder = cleaned || "notes";
+        const newPath = `${targetFolder}/${base}`;
         void renameNoteFile(path, newPath);
       },
       [renameNoteFile],
@@ -1148,7 +1249,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
         if (token !== loadTokenRef.current) {
           return;
         }
-        applyNote(fresh);
+        applyNote(fresh, undefined, { remount: true });
       } catch (cause) {
         if (token === loadTokenRef.current) {
           setNoteError(noteErrorKey(cause));
@@ -1197,6 +1298,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
     }, [openListRequest]);
 
     useEffect(() => {
+      if (!active) {
+        return;
+      }
       const onKeyDown = (event: KeyboardEvent) => {
         const modifier = event.metaKey || event.ctrlKey;
         if (!modifier || event.altKey) {
@@ -1217,7 +1321,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
 
       window.addEventListener("keydown", onKeyDown);
       return () => window.removeEventListener("keydown", onKeyDown);
-    }, [enqueueSave, focusSearch, requestCreate]);
+    }, [active, enqueueSave, focusSearch, requestCreate]);
 
     const retryTags = useCallback(() => {
       void refreshTags();
@@ -1232,6 +1336,18 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       : "";
     const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
 
+    const editorSuggestions = useMemo(
+      () => ({
+        wikilinks: activeNote
+          ? notes
+              .filter((note) => note.path !== activeNote.path)
+              .map((note) => note.title)
+          : [],
+        tags: tags.map((tag) => tag.tag),
+      }),
+      [activeNote, notes, tags],
+    );
+
     return (
       <main className={styles.workspace}>
         <h1 className="srOnly">{vault.name}</h1>
@@ -1245,6 +1361,7 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
           />
           {listPanelOpen ? (
           <NoteListPanel
+            active={active}
             notes={notes}
             loading={notesLoading}
             errorKey={notesError}
@@ -1381,19 +1498,28 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
               </div>
             ) : null}
             {activeNote ? (
-              <div className={styles.contentRow}>
+              <>
+                <div ref={setToolbarHost} className={styles.docsToolbarBand} />
+                <div className={styles.contentRow}>
                   <div className={styles.editorScroll}>
                     <div className={styles.editorContainer}>
-                      <div className={styles.documentPage}>
-                        <input
+                      <div
+                        className={cx(
+                          styles.documentPage,
+                          pageWidthMode === "wide" && styles.documentPageWide,
+                        )}
+                      >
+                        <textarea
                           ref={titleInputRef}
-                          type="text"
+                          rows={1}
                           className={styles.pageTitle}
                           value={titleDraft}
                           aria-label={t("notes.pageTitleLabel")}
                           placeholder={t("notes.untitled")}
                           spellCheck={false}
-                          onChange={(event) => setTitleDraft(event.target.value)}
+                          onChange={(event) =>
+                            setTitleDraft(event.target.value.replace(/[\r\n]+/g, " "))
+                          }
                           onContextMenu={handleTitleContextMenu}
                           onKeyDown={(event) => {
                             if (event.key === "Enter") {
@@ -1425,16 +1551,19 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                           </span>
                         </div>
                         <NoteEditor
-                          key={`${activeNote.path}:${editorNonce}`}
+                          key={editorNonce}
+                          documentKey={activeNote.path}
                           defaultValue={activeNote.content}
                           value={activeNote.content}
                           label={t("notes.editorLabel")}
                           onChange={handleEditorChange}
                           wordCount={wordCount}
-                          suggestions={{
-                            wikilinks: notes.map((note) => note.title),
-                            tags: tags.map((tag) => tag.tag),
-                          }}
+                          showWordCount={false}
+                          toolbarContainer={toolbarHost}
+                          pageWidthMode={pageWidthMode}
+                          onTogglePageWidth={togglePageWidth}
+                          onOpenWikilink={openWikilinkTarget}
+                          suggestions={editorSuggestions}
                         />
                       </div>
                     </div>
@@ -1458,6 +1587,20 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
                     />
                   ) : null}
                 </div>
+                <footer className={styles.statusBar} aria-live="off">
+                  <span>{t("notes.wordCount", { count: wordCount })}</span>
+                  <span className={styles.statusDivider} aria-hidden="true">
+                    ·
+                  </span>
+                  <span>
+                    {t("notes.charCount", { count: charCount })}
+                  </span>
+                  <span className={styles.statusDivider} aria-hidden="true">
+                    ·
+                  </span>
+                  <span>{t("notes.readingTime", { count: readingMinutes })}</span>
+                </footer>
+              </>
             ) : noteLoading ? (
               <div className={styles.noteState} role="status">
                 <LoaderCircle className={styles.spinner} aria-hidden="true" />

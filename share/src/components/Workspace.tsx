@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type {
   ExcalidrawImperativeAPI,
@@ -36,6 +36,53 @@ const EMPTY_SCENE: ExcalidrawInitialDataState = {
   appState: {},
   files: {},
 };
+
+const MemoExcalidrawCanvas = memo(function MemoExcalidrawCanvas({
+  theme,
+  langCode,
+  isCollaborating,
+  onPointerUpdate,
+  excalidrawAPI,
+}: {
+  theme: Theme;
+  langCode: Language;
+  isCollaborating: boolean;
+  onPointerUpdate: (
+    payload: Parameters<ExcalidrawCollaborationBinding["onPointerUpdate"]>[0],
+  ) => void;
+  excalidrawAPI: (api: ExcalidrawImperativeAPI) => void;
+}) {
+  return (
+    <Excalidraw
+      initialData={EMPTY_SCENE}
+      theme={theme}
+      langCode={langCode}
+      isCollaborating={isCollaborating}
+      onPointerUpdate={onPointerUpdate}
+      excalidrawAPI={excalidrawAPI}
+    />
+  );
+});
+
+function sameParticipants(prev: Participant[], next: Participant[]): boolean {
+  if (prev.length !== next.length) {
+    return false;
+  }
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i]!;
+    const b = next[i]!;
+    if (
+      a.socketId !== b.socketId ||
+      a.name !== b.name ||
+      a.color !== b.color ||
+      a.isSelf !== b.isSelf ||
+      Boolean(a.pointer) !== Boolean(b.pointer)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 interface ActiveSession {
   collab: CollabSession;
@@ -111,6 +158,16 @@ export function Workspace({
   const docRef = useRef<Doc | null>(null);
   const awarenessRef = useRef<CollabSession["awareness"] | null>(null);
   const previousFollowRef = useRef<string | null>(null);
+  const previousFollowNameRef = useRef<string | null>(null);
+  const bindingRef = useRef<ExcalidrawCollaborationBinding | null>(null);
+  bindingRef.current = binding;
+
+  const handlePointerUpdate = useCallback(
+    (payload: Parameters<ExcalidrawCollaborationBinding["onPointerUpdate"]>[0]) => {
+      bindingRef.current?.onPointerUpdate(payload);
+    },
+    [],
+  );
 
   const shortRoomId =
     link.roomId.length > 14 ? `${link.roomId.slice(0, 12)}…` : link.roomId;
@@ -237,13 +294,12 @@ export function Workspace({
       return;
     }
     const update = () => {
-      setParticipants(
-        readParticipants(
-          session.collab.awareness,
-          session.user.id ?? "",
-          session.user.name,
-        ),
+      const next = readParticipants(
+        session.collab.awareness,
+        session.user.id ?? "",
+        session.user.name,
       );
+      setParticipants((prev) => (sameParticipants(prev, next) ? prev : next));
     };
     update();
     return subscribeAwareness(session.collab.awareness, update);
@@ -298,6 +354,7 @@ export function Workspace({
       if (previousFollowRef.current !== null) {
         binding.unfollowUser();
         previousFollowRef.current = null;
+        previousFollowNameRef.current = null;
       }
       return;
     }
@@ -307,11 +364,18 @@ export function Workspace({
     if (!target || target.isSelf) {
       binding.unfollowUser();
       previousFollowRef.current = null;
+      previousFollowNameRef.current = null;
       setFollowId(null);
       return;
     }
-    binding.followUser(target.socketId, target.name);
-    previousFollowRef.current = followId;
+    if (
+      previousFollowRef.current !== target.socketId ||
+      previousFollowNameRef.current !== target.name
+    ) {
+      binding.followUser(target.socketId, target.name);
+      previousFollowRef.current = target.socketId;
+      previousFollowNameRef.current = target.name;
+    }
   }, [binding, followId, participants]);
 
   useEffect(() => {
@@ -544,12 +608,11 @@ export function Workspace({
         {phase === "ready" && session ? (
           <>
             <div className="canvas-stage">
-              <Excalidraw
-                initialData={EMPTY_SCENE}
+              <MemoExcalidrawCanvas
                 theme={theme}
                 langCode={language}
                 isCollaborating={binding !== null}
-                onPointerUpdate={binding?.onPointerUpdate}
+                onPointerUpdate={handlePointerUpdate}
                 excalidrawAPI={handleApiReady}
               />
             </div>

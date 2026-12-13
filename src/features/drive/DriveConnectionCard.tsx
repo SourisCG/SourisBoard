@@ -48,12 +48,12 @@ export function DriveConnectionCard({
   const connected = Boolean(status?.connected);
   const syncing = Boolean(status?.syncing);
   const [editing, setEditing] = useState(!configured);
-  const [draft, setDraft] = useState(configuredId);
+  const [draft, setDraft] = useState("");
   const [validationError, setValidationError] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   useEffect(() => {
-    setDraft(configuredId);
+    setDraft("");
     setEditing(configuredId.length === 0);
     setValidationError(false);
     setAdvancedOpen(false);
@@ -87,6 +87,11 @@ export function DriveConnectionCard({
 
   const clientForm = (
     <form className={styles.clientForm} onSubmit={handleSubmit}>
+      {configured ? (
+        <p className={styles.redirectHint}>
+          {t("drive.connection.clientIdReplaceHint")}
+        </p>
+      ) : null}
       <Input
         label={t("drive.connection.clientIdLabel")}
         hint={t("drive.connection.clientIdHint")}
@@ -121,7 +126,7 @@ export function DriveConnectionCard({
             size="sm"
             variant="ghost"
             onClick={() => {
-              setDraft(configuredId);
+              setDraft("");
               setEditing(false);
               setValidationError(false);
             }}
@@ -211,12 +216,9 @@ export function DriveConnectionCard({
               clientForm
             ) : (
               <div className={styles.clientConfigured}>
-                <div className={styles.clientMeta}>
-                  <span className={styles.fieldLabel}>
-                    {t("drive.connection.clientIdConfigured")}
-                  </span>
-                  <code className={styles.clientIdValue}>{configuredId}</code>
-                </div>
+                <span className={styles.clientStatusText}>
+                  {t("drive.connection.clientIdConfigured")}
+                </span>
                 <Button
                   size="sm"
                   variant="ghost"

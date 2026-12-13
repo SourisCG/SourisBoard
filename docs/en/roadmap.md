@@ -71,16 +71,18 @@ This roadmap describes the current state and intended next work. It is not a rel
 
 ### Packaging and release
 
-- Manual release workflow for unsigned AppImage, deb, and NSIS artifacts.
-- Version consistency checks, bundle smoke tests, SHA-256 checksums, and workflow artifact uploads.
-- Bundling configured for `appimage`, `deb`, and `nsis`; the workflow never creates a GitHub Release.
+- Manual release workflow for unsigned AppImage, deb, rpm, and NSIS artifacts.
+- GitHub Releases with version consistency checks, bundle smoke tests, SHA-256 checksums, and artifact uploads.
+- Fedora COPR packaging with a desktop entry and AppStream metadata.
+- Public `v1.0.0` Linux and Windows release, with `v0.2.0` and `v0.2.1` kept for comparison.
 
 ### Quality and documentation
 
-- Frontend, Rust, host, Worker, and property tests.
+- Frontend, Rust, host, Worker, property, and HTTP-mock tests.
+- Playwright end-to-end and accessibility suites in pull-request CI, plus nightly visual regression tests.
 - CI for web, share, Worker, Rust, security audits, and cargo-deny.
 - Clean JavaScript and Rust dependency audits for the current tree.
-- Security hardening for Drive sync safeguards, collaboration link validation, and Worker abuse limits.
+- Security hardening for Drive sync safeguards, collaboration link validation, Worker abuse limits, asset limits, OAuth URL checks, and sandboxed media embeds.
 - i18n and documentation parity scripts.
 - Bilingual README, user guide, architecture, development, testing, collaboration, Drive, roadmap, contributing, security, and changelog.
 
@@ -90,7 +92,6 @@ This roadmap describes the current state and intended next work. It is not a rel
 - Cloudflare Worker, Durable Object, custom domain, and same-origin `wss://` signaling in a real deployment.
 - TURN behavior on restrictive networks. The API accepts ICE servers, but the desktop UI has no TURN settings.
 - Manual desktop testing on Windows and Linux.
-- The manual release workflow on GitHub-hosted Linux and Windows runners and the resulting unsigned artifacts.
 - Large-vault performance and the 64 MiB per-file transfer limit.
 - Accessibility and localization review of the full desktop and share flows.
 
@@ -98,22 +99,17 @@ This roadmap describes the current state and intended next work. It is not a rel
 
 ### Local workflow
 
-- Note rename and move.
-- File watching for external edits, with index updates.
-- Completed Favorites and Tags collection screens.
-- Asset import and reference management UI.
-- Graph view over notes and links.
-- Excalidraw drawings embedded inside notes.
+- Inline Excalidraw editing inside notes.
 - Expanded trash browsing and restore.
 - More keyboard navigation and accessibility polish.
+- Additional Markdown block types and media management.
 
 ### Release and validation
 
 - Code signing and notarization or platform-equivalent signing.
 - Updater and release channels.
-- Reproducible release artifacts and a public release.
-- Playwright end-to-end tests for desktop flows.
-- Visual regression tests for themes and layouts.
+- Reproducible release artifacts.
+- A macOS build.
 - Backup, recovery, and data-loss drills.
 - Migration strategy for vault marker, registry, canvas, and index formats.
 
@@ -133,7 +129,6 @@ The project owner or user must provide:
 - A Google Cloud project, OAuth consent screen, and Desktop app OAuth client.
 - Optional TURN service and credentials.
 - Windows/Linux code-signing certificates, updater signing keys, and release keys.
-- A decision and process for publishing a public release.
 
 These values must not be hard-coded or committed. Documentation uses placeholders until real setup exists.
 

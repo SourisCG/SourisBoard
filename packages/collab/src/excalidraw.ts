@@ -18,7 +18,7 @@ const ASSETS_KEY = "assets";
 const LOCAL_ORIGIN = Symbol("sourisboard-collab-local");
 const CAPTURE_NEVER = "NEVER" as const;
 
-const LOCAL_SYNC_INTERVAL_MS = 16;
+const LOCAL_SYNC_INTERVAL_MS = 32;
 const POINTER_SYNC_INTERVAL_MS = 50;
 const REMOTE_APPLY_DELAY_MS = 0;
 
@@ -51,7 +51,12 @@ const ASSET_DATA_URL_PATTERN =
 const textEncoder = new TextEncoder();
 
 export function utf8ByteLength(value: string): number {
-  return textEncoder.encode(value).byteLength;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) >= 0x80) {
+      return textEncoder.encode(value).byteLength;
+    }
+  }
+  return value.length;
 }
 
 export function measureElementBytes(element: unknown): number {
@@ -238,12 +243,17 @@ function reconcileSceneElements(
       continue;
     }
     const local = localById.get(remote.id);
+    if (local !== undefined && sameElement(local, remote)) {
+      reconciled.push(local);
+      added.add(remote.id);
+      continue;
+    }
     const discardRemote =
       local !== undefined &&
       (isLocallyEdited(appState, local) ||
         local.version > remote.version ||
         (local.version === remote.version && local.versionNonce < remote.versionNonce));
-    reconciled.push(local && discardRemote ? local : remote);
+    reconciled.push(local && discardRemote ? local : cloneElement(remote));
     added.add(remote.id);
   }
 
@@ -257,9 +267,16 @@ function reconcileSceneElements(
   return reconciled.sort(compareElements);
 }
 
-function readElement(value: unknown): OrderedExcalidrawElement | null {
+function peekElement(value: unknown): OrderedExcalidrawElement | null {
   const candidate = value instanceof Y.Map ? value.get("el") : value;
-  return isValidSceneElement(candidate) ? cloneElement(candidate) : null;
+  return isValidSceneElement(candidate)
+    ? (candidate as OrderedExcalidrawElement)
+    : null;
+}
+
+function readElement(value: unknown): OrderedExcalidrawElement | null {
+  const candidate = peekElement(value);
+  return candidate ? cloneElement(candidate) : null;
 }
 
 function elementVersion(element: ElementRecord): number {
@@ -331,7 +348,7 @@ export function collectElements(
 ): OrderedExcalidrawElement[] {
   const elements: OrderedExcalidrawElement[] = [];
   for (const value of yElements.values()) {
-    const element = readElement(value);
+    const element = peekElement(value);
     if (!element) {
       continue;
     }
@@ -540,7 +557,7 @@ function syncLocalElements(
   doc.transact(() => {
     for (const element of desired.values()) {
       const hasKey = yElements.has(element.id);
-      const stored = readElement(yElements.get(element.id));
+      const stored = peekElement(yElements.get(element.id));
       if (stored && sameElement(stored, element)) {
         continue;
       }
@@ -762,29 +779,63 @@ export function bindExcalidraw(
   );
 
   let localSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastSyncedElements: readonly ExcalidrawElement[] | null = null;
+  let lastSyncedVersions: number[] = [];
+  let lastSyncedNonces: number[] = [];
+  let lastFilesRef: Record<string, BinaryFileData> | null = null;
+
+  const hasElementChanges = (elements: readonly ExcalidrawElement[]): boolean => {
+    if (!lastSyncedElements || elements.length !== lastSyncedElements.length) {
+      return true;
+    }
+    for (let i = 0; i < elements.length; i += 1) {
+      const el = elements[i]!;
+      if (
+        el !== lastSyncedElements[i] ||
+        el.version !== lastSyncedVersions[i] ||
+        el.versionNonce !== lastSyncedNonces[i]
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const recordSyncedElements = (elements: readonly ExcalidrawElement[]) => {
+    lastSyncedElements = elements;
+    lastSyncedVersions = elements.map((el) => el.version);
+    lastSyncedNonces = elements.map((el) => el.versionNonce);
+  };
 
   const applyLocalScene = () => {
-    syncLocalElements(yElements, doc, readSceneElements(api), elementCache);
+    const sceneElements = readSceneElements(api);
+    if (hasElementChanges(sceneElements)) {
+      syncLocalElements(yElements, doc, sceneElements, elementCache);
+      recordSyncedElements(sceneElements);
+    }
 
     const files = api.getFiles();
-    const nextFileIds = new Set(Object.keys(files));
-    doc.transact(() => {
-      for (const [id, file] of Object.entries(files)) {
-        if (
-          !localFileIds.has(id) &&
-          isBinaryFileData(file) &&
-          yAssets.size < MAX_ASSETS
-        ) {
-          yAssets.set(id, file);
+    if (files !== lastFilesRef) {
+      const nextFileIds = new Set(Object.keys(files));
+      doc.transact(() => {
+        for (const [id, file] of Object.entries(files)) {
+          if (
+            !localFileIds.has(id) &&
+            isBinaryFileData(file) &&
+            yAssets.size < MAX_ASSETS
+          ) {
+            yAssets.set(id, file);
+          }
         }
-      }
-      for (const id of localFileIds) {
-        if (!nextFileIds.has(id)) {
-          yAssets.delete(id);
+        for (const id of localFileIds) {
+          if (!nextFileIds.has(id)) {
+            yAssets.delete(id);
+          }
         }
-      }
-    }, LOCAL_ORIGIN);
-    localFileIds = nextFileIds;
+      }, LOCAL_ORIGIN);
+      localFileIds = nextFileIds;
+      lastFilesRef = files;
+    }
   };
 
   const scheduleLocalScene = () => {
@@ -803,13 +854,15 @@ export function bindExcalidraw(
   let lastSelectedElementIds: AppState["selectedElementIds"] | null = null;
 
   const handleSceneChange = (
-    _elements: readonly ExcalidrawElement[],
+    elements: readonly ExcalidrawElement[],
     appState: AppState,
   ) => {
     if (applyingRemote > 0) {
       return;
     }
-    scheduleLocalScene();
+    if (hasElementChanges(elements) || api.getFiles() !== lastFilesRef) {
+      scheduleLocalScene();
+    }
     if (appState.selectedElementIds !== lastSelectedElementIds) {
       lastSelectedElementIds = appState.selectedElementIds;
       awareness.setLocalStateField("selectedElementIds", appState.selectedElementIds);
@@ -885,20 +938,61 @@ export function bindExcalidraw(
   };
 
   const handleRemoteElements = (
-    _events: Y.YEvent<Y.AbstractType<unknown>>[],
+    events: Y.YEvent<Y.AbstractType<unknown>>[],
     transaction: Y.Transaction,
   ) => {
     if (transaction.origin === LOCAL_ORIGIN) {
       return;
     }
 
+    let handledIncrementally = events.length > 0;
+    let hasInvalidElement = false;
+    for (const event of events) {
+      if (event.target === yElements && event instanceof Y.YMapEvent) {
+        for (const key of event.keysChanged) {
+          const value = yElements.get(key);
+          if (value === undefined) {
+            elementCache.bytes.delete(key);
+            continue;
+          }
+          const element = peekElement(value);
+          if (!element || element.id !== key || key.length > MAX_ELEMENT_ID_LENGTH) {
+            hasInvalidElement = true;
+            elementCache.bytes.delete(key);
+          } else {
+            elementCache.bytes.set(key, measureElementBytes(element));
+          }
+        }
+      } else {
+        handledIncrementally = false;
+        break;
+      }
+    }
+    if (!handledIncrementally) {
+      rebuildElementBytes(yElements, elementCache);
+    }
+
+    let totalElementBytes = 0;
+    for (const size of elementCache.bytes.values()) {
+      totalElementBytes += size;
+    }
+    let totalAssetBytes = 0;
+    if (yAssets.size > 0) {
+      for (const asset of yAssets.values()) {
+        totalAssetBytes += measureAssetBytes(asset);
+      }
+    }
+
     const oversized =
       yElements.size > MAX_SCENE_ELEMENTS ||
-      measureYSceneBytes(yElements, yAssets) > MAX_SCENE_BYTES;
-    enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
-    rebuildElementBytes(yElements, elementCache);
-    if (oversized) {
-      return;
+      totalElementBytes + totalAssetBytes > MAX_SCENE_BYTES;
+
+    if (!handledIncrementally || hasInvalidElement || oversized) {
+      enforceSceneLimits(yElements, yAssets, doc, LOCAL_ORIGIN);
+      rebuildElementBytes(yElements, elementCache);
+      if (oversized) {
+        return;
+      }
     }
 
     requestRemoteElements();
@@ -946,7 +1040,21 @@ export function bindExcalidraw(
 
   let collaborators = new Map<SocketId, Collaborator>();
 
-  const syncCollaborators = () => {
+  const syncCollaborators = (changes?: {
+    added: number[];
+    updated: number[];
+    removed: number[];
+  }) => {
+    if (changes) {
+      const onlyLocalCursor =
+        changes.added.length === 0 &&
+        changes.removed.length === 0 &&
+        changes.updated.length === 1 &&
+        changes.updated[0] === awareness.clientID;
+      if (onlyLocalCursor) {
+        return;
+      }
+    }
     collaborators = collectCollaborators(awareness);
     updateSceneRemote({
       collaborators,

@@ -6,16 +6,17 @@ This page describes the test strategy, the exact commands, expected outcomes, an
 
 ## Status
 
-The repository has automated tests for the web frontend, the Rust workspace, and the Cloudflare Worker protocol. At the time of this update:
+The repository has automated tests for the web frontend, the Rust workspace, the Cloudflare Worker protocol, and the desktop/share pages. At the time of the `v1.0.0` release:
 
-- `pnpm test`: 367 tests pass and 1 test is marked as an expected failure, across 34 files.
-- `cargo test --workspace --locked`: 352 tests pass.
-- `pnpm --dir infra/cloudflare test`: 22 Worker protocol tests pass.
+- `pnpm test`: 602 frontend tests pass across 55 files.
+- `cargo test --workspace --locked`: 503 Rust tests pass.
+- `pnpm --dir infra/cloudflare test`: 46 Worker protocol tests pass.
+- `pnpm test:e2e`: 14 Playwright tests pass; the live collaboration test is skipped without a relay.
+- `pnpm test:a11y`: 10 accessibility tests pass.
+- `pnpm test:visual`: 10 visual regression tests pass.
 - `pnpm --dir share build` produces the static share page.
 
-The expected failure documents a known Drive workspace bug: after the initial load, an empty conflicts list can remain in the loading state instead of showing the "No conflicts" message.
-
-Playwright end-to-end tests and visual regression tests are not implemented. Google Drive and collaboration have unit, HTTP-mock, and in-memory tests, but CI does not use a live Google account, a deployed Cloudflare domain, or TURN. The manual release workflow smoke-tests unsigned Linux and Windows artifacts; it is not part of pull-request CI.
+Playwright covers the desktop flows in `tests/e2e` and the visual baselines in `tests/visual`. The E2E and accessibility jobs run in pull-request CI; the visual regression workflow runs nightly and can also be dispatched manually. Google Drive and collaboration still rely on unit, HTTP-mock, and in-memory tests in CI; live Google accounts, a deployed Cloudflare domain, and TURN remain manual validation. The release workflow smoke-tests unsigned Linux and Windows artifacts.
 
 ## Strategy
 
@@ -27,8 +28,8 @@ Playwright end-to-end tests and visual regression tests are not implemented. Goo
 | Static checks               | TypeScript, ESLint, Stylelint, rustfmt, Clippy            | Types, code style, CSS conventions, Rust lints                                                                                     |
 | Documentation checks        | `pnpm i18n:check`, `pnpm docs:check`                      | Locale parity, language pairs, relative links                                                                                      |
 | Build checks                | Vite, Tauri, share Vite build, Worker typecheck           | Production frontend, share page, Worker types                                                                                      |
-| End-to-end                  | Reserved in `tests/e2e/`                                  | Desktop flows and real file operations                                                                                             |
-| Visual regression           | Reserved in `tests/visual/`                               | Theme and layout stability                                                                                                         |
+| End-to-end                  | Playwright, mocked Tauri bridge                           | Onboarding, settings, share page, vault workspace, notes, folders, drawings, canvases, and a11y checks                              |
+| Visual regression           | Playwright screenshots                                     | Onboarding, UI Lab, share page, themes, languages, and layout stability                                                            |
 | Manual live validation      | Windows, Linux, Google Drive, Cloudflare, TURN            | OAuth consent, real sync, deployed signaling, restrictive networks                                                                 |
 
 ## Commands and expected outcomes
@@ -37,10 +38,13 @@ Run all commands from the repository root.
 
 | Command                                                          | Expected outcome                                               | Current baseline                                       |
 | ---------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------ |
-| `pnpm test`                                                      | The Vitest suite passes and exits with code 0.                 | Passes; 367 tests plus 1 expected failure in 34 files. |
+| `pnpm test`                                                      | The Vitest suite passes and exits with code 0.                 | Passes; 602 tests in 55 files.                          |
 | `pnpm test:watch`                                                | Vitest stays running and reruns affected tests.                | Development command.                                   |
 | `pnpm test:coverage`                                             | Vitest writes V8 coverage output.                              | Development command.                                   |
-| `cargo test --workspace --locked`                                | All Rust tests pass and exit with code 0.                      | Passes; 352 tests.                                     |
+| `pnpm test:e2e`                                                  | Desktop and share Playwright tests pass.                       | Passes; 14 tests, 1 skipped without a relay.           |
+| `pnpm test:a11y`                                                 | Axe accessibility tests pass.                                  | Passes; 10 tests.                                      |
+| `pnpm test:visual`                                               | Screenshot baselines match.                                    | Passes; 10 tests.                                      |
+| `cargo test --workspace --locked`                                | All Rust tests pass and exit with code 0.                      | Passes; 503 tests.                                     |
 | `pnpm lint`                                                      | ESLint and Stylelint pass with no errors.                      | Passes.                                                |
 | `pnpm typecheck`                                                 | TypeScript passes with no errors.                              | Passes.                                                |
 | `pnpm build`                                                     | TypeScript passes and Vite writes `dist/`.                     | Passes.                                                |
@@ -51,7 +55,7 @@ Run all commands from the repository root.
 | `pnpm --dir share typecheck`                                     | The share page TypeScript passes.                              | Passes.                                                |
 | `pnpm --dir share build`                                         | TypeScript passes and Vite writes `share/dist`.                | Passes; large chunk warnings are expected.             |
 | `pnpm --dir infra/cloudflare typecheck`                          | Worker TypeScript passes.                                      | Passes.                                                |
-| `pnpm --dir infra/cloudflare test`                               | Worker protocol tests pass.                                    | Passes; 22 tests.                                      |
+| `pnpm --dir infra/cloudflare test`                               | Worker protocol tests pass.                                    | Passes; 46 tests.                                      |
 
 A red check is not a license to ignore it. Record the first error and avoid introducing new failures.
 

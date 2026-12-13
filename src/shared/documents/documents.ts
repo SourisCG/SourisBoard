@@ -36,8 +36,33 @@ export function listDrawings(): Promise<FileSummary[]> {
   return invoke<FileSummary[]>("list_drawings");
 }
 
-export function createDrawing(title: string): Promise<FileDocument> {
-  return invoke<FileDocument>("create_drawing", { title });
+export function createDrawing(
+  title: string,
+  folder?: string | null,
+): Promise<FileDocument> {
+  return invoke<FileDocument>("create_drawing", {
+    title,
+    ...(folder ? { folder } : {}),
+  });
+}
+
+export function listDrawingFolders(): Promise<string[]> {
+  return invoke<string[]>("list_drawing_folders");
+}
+
+export function createDrawingFolder(folder: string | null): Promise<string> {
+  return invoke<string>("create_drawing_folder", { folder });
+}
+
+export function renameDrawingFolder(
+  oldFolder: string,
+  newFolder: string,
+): Promise<void> {
+  return invoke<void>("rename_drawing_folder", { oldFolder, newFolder });
+}
+
+export function deleteDrawingFolder(folder: string): Promise<void> {
+  return invoke<void>("delete_drawing_folder", { folder });
 }
 
 export function readDrawing(path: string): Promise<FileDocument> {
@@ -71,8 +96,33 @@ export function listCanvases(): Promise<FileSummary[]> {
   return invoke<FileSummary[]>("list_canvases");
 }
 
-export function createCanvas(title: string): Promise<FileDocument> {
-  return invoke<FileDocument>("create_canvas", { title });
+export function createCanvas(
+  title: string,
+  folder?: string | null,
+): Promise<FileDocument> {
+  return invoke<FileDocument>("create_canvas", {
+    title,
+    ...(folder ? { folder } : {}),
+  });
+}
+
+export function listCanvasFolders(): Promise<string[]> {
+  return invoke<string[]>("list_canvas_folders");
+}
+
+export function createCanvasFolder(folder: string | null): Promise<string> {
+  return invoke<string>("create_canvas_folder", { folder });
+}
+
+export function renameCanvasFolder(
+  oldFolder: string,
+  newFolder: string,
+): Promise<void> {
+  return invoke<void>("rename_canvas_folder", { oldFolder, newFolder });
+}
+
+export function deleteCanvasFolder(folder: string): Promise<void> {
+  return invoke<void>("delete_canvas_folder", { folder });
 }
 
 export function readCanvas(path: string): Promise<FileDocument> {
@@ -109,6 +159,10 @@ export const drawingsApi = {
   saveDrawing,
   deleteDrawing,
   renameDrawing,
+  listFolders: listDrawingFolders,
+  createFolder: createDrawingFolder,
+  renameFolder: renameDrawingFolder,
+  deleteFolder: deleteDrawingFolder,
 };
 
 export const canvasesApi = {
@@ -118,7 +172,27 @@ export const canvasesApi = {
   saveCanvas,
   deleteCanvas,
   renameCanvas,
+  listFolders: listCanvasFolders,
+  createFolder: createCanvasFolder,
+  renameFolder: renameCanvasFolder,
+  deleteFolder: deleteCanvasFolder,
 };
+
+export function moveDocumentToFolder(
+  currentPath: string,
+  destinationFolder: string,
+  rootDir: "drawings" | "canvases",
+): string {
+  const filename = currentPath.split("/").filter(Boolean).at(-1) ?? currentPath;
+  const cleaned = destinationFolder.trim().replace(/^\/+|\/+$/g, "");
+  if (!cleaned || cleaned === rootDir) {
+    return `${rootDir}/${filename}`;
+  }
+  const normalizedFolder = cleaned.startsWith(`${rootDir}/`)
+    ? cleaned
+    : `${rootDir}/${cleaned}`;
+  return `${normalizedFolder}/${filename}`;
+}
 
 const DOCUMENT_ERROR_KEYS: Record<string, string> = {
   content_conflict: "contentConflict",

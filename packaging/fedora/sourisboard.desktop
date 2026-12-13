@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=SourisBoard
+GenericName=Local Workspace
+GenericName[es]=Espacio de trabajo local
+Comment=Local-first Markdown notes, Excalidraw drawings, and canvases
+Comment[es]=Notas Markdown locales, dibujos Excalidraw y lienzos
+Exec=sourisboard %U
+Icon=sourisboard
+Terminal=false
+Categories=Office;
+Keywords=markdown;notes;excalidraw;canvas;whiteboard;
+StartupWMClass=sourisboard
+StartupNotify=true

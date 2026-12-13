@@ -50,7 +50,7 @@ for (const theme of themes) {
       await expect(
         page.getByRole("heading", {
           level: 1,
-          name: "Think, write, and draw without leaving home",
+          name: "SourisBoard",
         }),
       ).toBeVisible();
 

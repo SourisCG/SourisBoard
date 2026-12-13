@@ -117,10 +117,10 @@ Ejecuta desde la raíz del repositorio.
 | `pnpm build`                                                     | Comprobar tipos y crear la compilación de producción del frontend.         | Pasa.                                                             |
 | `pnpm lint`                                                      | Ejecutar ESLint y Stylelint.                                               | Pasa.                                                             |
 | `pnpm typecheck`                                                 | Ejecutar TypeScript sin emitir archivos.                                   | Pasa.                                                             |
-| `pnpm test`                                                      | Ejecutar la suite de Vitest una vez.                                       | Pasa; 367 pruebas y 1 fallo esperado en 34 archivos.              |
+| `pnpm test`                                                      | Ejecutar la suite de Vitest una vez.                                       | Pasa; 602 pruebas en 55 archivos.              |
 | `pnpm test:watch`                                                | Ejecutar Vitest en modo vigilancia.                                        | Comando de desarrollo.                                            |
 | `pnpm test:coverage`                                             | Ejecutar Vitest con cobertura V8.                                          | Comando de desarrollo.                                            |
-| `cargo test --workspace --locked`                                | Ejecutar todas las pruebas de Rust.                                        | Pasa; 352 pruebas.                                                |
+| `cargo test --workspace --locked`                                | Ejecutar todas las pruebas de Rust.                                        | Pasa; 503 pruebas.                                                |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Lintar el workspace de Rust.                                               | Pasa limpio en la CI.                                             |
 | `cargo fmt --all -- --check`                                     | Comprobar el formato de Rust.                                              | Pasa en la CI.                                                    |
 | `pnpm i18n:check`                                                | Comprobar la paridad de claves inglés/español.                             | Pasa.                                                             |
@@ -128,7 +128,7 @@ Ejecuta desde la raíz del repositorio.
 | `pnpm --dir share typecheck`                                     | Comprobar tipos de la página para compartir.                               | Pasa.                                                             |
 | `pnpm --dir share build`                                         | Compilar la página estática.                                               | Escribe `share/dist`; los avisos de chunks grandes son esperados. |
 | `pnpm --dir infra/cloudflare typecheck`                          | Comprobar tipos del Worker.                                                | Pasa.                                                             |
-| `pnpm --dir infra/cloudflare test`                               | Ejecutar las pruebas del protocolo del Worker.                             | Pasa; 22 pruebas.                                                 |
+| `pnpm --dir infra/cloudflare test`                               | Ejecutar las pruebas del protocolo del Worker.                             | Pasa; 46 pruebas.                                                 |
 | `cargo deny check advisories bans licenses sources`              | Ejecutar la política de dependencias si `cargo-deny` está instalado.       | La CI ejecuta la acción equivalente.                              |
 
 Si un comando falla, informa del primer error en lugar de ocultarlo. No añadas fallos nuevos.

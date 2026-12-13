@@ -21,6 +21,17 @@
   font-size: var(--text-sm);
 }
 
+.sectionPane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.sectionPaneHidden {
+  display: none;
+}
+
 .bootSpinner {
   width: 22px;
   height: 22px;

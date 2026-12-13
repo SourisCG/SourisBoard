@@ -122,7 +122,7 @@ pnpm i18n:check
 pnpm docs:check
 ```
 
-Expected: ESLint, Stylelint, TypeScript, Vitest, the Rust workspace tests, Clippy, locale parity, and documentation parity all pass. The current suites contain 367 passing frontend tests plus 1 expected failure, 352 Rust tests, and 22 Worker protocol tests. See [Testing](testing.md) for details.
+Expected: ESLint, Stylelint, TypeScript, Vitest, the Rust workspace tests, Clippy, locale parity, and documentation parity all pass. The current suites contain 602 frontend tests, 503 Rust tests, and 46 Worker protocol tests, plus Playwright end-to-end, accessibility, and visual regression coverage. See [Testing](testing.md) for details.
 
 Additional builds:
 

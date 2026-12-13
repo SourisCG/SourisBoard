@@ -14,6 +14,7 @@ pub(crate) const IO_ERROR: &str = "io_error";
 pub(crate) const SYNC_INCOMPLETE: &str = "sync_incomplete";
 pub(crate) const MASS_DELETION_BLOCKED: &str = "mass_deletion_blocked";
 pub(crate) const DOWNLOAD_TOO_LARGE: &str = "download_too_large";
+pub(crate) const VAULT_SYNC_NOT_ENABLED: &str = "vault_sync_not_enabled";
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{code}: {message}")]

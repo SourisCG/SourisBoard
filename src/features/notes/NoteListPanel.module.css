@@ -124,6 +124,12 @@
   min-height: 0;
 }
 
+.rootDragOver {
+  outline: 1px dashed var(--action);
+  outline-offset: -2px;
+  background: var(--action-soft);
+}
+
 .list {
   display: flex;
   flex-direction: column;

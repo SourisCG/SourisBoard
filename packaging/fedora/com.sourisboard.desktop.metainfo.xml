@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.sourisboard.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer>
+    <name>SourisBoard Contributors</name>
+    <id>com.sourisboard</id>
+  </developer>
+  <name>SourisBoard</name>
+  <summary>Local-first Markdown notes, Excalidraw drawings, and canvases</summary>
+  <summary xml:lang="es">Notas Markdown locales, dibujos Excalidraw y lienzos</summary>
+  <description>
+    <p>
+      SourisBoard is a local-first desktop workspace that stores your Markdown notes,
+      Excalidraw drawings, and visual canvases in plain folders on your disk, with optional
+      live drawing collaboration and per-vault Google Drive sync.
+    </p>
+    <p xml:lang="es">
+      SourisBoard es un espacio de trabajo local que guarda tus notas Markdown, dibujos
+      de Excalidraw y lienzos visuales en carpetas reales de tu disco, con colaboración en
+      vivo y sincronización opcional por vault con Google Drive.
+    </p>
+  </description>
+  <launchable type="desktop-id">sourisboard.desktop</launchable>
+  <url type="homepage">https://github.com/SourisCG/SourisBoard</url>
+  <url type="bugtracker">https://github.com/SourisCG/SourisBoard/issues</url>
+  <releases>
+    <release version="1.0.0" date="2026-12-13"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

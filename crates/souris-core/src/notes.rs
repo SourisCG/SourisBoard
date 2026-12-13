@@ -18,7 +18,6 @@ use unicode_normalization::UnicodeNormalization;
 use walkdir::WalkDir;
 
 use crate::fsutil;
-use crate::markdown::parse_note;
 
 /// Default directory for newly created notes.
 pub const NOTES_DIR: &str = "notes";
@@ -625,7 +624,7 @@ impl NoteService {
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let title = parse_note(&stem, &content).title;
+            let title = crate::markdown::display_title_from_note(&stem, &content);
             let metadata = fs::metadata(path).map_err(|error| map_io(error, path))?;
 
             notes.push(NoteSummary {
@@ -1376,8 +1375,23 @@ mod tests {
 
         let paths: Vec<_> = notes.iter().map(|note| note.path.as_str()).collect();
         assert_eq!(paths, vec!["notes/nested/alpha.md", "notes/zeta.md"]);
-        assert_eq!(notes[0].title, "Alpha");
-        assert_eq!(notes[1].title, "Zeta");
+        assert_eq!(notes[0].title, "alpha");
+        assert_eq!(notes[1].title, "zeta");
+    }
+
+    #[test]
+    fn list_notes_keeps_filename_title_over_body_h1() {
+        let (dir, service) = service();
+        fs::create_dir_all(dir.path().join("notes/Diciembre")).unwrap();
+        fs::write(
+            dir.path().join("notes/Diciembre/12 12 26.md"),
+            "# Genuinamente espero seguir esto mas que el diario fisico\n\nContenido.\n",
+        )
+        .unwrap();
+
+        let notes = service.list_notes().unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].title, "12 12 26");
     }
 
     #[test]

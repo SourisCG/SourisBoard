@@ -1,24 +1,48 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TitleBar } from "@/shared/layout/TitleBar";
 import { Sidebar } from "@/shared/layout/Sidebar";
 import type { SidebarSection } from "@/shared/layout/Sidebar";
 import { SettingsDialog } from "@/shared/layout/SettingsDialog";
+import { VaultsDialog } from "@/shared/layout/VaultsDialog";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { Onboarding } from "@/features/onboarding/Onboarding";
 import { Workspace } from "@/features/notes/Workspace";
-import {
-  DrawingsWorkspace,
-  type DocumentWorkspaceHandle,
-} from "@/features/drawings/DrawingsWorkspace";
-import { CanvasWorkspace } from "@/features/canvas/CanvasWorkspace";
-import { DriveWorkspace } from "@/features/drive/DriveWorkspace";
-import { GraphWorkspace } from "@/features/graph/GraphWorkspace";
-import { UiLab } from "@/features/onboarding/UiLab";
-import { Collections } from "@/features/collections/Collections";
+import type { DocumentWorkspaceHandle } from "@/features/drawings/DrawingsWorkspace";
 import { CommandPalette } from "@/shared/layout/CommandPalette";
+
+const DrawingsWorkspace = lazy(() =>
+  import("@/features/drawings/DrawingsWorkspace").then((mod) => ({
+    default: mod.DrawingsWorkspace,
+  })),
+);
+const CanvasWorkspace = lazy(() =>
+  import("@/features/canvas/CanvasWorkspace").then((mod) => ({
+    default: mod.CanvasWorkspace,
+  })),
+);
+const DriveWorkspace = lazy(() =>
+  import("@/features/drive/DriveWorkspace").then((mod) => ({
+    default: mod.DriveWorkspace,
+  })),
+);
+const GraphWorkspace = lazy(() =>
+  import("@/features/graph/GraphWorkspace").then((mod) => ({
+    default: mod.GraphWorkspace,
+  })),
+);
+const UiLab = lazy(() =>
+  import("@/features/onboarding/UiLab").then((mod) => ({
+    default: mod.UiLab,
+  })),
+);
+const Collections = lazy(() =>
+  import("@/features/collections/Collections").then((mod) => ({
+    default: mod.Collections,
+  })),
+);
 import {
   canvasesApi,
   drawingsApi,
@@ -96,9 +120,11 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successKey, setSuccessKey] = useState<string | null>(null);
-  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<VaultSummary | null>(null);
+  const [vaultsOpen, setVaultsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [section, setSection] = useState<SidebarSection>("notes");
+  const [mountedSections, setMountedSections] = useState<SidebarSection[]>(["notes"]);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [driveStatus, setDriveStatus] = useState<DriveStatus | null>(null);
   const isNarrow = useMediaQuery("(max-width: 900px)");
@@ -129,6 +155,31 @@ export function App() {
   const pendingNewDrawingRef = useRef(false);
   const pendingNewCanvasRef = useRef(false);
   const pendingSearchRef = useRef(false);
+  const mountedSectionsRef = useRef(mountedSections);
+  mountedSectionsRef.current = mountedSections;
+
+  useEffect(() => {
+    setMountedSections(["notes"]);
+  }, [activeVault?.id, activeVault?.path]);
+
+  useEffect(() => {
+    if (section !== "notes" && section !== "drawings" && section !== "canvases") {
+      return;
+    }
+    const alreadyMounted = mountedSectionsRef.current.includes(section);
+    if (!alreadyMounted) {
+      setMountedSections((prev) =>
+        prev.includes(section) ? prev : [...prev, section],
+      );
+      return;
+    }
+    if (section === "drawings" || section === "canvases") {
+      const id = window.requestAnimationFrame(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+  }, [section]);
 
   useEffect(() => {
     if (!isTauri || isLab) {
@@ -446,14 +497,21 @@ export function App() {
     if (!activeVault || busyRef.current) {
       return;
     }
-    setRemoveOpen(true);
+    setRemoveTarget(activeVault);
   }, [activeVault]);
 
-  const handleConfirmRemove = useCallback(() => {
-    if (!activeVault) {
+  const handleRequestRemoveVault = useCallback((target: VaultSummary) => {
+    if (busyRef.current) {
       return;
     }
-    const id = activeVault.id;
+    setRemoveTarget(target);
+  }, []);
+
+  const handleConfirmRemove = useCallback(() => {
+    if (!removeTarget) {
+      return;
+    }
+    const id = removeTarget.id;
     void (async () => {
       const result = await runVaultAction(
         async () => {
@@ -463,12 +521,14 @@ export function App() {
         { successKey: "vault.removed", notifyOnCancel: true },
       );
       if (result.ok) {
-        setRemoveOpen(false);
-        setActiveVault(null);
+        setRemoveTarget(null);
+        if (activeVault?.id === id) {
+          setActiveVault(null);
+        }
         setVaults((current) => current.filter((item) => item.id !== id));
       }
     })();
-  }, [activeVault, runVaultAction]);
+  }, [activeVault?.id, removeTarget, runVaultAction]);
 
   const handleCloseVault = useCallback(() => {
     if (!activeVault) {
@@ -653,6 +713,8 @@ export function App() {
         vaultName={activeVault?.name}
         sidebarHidden={Boolean(activeVault) && sidebarHidden}
         onToggleSidebar={() => setSidebarHidden(false)}
+        onOpenVaults={!isLab && !booting ? () => setVaultsOpen(true) : undefined}
+        vaultCount={vaults.length}
       />
       {noticeVisible ? (
         <div
@@ -682,7 +744,16 @@ export function App() {
       ) : null}
       <div className={styles.body}>
         {isLab ? (
-          <UiLab />
+          <Suspense
+            fallback={
+              <main className={styles.boot} role="status" aria-live="polite">
+                <LoaderCircle className={styles.bootSpinner} aria-hidden="true" />
+                <span>{t("common.loading")}</span>
+              </main>
+            }
+          >
+            <UiLab />
+          </Suspense>
         ) : booting ? (
           <main className={styles.boot} role="status" aria-live="polite">
             <LoaderCircle className={styles.bootSpinner} aria-hidden="true" />
@@ -710,53 +781,112 @@ export function App() {
               onMoveVault={handleMoveVault}
               onRemoveVault={handleRequestRemove}
               onCloseVault={handleCloseVault}
+              onOpenVaults={() => setVaultsOpen(true)}
             />
-            {section === "drawings" ? (
-              <DrawingsWorkspace
-                key={`${activeVault.id}:${activeVault.path}`}
-                ref={drawingsRef}
-                vault={activeVault}
-                openRequest={drawingOpenRequest}
-                newDrawingRequest={newDrawingRequest}
-                openListRequest={listPanelRequest}
-                onOpenSettings={() => setSettingsOpen(true)}
-              />
-            ) : section === "canvases" ? (
-              <CanvasWorkspace
-                key={`${activeVault.id}:${activeVault.path}`}
-                ref={canvasesRef}
-                vault={activeVault}
-                openRequest={canvasOpenRequest}
-                newCanvasRequest={newCanvasRequest}
-                openListRequest={listPanelRequest}
-                onOpenNote={handleOpenNoteFromCanvas}
-                onOpenDrawing={handleOpenDrawingFromCanvas}
-              />
-            ) : section === "drive" ? (
-              <DriveWorkspace key={`${activeVault.id}:${activeVault.path}`} />
-            ) : section === "graph" ? (
-              <GraphWorkspace
-                key={`${activeVault.id}:${activeVault.path}`}
-                vault={activeVault}
-                onOpenNote={handleOpenNoteFromCanvas}
-              />
-            ) : section === "favorites" || section === "tags" ? (
-              <Collections
-                vault={activeVault}
-                section={section}
-                onOpenNote={handleOpenNoteFromCanvas}
-              />
-            ) : (
-              <Workspace
-                key={`${activeVault.id}:${activeVault.path}`}
-                ref={notesRef}
-                vault={activeVault}
-                newNoteRequest={newNoteRequest}
-                searchRequest={searchRequest}
-                openNoteRequest={noteOpenRequest}
-                openListRequest={listPanelRequest}
-              />
-            )}
+            {mountedSections.includes("notes") ? (
+              <div
+                className={cx(
+                  styles.sectionPane,
+                  section !== "notes" && styles.sectionPaneHidden,
+                )}
+              >
+                <Workspace
+                  key={`${activeVault.id}:${activeVault.path}`}
+                  ref={notesRef}
+                  vault={activeVault}
+                  active={section === "notes"}
+                  newNoteRequest={newNoteRequest}
+                  searchRequest={searchRequest}
+                  openNoteRequest={noteOpenRequest}
+                  openListRequest={listPanelRequest}
+                />
+              </div>
+            ) : null}
+            {mountedSections.includes("drawings") ? (
+              <div
+                className={cx(
+                  styles.sectionPane,
+                  section !== "drawings" && styles.sectionPaneHidden,
+                )}
+              >
+                <Suspense
+                  fallback={
+                    <main className={styles.boot} role="status" aria-live="polite">
+                      <LoaderCircle className={styles.bootSpinner} aria-hidden="true" />
+                      <span>{t("common.loading")}</span>
+                    </main>
+                  }
+                >
+                  <DrawingsWorkspace
+                    key={`${activeVault.id}:${activeVault.path}`}
+                    ref={drawingsRef}
+                    vault={activeVault}
+                    active={section === "drawings"}
+                    openRequest={drawingOpenRequest}
+                    newDrawingRequest={newDrawingRequest}
+                    openListRequest={listPanelRequest}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
+            {mountedSections.includes("canvases") ? (
+              <div
+                className={cx(
+                  styles.sectionPane,
+                  section !== "canvases" && styles.sectionPaneHidden,
+                )}
+              >
+                <Suspense
+                  fallback={
+                    <main className={styles.boot} role="status" aria-live="polite">
+                      <LoaderCircle className={styles.bootSpinner} aria-hidden="true" />
+                      <span>{t("common.loading")}</span>
+                    </main>
+                  }
+                >
+                  <CanvasWorkspace
+                    key={`${activeVault.id}:${activeVault.path}`}
+                    ref={canvasesRef}
+                    vault={activeVault}
+                    active={section === "canvases"}
+                    openRequest={canvasOpenRequest}
+                    newCanvasRequest={newCanvasRequest}
+                    openListRequest={listPanelRequest}
+                    onOpenNote={handleOpenNoteFromCanvas}
+                    onOpenDrawing={handleOpenDrawingFromCanvas}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
+            {section !== "notes" &&
+            section !== "drawings" &&
+            section !== "canvases" ? (
+              <Suspense
+                fallback={
+                  <main className={styles.boot} role="status" aria-live="polite">
+                    <LoaderCircle className={styles.bootSpinner} aria-hidden="true" />
+                    <span>{t("common.loading")}</span>
+                  </main>
+                }
+              >
+                {section === "drive" ? (
+                  <DriveWorkspace key={`${activeVault.id}:${activeVault.path}`} />
+                ) : section === "graph" ? (
+                  <GraphWorkspace
+                    key={`${activeVault.id}:${activeVault.path}`}
+                    vault={activeVault}
+                    onOpenNote={handleOpenNoteFromCanvas}
+                  />
+                ) : (
+                  <Collections
+                    vault={activeVault}
+                    section={section}
+                    onOpenNote={handleOpenNoteFromCanvas}
+                  />
+                )}
+              </Suspense>
+            ) : null}
           </>
         ) : (
           <Onboarding
@@ -768,26 +898,30 @@ export function App() {
             onCreateCustom={handleCreateCustom}
             onOpenExisting={handleOpenExisting}
             onOpenVault={handleOpenVault}
+            onOpenVaults={() => setVaultsOpen(true)}
+            onRemoveVault={handleRequestRemoveVault}
           />
         )}
       </div>
       <Dialog
-        open={removeOpen && Boolean(activeVault)}
+        open={Boolean(removeTarget)}
         onOpenChange={(open) => {
           if (!open && busy) {
             return;
           }
-          setRemoveOpen(open);
+          if (!open) {
+            setRemoveTarget(null);
+          }
         }}
         title={t("vault.removeTitle")}
         description={t("vault.removeDescription", {
-          name: activeVault?.name ?? "",
+          name: removeTarget?.name ?? "",
         })}
         footer={
           <>
             <Button
               variant="ghost"
-              onClick={() => setRemoveOpen(false)}
+              onClick={() => setRemoveTarget(null)}
               disabled={busy}
             >
               {t("common.cancel")}
@@ -803,6 +937,19 @@ export function App() {
         onOpenChange={setSettingsOpen}
         theme={preference}
         onThemeChange={setPreference}
+      />
+      <VaultsDialog
+        open={vaultsOpen}
+        onOpenChange={setVaultsOpen}
+        vaults={vaults}
+        activeVaultId={activeVault?.id ?? null}
+        defaultPath={defaultPath}
+        busy={busy}
+        onOpenVault={handleOpenVault}
+        onCreateDefault={handleCreateDefault}
+        onCreateCustom={handleCreateCustom}
+        onOpenExisting={handleOpenExisting}
+        onRemoveVault={handleRequestRemoveVault}
       />
       <CommandPalette
         open={paletteOpen}

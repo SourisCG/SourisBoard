@@ -38,8 +38,23 @@ pub(crate) trait BrowserOpener: Send + Sync {
 
 pub(crate) struct SystemBrowserOpener;
 
+pub(crate) fn validate_browser_url(raw_url: &str) -> Result<(), String> {
+    let parsed = Url::parse(raw_url).map_err(|error| error.to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("OAuth URL must use https".to_owned());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("OAuth URL must not contain credentials".to_owned());
+    }
+    if parsed.host_str() != Some("accounts.google.com") {
+        return Err("OAuth URL host is not allowed".to_owned());
+    }
+    Ok(())
+}
+
 impl BrowserOpener for SystemBrowserOpener {
     fn open(&self, url: &str) -> Result<(), String> {
+        validate_browser_url(url)?;
         open::that(url).map_err(|error| error.to_string())
     }
 }
@@ -714,5 +729,18 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         response
+    }
+
+    #[test]
+    fn validate_browser_url_allows_only_google_https_oauth() {
+        assert!(
+            validate_browser_url("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc")
+                .is_ok()
+        );
+        assert!(validate_browser_url("http://accounts.google.com/o/oauth2/v2/auth").is_err());
+        assert!(validate_browser_url("https://evil.example/o/oauth2/v2/auth").is_err());
+        assert!(validate_browser_url("javascript:alert(1)").is_err());
+        assert!(validate_browser_url("file:///etc/passwd").is_err());
+        assert!(validate_browser_url("https://user@accounts.google.com/o/oauth2/v2/auth").is_err());
     }
 }

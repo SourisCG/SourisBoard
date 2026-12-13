@@ -152,7 +152,7 @@ describe("App", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Think, write, and draw without leaving home",
+        name: "SourisBoard",
       }),
     ).toBeInTheDocument();
     expect(
@@ -278,7 +278,7 @@ describe("App", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Think, write, and draw without leaving home",
+        name: "SourisBoard",
       }),
     ).toBeInTheDocument();
   });
@@ -510,12 +510,12 @@ describe("App", () => {
     });
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "UI Lab" }),
+      await screen.findByRole("heading", { level: 1, name: "UI Lab" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", {
         level: 1,
-        name: "Think, write, and draw without leaving home",
+        name: "SourisBoard",
       }),
     ).not.toBeInTheDocument();
   });

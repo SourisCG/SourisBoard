@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use souris_core::{normalize_note_text, parse_note, Backlink, NoteFile, NoteService};
+use souris_core::{
+    display_title_from_note, normalize_note_text, parse_note, Backlink, NoteFile, NoteService,
+};
 use tauri::State;
 
 use crate::dto::{
@@ -17,7 +19,7 @@ fn note_stem(path: &str) -> String {
 }
 
 fn note_title_from_content(path: &str, content: &str) -> String {
-    parse_note(&note_stem(path), content).title
+    display_title_from_note(&note_stem(path), content)
 }
 
 pub(crate) fn note_file_dto(file: NoteFile) -> NoteFileDto {
@@ -50,9 +52,11 @@ pub(crate) fn create_note_in(
         .index
         .upsert_note(&file.path, &parsed, &file.hash, file.mtime)
         .map_err(index_error)?;
+    active.mark_self_saved(&file.path);
+    let display_title = note_title_from_content(&file.path, &file.content);
     Ok(NoteFileDto {
         path: file.path,
-        title: parsed.title,
+        title: display_title,
         content: file.content,
         hash: file.hash,
         mtime: file.mtime,
@@ -80,6 +84,7 @@ fn save_note_in(
         .index
         .upsert_note(&result.path, &parsed, &result.hash, result.mtime)
         .map_err(index_error)?;
+    active.mark_self_saved(&result.path);
     Ok(SaveResultDto::from(result))
 }
 
@@ -146,9 +151,12 @@ fn rename_note_in(
         .index
         .rename_note(old_path, &file.path, &parsed, &file.hash, file.mtime)
         .map_err(index_error)?;
+    active.mark_self_saved(old_path);
+    active.mark_self_saved(&file.path);
+    let display_title = note_title_from_content(&file.path, &file.content);
     Ok(NoteFileDto {
         path: file.path,
-        title: parsed.title,
+        title: display_title,
         content: file.content,
         hash: file.hash,
         mtime: file.mtime,
@@ -471,7 +479,7 @@ mod tests {
         let mut active = active_vault(&config, create_vault(&dir, "Notes Test"));
 
         let created = create_note_in(&mut active, Some("notes/ideas"), "New Idea").unwrap();
-        assert_eq!(created.title, "New Idea");
+        assert_eq!(created.title, "new-idea");
         assert_eq!(list_notes_from(&mut active).unwrap().len(), 1);
         assert_eq!(search_notes_in(&mut active, "idea", 10).unwrap().len(), 1);
 

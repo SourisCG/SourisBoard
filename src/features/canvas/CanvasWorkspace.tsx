@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import "@xyflow/react/dist/style.css";
 import {
   AlertTriangle,
   Copy,
@@ -52,6 +53,7 @@ import {
   documentPathForTitle,
   drawingsApi,
   canvasesApi,
+  moveDocumentToFolder,
   type FileDocument,
   type FileSummary,
   type OpenDocumentRequest,
@@ -161,7 +163,7 @@ function changedNodes(changes: NodeChangeset<CanvasFlowNode>): boolean {
         change.type === "add" ||
         change.type === "remove" ||
         change.type === "replace" ||
-        change.type === "position",
+        (change.type === "position" && change.dragging !== true),
     );
 }
 
@@ -176,6 +178,7 @@ function changedEdges(changes: EdgeChangeset<Edge>): boolean {
 
 export interface CanvasWorkspaceProps {
   vault: VaultSummary;
+  active?: boolean;
   openRequest?: OpenDocumentRequest | null;
   newCanvasRequest?: number;
   openListRequest?: number;
@@ -187,7 +190,15 @@ export const CanvasWorkspace = forwardRef<
   DocumentWorkspaceHandle,
   CanvasWorkspaceProps
 >(function CanvasWorkspace(
-  { vault, openRequest, newCanvasRequest, openListRequest, onOpenNote, onOpenDrawing },
+  {
+    vault,
+    active = true,
+    openRequest,
+    newCanvasRequest,
+    openListRequest,
+    onOpenNote,
+    onOpenDrawing,
+  },
   ref,
 ) {
   const { t } = useTranslation();
@@ -217,6 +228,8 @@ export const CanvasWorkspace = forwardRef<
   }>({ nodes: new Set(), edges: new Set() });
 
   const [canvases, setCanvases] = useState<FileSummary[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [createFolderTarget, setCreateFolderTarget] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -238,9 +251,10 @@ export const CanvasWorkspace = forwardRef<
   } | null>(null);
   const [paletteNotes, setPaletteNotes] = useState<FileSummary[]>([]);
   const [paletteDrawings, setPaletteDrawings] = useState<FileSummary[]>([]);
-  const [paletteLoading, setPaletteLoading] = useState(true);
+  const [paletteLoading, setPaletteLoading] = useState(false);
   const [paletteError, setPaletteError] = useState<string | null>(null);
   const [paletteNonce, setPaletteNonce] = useState(0);
+  const dirtyVersionRef = useRef(0);
   const [hasSelection, setHasSelection] = useState(false);
   const [contextMenu, setContextMenu] = useState<
     | { kind: "node"; x: number; y: number; nodeId: string }
@@ -270,8 +284,14 @@ export const CanvasWorkspace = forwardRef<
     setListLoading(true);
     setListError(null);
     try {
-      const list = await canvasesApi.listCanvases();
+      const [list, folderList] = await Promise.all([
+        canvasesApi.listCanvases(),
+        typeof canvasesApi.listFolders === "function"
+          ? canvasesApi.listFolders().catch(() => [] as string[])
+          : Promise.resolve([] as string[]),
+      ]);
       setCanvases(list);
+      setFolders(folderList);
     } catch (cause) {
       const key = documentErrorKey(cause);
       setListError(key === "notTauri" ? null : key);
@@ -285,6 +305,9 @@ export const CanvasWorkspace = forwardRef<
   }, [loadCanvases]);
 
   useEffect(() => {
+    if (!paletteOpen) {
+      return;
+    }
     let cancelled = false;
     setPaletteLoading(true);
     setPaletteError(null);
@@ -312,7 +335,7 @@ export const CanvasWorkspace = forwardRef<
     return () => {
       cancelled = true;
     };
-  }, [paletteNonce]);
+  }, [paletteOpen, paletteNonce]);
 
   const applyCanvas = useCallback(
     async (document: FileDocument, title?: string): Promise<boolean> => {
@@ -359,6 +382,7 @@ export const CanvasWorkspace = forwardRef<
       const nextEdges = parsed.edges.map(toFlowEdge);
       nodesRef.current = nextNodes;
       edgesRef.current = nextEdges;
+      dirtyVersionRef.current = 0;
       setNodes(nextNodes);
       setEdges(nextEdges);
       setSceneError(null);
@@ -378,6 +402,7 @@ export const CanvasWorkspace = forwardRef<
 
       setSaveStatus("saving");
       setSaveErrorKey(null);
+      const saveVersion = dirtyVersionRef.current;
 
       try {
         const content = await serializeCanvasSceneAsync(
@@ -402,11 +427,7 @@ export const CanvasWorkspace = forwardRef<
           ),
         );
 
-        const latest = await serializeCanvasSceneAsync(
-          nodesRef.current.map(toNodeRecord),
-          edgesRef.current.map(toEdgeRecord),
-        );
-        if (latest === content) {
+        if (dirtyVersionRef.current === saveVersion) {
           dirtyRef.current = false;
           setSaveStatus("saved");
         } else {
@@ -488,9 +509,10 @@ export const CanvasWorkspace = forwardRef<
   }, [enqueueSave]);
 
   const markDirty = useCallback(() => {
+    dirtyVersionRef.current += 1;
     dirtyRef.current = true;
-    setSaveStatus("unsaved");
-    setSaveErrorKey(null);
+    setSaveStatus((prev) => (prev === "unsaved" ? prev : "unsaved"));
+    setSaveErrorKey((prev) => (prev === null ? prev : null));
     clearSaveTimer();
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
@@ -853,7 +875,10 @@ export const CanvasWorkspace = forwardRef<
 
   const handleCreate = useCallback(
     async (title: string) => {
-      const created = await canvasesApi.createCanvas(title);
+      const created = createFolderTarget
+        ? await canvasesApi.createCanvas(title, createFolderTarget)
+        : await canvasesApi.createCanvas(title);
+      setCreateFolderTarget(null);
       const resolvedTitle = created.title?.trim() || title;
       const summary: FileSummary = {
         path: created.path,
@@ -870,7 +895,84 @@ export const CanvasWorkspace = forwardRef<
         setListPanelOpen(false);
       }
     },
-    [applyCanvas, isMobile],
+    [applyCanvas, createFolderTarget, isMobile],
+  );
+
+  const handleCreateFolder = useCallback(
+    async (folder: string) => {
+      await canvasesApi.createFolder(folder);
+      await loadCanvases();
+    },
+    [loadCanvases],
+  );
+
+  const handleRenameFolder = useCallback(
+    async (oldFolder: string, newFolder: string) => {
+      await canvasesApi.renameFolder(oldFolder, newFolder);
+      const oldPrefix = `${oldFolder}/`;
+      const normalizedNew = newFolder.startsWith("canvases/")
+        ? newFolder
+        : `canvases/${newFolder}`;
+      if (activeCanvasRef.current?.path.startsWith(oldPrefix)) {
+        const nextPath = `${normalizedNew}/${activeCanvasRef.current.path.slice(oldPrefix.length)}`;
+        activeCanvasRef.current = { ...activeCanvasRef.current, path: nextPath };
+        setActiveCanvas((current) =>
+          current ? { ...current, path: nextPath } : current,
+        );
+        setSelectedPath(nextPath);
+      }
+      await loadCanvases();
+    },
+    [loadCanvases],
+  );
+
+  const handleDeleteFolder = useCallback(
+    async (folder: string) => {
+      await canvasesApi.deleteFolder(folder);
+      const prefix = `${folder}/`;
+      if (activeCanvasRef.current?.path.startsWith(prefix)) {
+        activeCanvasRef.current = null;
+        setActiveCanvas(null);
+        setSelectedPath(null);
+        setNodes([]);
+        setEdges([]);
+        setSaveStatus("idle");
+      }
+      await loadCanvases();
+    },
+    [loadCanvases, setEdges, setNodes],
+  );
+
+  const handleMoveCanvas = useCallback(
+    async (oldPath: string, destinationFolder: string) => {
+      const newPath = moveDocumentToFolder(oldPath, destinationFolder, "canvases");
+      if (newPath === oldPath) {
+        return;
+      }
+      if (activeCanvasRef.current?.path === oldPath) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          return;
+        }
+      }
+      const renamed = await canvasesApi.renameCanvas(oldPath, newPath);
+      const resolvedTitle = renamed.title?.trim() || renamed.path;
+      setCanvases((current) =>
+        current
+          .map((item) =>
+            item.path === oldPath
+              ? { path: renamed.path, title: resolvedTitle, mtime: renamed.mtime }
+              : item,
+          )
+          .sort((left, right) => left.path.localeCompare(right.path)),
+      );
+      if (activeCanvasRef.current?.path === oldPath) {
+        activeCanvasRef.current = renamed;
+        setActiveCanvas(renamed);
+        setSelectedPath(renamed.path);
+      }
+    },
+    [enqueueSave],
   );
 
   const handleDelete = useCallback(async () => {
@@ -969,6 +1071,9 @@ export const CanvasWorkspace = forwardRef<
   );
 
   useEffect(() => {
+    if (!active) {
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!canHandleRenameShortcut(event)) {
         return;
@@ -995,7 +1100,7 @@ export const CanvasWorkspace = forwardRef<
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [canvases, selectedPath]);
+  }, [active, canvases, selectedPath]);
 
   const handleManualSave = useCallback(() => {
     void enqueueSave(false);
@@ -1055,6 +1160,9 @@ export const CanvasWorkspace = forwardRef<
   }, [applyCanvas, selectedPath]);
 
   useEffect(() => {
+    if (!active) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       const modifier = event.metaKey || event.ctrlKey;
       if (!modifier || event.altKey) {
@@ -1068,7 +1176,7 @@ export const CanvasWorkspace = forwardRef<
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enqueueSave]);
+  }, [active, enqueueSave]);
 
   const retryPalette = useCallback(() => {
     setPaletteNonce((value) => value + 1);
@@ -1242,6 +1350,7 @@ export const CanvasWorkspace = forwardRef<
             void selectCanvas(path, title);
           }}
           onNew={() => {
+            setCreateFolderTarget(null);
             void requestCreate();
           }}
           onRename={(item) => setRenameTarget(item)}
@@ -1249,6 +1358,24 @@ export const CanvasWorkspace = forwardRef<
             void loadCanvases();
           }}
           open={listPanelOpen}
+          rootDirectory="canvases"
+          folders={folders}
+          onCreateFolder={(folder) => {
+            void handleCreateFolder(folder);
+          }}
+          onNewInFolder={(folder) => {
+            setCreateFolderTarget(folder);
+            setCreateOpen(true);
+          }}
+          onRenameFolder={(oldFolder, newFolder) => {
+            void handleRenameFolder(oldFolder, newFolder);
+          }}
+          onDeleteFolder={(folder) => {
+            void handleDeleteFolder(folder);
+          }}
+          onMoveItem={(path, destinationFolder) => {
+            void handleMoveCanvas(path, destinationFolder);
+          }}
         />
         ) : null}
 
@@ -1593,7 +1720,12 @@ export const CanvasWorkspace = forwardRef<
 
       <CreateDocumentDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next);
+          if (!next) {
+            setCreateFolderTarget(null);
+          }
+        }}
         title={t("canvases.createTitle")}
         description={t("canvases.createDescription")}
         fieldLabel={t("canvases.titleLabel")}

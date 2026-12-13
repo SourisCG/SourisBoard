@@ -1,12 +1,14 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use souris_core::{
-    index_path, registry_path, DocumentError, DocumentKind, FileDocumentService, IndexError,
-    NoteError, NoteService, RegistryError, Vault, VaultError, VaultIndex, VaultRecord,
-    VaultRegistry, REGISTRY_FILE_NAME,
+    index_path, registry_path, AssetError, AssetService, DocumentError, DocumentKind,
+    FileDocumentService, IndexError, NoteError, NoteService, RegistryError, Vault, VaultError,
+    VaultIndex, VaultRecord, VaultRegistry, REGISTRY_FILE_NAME,
 };
 use time::format_description::FormatItem;
 use time::macros::format_description;
@@ -20,13 +22,17 @@ pub(crate) const ERROR_VAULT_NOT_FOUND: &str = "vault_not_found";
 const CORRUPT_REGISTRY_TIMESTAMP_FORMAT: &[FormatItem<'static>] =
     format_description!("[year][month][day]T[hour][minute][second].[subsecond digits:3]Z");
 
+const SELF_SAVE_TTL: Duration = Duration::from_secs(10);
+
 pub(crate) struct ActiveVault {
     pub(crate) vault: Vault,
     pub(crate) notes: NoteService,
     pub(crate) drawings: FileDocumentService,
     pub(crate) canvases: FileDocumentService,
+    pub(crate) assets: AssetService,
     pub(crate) index: VaultIndex,
     pub(crate) summary: VaultSummary,
+    pub(crate) self_saved_notes: HashMap<String, Instant>,
 }
 
 impl ActiveVault {
@@ -41,6 +47,7 @@ impl ActiveVault {
         let notes = NoteService::new(vault.path()).map_err(note_error)?;
         let drawings = FileDocumentService::for_drawings(vault.path()).map_err(document_error)?;
         let canvases = FileDocumentService::for_canvases(vault.path()).map_err(document_error)?;
+        let assets = AssetService::new(vault.path()).map_err(asset_error)?;
         let index_file = index_path(config_dir, vault.id());
         let index = open_or_rebuild_index(vault.path(), &index_file)?;
         Ok(Self {
@@ -48,9 +55,25 @@ impl ActiveVault {
             notes,
             drawings,
             canvases,
+            assets,
             index,
             summary,
+            self_saved_notes: HashMap::new(),
         })
+    }
+
+    pub(crate) fn mark_self_saved(&mut self, relative_path: &str) {
+        let now = Instant::now();
+        self.self_saved_notes
+            .retain(|_, ts| now.duration_since(*ts) < SELF_SAVE_TTL);
+        self.self_saved_notes.insert(relative_path.to_string(), now);
+    }
+
+    pub(crate) fn consume_self_saved(&mut self, relative_path: &str) -> bool {
+        let Some(ts) = self.self_saved_notes.remove(relative_path) else {
+            return false;
+        };
+        ts.elapsed() < SELF_SAVE_TTL
     }
 
     pub(crate) fn summary(&self) -> VaultSummary {
@@ -195,6 +218,10 @@ pub(crate) fn note_error(error: NoteError) -> String {
 }
 
 pub(crate) fn document_error(error: DocumentError) -> String {
+    error.code().to_owned()
+}
+
+pub(crate) fn asset_error(error: AssetError) -> String {
     error.code().to_owned()
 }
 

@@ -50,10 +50,21 @@ function parseAngleToRadians(raw: string): number | null {
   }
 }
 
+const EMPTY_OPS: CanvasFilterOp[] = [];
+const PARSED_FILTER_CACHE = new Map<string, CanvasFilterOp[]>();
+
 export function parseCanvasFilters(filter: string): CanvasFilterOp[] {
+  if (filter === "none" || filter === "") {
+    return EMPTY_OPS;
+  }
+  const cached = PARSED_FILTER_CACHE.get(filter);
+  if (cached) {
+    return cached;
+  }
+
   const trimmed = filter.trim();
   if (!trimmed || trimmed.toLowerCase() === "none") {
-    return [];
+    return EMPTY_OPS;
   }
 
   const ops: CanvasFilterOp[] = [];
@@ -79,6 +90,10 @@ export function parseCanvasFilters(filter: string): CanvasFilterOp[] {
       }
     }
   }
+  if (PARSED_FILTER_CACHE.size >= 64) {
+    PARSED_FILTER_CACHE.clear();
+  }
+  PARSED_FILTER_CACHE.set(filter, ops);
   return ops;
 }
 
@@ -90,59 +105,80 @@ export function applyCanvasFiltersToPixels(
     return;
   }
 
-  for (let i = 0; i < data.length; i += 4) {
-    let r = data[i] ?? 0;
-    let g = data[i + 1] ?? 0;
-    let b = data[i + 2] ?? 0;
+  // Compose all color operations into a single 3x4 affine matrix before looping over pixels.
+  let m00 = 1, m01 = 0, m02 = 0, m03 = 0;
+  let m10 = 0, m11 = 1, m12 = 0, m13 = 0;
+  let m20 = 0, m21 = 0, m22 = 1, m23 = 0;
 
-    for (const op of ops) {
-      if (op.kind === "invert") {
-        const scale = 1 - 2 * op.amount;
-        const offset = 255 * op.amount;
-        r = scale * r + offset;
-        g = scale * g + offset;
-        b = scale * b + offset;
-      } else if (op.kind === "hue-rotate") {
-        const cos = Math.cos(op.radians);
-        const sin = Math.sin(op.radians);
-        const nr =
-          (0.213 + cos * 0.787 - sin * 0.213) * r +
-          (0.715 - cos * 0.715 - sin * 0.715) * g +
-          (0.072 - cos * 0.072 + sin * 0.928) * b;
-        const ng =
-          (0.213 - cos * 0.213 + sin * 0.143) * r +
-          (0.715 + cos * 0.285 + sin * 0.14) * g +
-          (0.072 - cos * 0.072 - sin * 0.283) * b;
-        const nb =
-          (0.213 - cos * 0.213 - sin * 0.787) * r +
-          (0.715 - cos * 0.715 + sin * 0.715) * g +
-          (0.072 + cos * 0.928 + sin * 0.072) * b;
-        r = nr;
-        g = ng;
-        b = nb;
-      } else if (op.kind === "saturate") {
-        const s = op.amount;
-        const nr =
-          (0.213 + 0.787 * s) * r +
-          (0.715 - 0.715 * s) * g +
-          (0.072 - 0.072 * s) * b;
-        const ng =
-          (0.213 - 0.213 * s) * r +
-          (0.715 + 0.285 * s) * g +
-          (0.072 - 0.072 * s) * b;
-        const nb =
-          (0.213 - 0.213 * s) * r +
-          (0.715 - 0.715 * s) * g +
-          (0.072 + 0.928 * s) * b;
-        r = nr;
-        g = ng;
-        b = nb;
-      }
+  const multiplyMatrix = (
+    a00: number, a01: number, a02: number, a03: number,
+    a10: number, a11: number, a12: number, a13: number,
+    a20: number, a21: number, a22: number, a23: number,
+  ) => {
+    const n00 = a00 * m00 + a01 * m10 + a02 * m20;
+    const n01 = a00 * m01 + a01 * m11 + a02 * m21;
+    const n02 = a00 * m02 + a01 * m12 + a02 * m22;
+    const n03 = a00 * m03 + a01 * m13 + a02 * m23 + a03;
+
+    const n10 = a10 * m00 + a11 * m10 + a12 * m20;
+    const n11 = a10 * m01 + a11 * m11 + a12 * m21;
+    const n12 = a10 * m02 + a11 * m12 + a12 * m22;
+    const n13 = a10 * m03 + a11 * m13 + a12 * m23 + a13;
+
+    const n20 = a20 * m00 + a21 * m10 + a22 * m20;
+    const n21 = a20 * m01 + a21 * m11 + a22 * m21;
+    const n22 = a20 * m02 + a21 * m12 + a22 * m22;
+    const n23 = a20 * m03 + a21 * m13 + a22 * m23 + a23;
+
+    m00 = n00; m01 = n01; m02 = n02; m03 = n03;
+    m10 = n10; m11 = n11; m12 = n12; m13 = n13;
+    m20 = n20; m21 = n21; m22 = n22; m23 = n23;
+  };
+
+  for (const op of ops) {
+    if (op.kind === "invert") {
+      const s = 1 - 2 * op.amount;
+      const o = 255 * op.amount;
+      multiplyMatrix(
+        s, 0, 0, o,
+        0, s, 0, o,
+        0, 0, s, o,
+      );
+    } else if (op.kind === "hue-rotate") {
+      const cos = Math.cos(op.radians);
+      const sin = Math.sin(op.radians);
+      multiplyMatrix(
+        0.213 + cos * 0.787 - sin * 0.213,
+        0.715 - cos * 0.715 - sin * 0.715,
+        0.072 - cos * 0.072 + sin * 0.928,
+        0,
+        0.213 - cos * 0.213 + sin * 0.143,
+        0.715 + cos * 0.285 + sin * 0.14,
+        0.072 - cos * 0.072 - sin * 0.283,
+        0,
+        0.213 - cos * 0.213 - sin * 0.787,
+        0.715 - cos * 0.715 + sin * 0.715,
+        0.072 + cos * 0.928 + sin * 0.072,
+        0,
+      );
+    } else if (op.kind === "saturate") {
+      const s = op.amount;
+      multiplyMatrix(
+        0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0,
+        0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0,
+        0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s, 0,
+      );
     }
+  }
 
-    data[i] = clamp(Math.round(r), 0, 255);
-    data[i + 1] = clamp(Math.round(g), 0, 255);
-    data[i + 2] = clamp(Math.round(b), 0, 255);
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i] ?? 0;
+    const g = data[i + 1] ?? 0;
+    const b = data[i + 2] ?? 0;
+
+    data[i] = clamp(Math.round(m00 * r + m01 * g + m02 * b + m03), 0, 255);
+    data[i + 1] = clamp(Math.round(m10 * r + m11 * g + m12 * b + m13), 0, 255);
+    data[i + 2] = clamp(Math.round(m20 * r + m21 * g + m22 * b + m23), 0, 255);
   }
 }
 
@@ -233,12 +269,17 @@ export function installCanvasFilterPolyfill(options?: { force?: boolean }): bool
   const originalSave = proto.save;
   const originalRestore = proto.restore;
 
-  const filterValues = new WeakMap<CanvasRenderingContext2D, string>();
-  const filterStacks = new WeakMap<CanvasRenderingContext2D, string[]>();
+  const FILTER_VALUE_SYM = Symbol("sourisboard-canvas-filter");
+  const FILTER_STACK_SYM = Symbol("sourisboard-canvas-filter-stack");
   const filteredCache = new WeakMap<object, Map<string, HTMLCanvasElement>>();
 
+  type PolyfilledContext = CanvasRenderingContext2D & {
+    [FILTER_VALUE_SYM]?: string;
+    [FILTER_STACK_SYM]?: string[];
+  };
+
   const getFilter = (ctx: CanvasRenderingContext2D): string =>
-    filterValues.get(ctx) ?? "none";
+    (ctx as PolyfilledContext)[FILTER_VALUE_SYM] ?? "none";
 
   Object.defineProperty(proto, "filter", {
     configurable: true,
@@ -248,22 +289,26 @@ export function installCanvasFilterPolyfill(options?: { force?: boolean }): bool
     },
     set(this: CanvasRenderingContext2D, value: string): void {
       const normalized = typeof value === "string" ? value.trim() : "none";
-      filterValues.set(this, normalized || "none");
+      (this as PolyfilledContext)[FILTER_VALUE_SYM] = normalized || "none";
     },
   });
 
   proto.save = function save(this: CanvasRenderingContext2D): void {
-    const stack = filterStacks.get(this) ?? [];
-    stack.push(getFilter(this));
-    filterStacks.set(this, stack);
+    const pCtx = this as PolyfilledContext;
+    let stack = pCtx[FILTER_STACK_SYM];
+    if (!stack) {
+      stack = [];
+      pCtx[FILTER_STACK_SYM] = stack;
+    }
+    stack.push(pCtx[FILTER_VALUE_SYM] ?? "none");
     originalSave.call(this);
   };
 
   proto.restore = function restore(this: CanvasRenderingContext2D): void {
-    const stack = filterStacks.get(this);
-    const previous = stack?.pop();
+    const pCtx = this as PolyfilledContext;
+    const previous = pCtx[FILTER_STACK_SYM]?.pop();
     if (previous !== undefined) {
-      filterValues.set(this, previous);
+      pCtx[FILTER_VALUE_SYM] = previous;
     }
     originalRestore.call(this);
   };
@@ -274,9 +319,13 @@ export function installCanvasFilterPolyfill(options?: { force?: boolean }): bool
     ...rest: number[]
   ): void {
     const filterStr = getFilter(this);
+    if (filterStr === "none") {
+      (originalDrawImage as (...args: unknown[]) => void).call(this, image, ...rest);
+      return;
+    }
     const ops = parseCanvasFilters(filterStr);
     if (ops.length === 0) {
-      Reflect.apply(originalDrawImage, this, [image, ...rest]);
+      (originalDrawImage as (...args: unknown[]) => void).call(this, image, ...rest);
       return;
     }
 

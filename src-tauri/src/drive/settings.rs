@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -41,6 +42,16 @@ pub(crate) struct StoredConflict {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct VaultDriveSync {
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_name: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct DriveSettings {
@@ -62,6 +73,8 @@ pub(crate) struct DriveSettings {
     pub last_sync_at: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<StoredConflict>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub vault_syncs: BTreeMap<String, VaultDriveSync>,
 }
 
 impl DriveSettings {
@@ -119,6 +132,7 @@ impl DriveSettings {
             self.conflicts.clear();
             self.selection = None;
             self.last_sync_at = None;
+            self.vault_syncs.clear();
         }
         same_account.then(|| self.root_folder_id.clone()).flatten()
     }
@@ -132,6 +146,35 @@ impl DriveSettings {
         self.quota_total = None;
         self.last_sync_at = None;
         self.conflicts.clear();
+        self.vault_syncs.clear();
+    }
+
+    pub(crate) fn is_vault_sync_enabled(&self, vault_id: &str) -> bool {
+        self.vault_syncs
+            .get(vault_id)
+            .is_some_and(|entry| entry.enabled)
+    }
+
+    pub(crate) fn vault_folder_id(&self, vault_id: &str) -> Option<&str> {
+        self.vault_syncs
+            .get(vault_id)
+            .and_then(|entry| entry.folder_id.as_deref())
+    }
+
+    pub(crate) fn set_vault_sync(&mut self, vault_id: &str, enabled: bool) {
+        let entry = self.vault_syncs.entry(vault_id.to_owned()).or_default();
+        entry.enabled = enabled;
+    }
+
+    pub(crate) fn set_vault_folder(
+        &mut self,
+        vault_id: &str,
+        folder_id: String,
+        folder_name: String,
+    ) {
+        let entry = self.vault_syncs.entry(vault_id.to_owned()).or_default();
+        entry.folder_id = Some(folder_id);
+        entry.folder_name = Some(folder_name);
     }
 
     pub(crate) fn selection_paths(&self) -> Vec<String> {
@@ -377,6 +420,36 @@ fn sanitize_stored_selection(paths: &[String]) -> Vec<String> {
             .collect()
     } else {
         selected
+    }
+}
+
+pub(crate) fn sanitize_vault_folder_name(name: &str) -> String {
+    let mut cleaned = String::with_capacity(name.len().min(120));
+    let mut last_space = false;
+    for ch in name.trim().chars() {
+        let mapped = if ch == '/' || ch == '\\' || ch.is_control() {
+            '-'
+        } else {
+            ch
+        };
+        if mapped.is_whitespace() {
+            if !last_space {
+                cleaned.push(' ');
+                last_space = true;
+            }
+        } else {
+            cleaned.push(mapped);
+            last_space = false;
+        }
+        if cleaned.chars().count() >= 120 {
+            break;
+        }
+    }
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "Vault".to_owned()
+    } else {
+        trimmed.to_owned()
     }
 }
 
@@ -629,5 +702,18 @@ mod tests {
         assert_eq!(settings.root_folder_id, None);
         assert_eq!(settings.selection, None);
         assert!(settings.conflicts.is_empty());
+        assert!(settings.vault_syncs.is_empty());
+    }
+
+    #[test]
+    fn sanitize_vault_folder_name_normalizes_and_bounds() {
+        assert_eq!(
+            sanitize_vault_folder_name("  My / Vault\\Notes  "),
+            "My - Vault-Notes"
+        );
+        assert_eq!(sanitize_vault_folder_name("   "), "Vault");
+        assert_eq!(sanitize_vault_folder_name(".."), "Vault");
+        let long = "a".repeat(200);
+        assert_eq!(sanitize_vault_folder_name(&long).len(), 120);
     }
 }

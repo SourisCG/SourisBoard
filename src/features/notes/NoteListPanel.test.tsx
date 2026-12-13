@@ -612,4 +612,69 @@ describe("NoteListPanel", () => {
       );
     });
   });
+
+  it("moves a nested note to root when dropped onto the panel body", () => {
+    const { props } = renderPanel({ notes: nestedNotes });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const body = list.parentElement as HTMLElement;
+    fireEvent.drop(body, {
+      dataTransfer: {
+        getData: () => "notes/work/plan.md",
+      },
+    });
+
+    expect(props.onMoveNote).toHaveBeenCalledWith("notes/work/plan.md", "notes");
+  });
+
+  it("exposes Move to root and Move to folder in the nested note context menu", async () => {
+    renderPanel({
+      notes: nestedNotes,
+      folders: ["notes/work", "notes/personal"],
+    });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const planButton = within(list).getByRole("button", { name: "Open note “Plan”" });
+    fireEvent.contextMenu(planButton);
+
+    expect(
+      await screen.findByRole("menuitem", { name: "Move to root" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("menuitem", { name: "Move to folder" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens a root context menu when right-clicking empty panel body space", async () => {
+    renderPanel({ notes: nestedNotes });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    const body = list.parentElement as HTMLElement;
+    fireEvent.contextMenu(body);
+
+    expect(
+      await screen.findByRole("menuitem", { name: "New note in root" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("menuitem", { name: "New folder" }),
+    ).toBeInTheDocument();
+  });
+
+  it("moves a note to root when MoveNoteDialog is submitted empty", async () => {
+    const user = userEvent.setup();
+    const { props } = renderPanel({ notes: nestedNotes });
+
+    const list = screen.getByRole("list", { name: "Notes" });
+    await user.click(
+      within(list).getByRole("button", { name: "Note actions for “Plan”" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Move note" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Move note" });
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    await waitFor(() => {
+      expect(props.onMoveNote).toHaveBeenCalledWith("notes/work/plan.md", "notes");
+    });
+  });
 });

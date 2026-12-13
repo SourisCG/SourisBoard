@@ -81,6 +81,29 @@ function readColor(value: unknown): string | null {
   return null;
 }
 
+function sameCollabParticipants(
+  prev: CollabParticipant[],
+  next: CollabParticipant[],
+): boolean {
+  if (prev.length !== next.length) {
+    return false;
+  }
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i]!;
+    const b = next[i]!;
+    if (
+      a.id !== b.id ||
+      a.name !== b.name ||
+      a.color !== b.color ||
+      a.avatarUrl !== b.avatarUrl ||
+      a.isSelf !== b.isSelf
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function collectParticipants(awareness: Awareness): CollabParticipant[] {
   const participants: CollabParticipant[] = [];
 
@@ -296,7 +319,10 @@ export function useDrawingCollab(
 
         const updateParticipants = () => {
           if (token === startTokenRef.current) {
-            setParticipants(collectParticipants(session.awareness));
+            const next = collectParticipants(session.awareness);
+            setParticipants((prev) =>
+              sameCollabParticipants(prev, next) ? prev : next,
+            );
           }
         };
         session.awareness.on("change", updateParticipants);

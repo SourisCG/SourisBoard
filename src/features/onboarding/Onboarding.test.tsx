@@ -93,7 +93,7 @@ describe("Onboarding", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Think, write, and draw without leaving home",
+        name: "SourisBoard",
       }),
     ).toBeInTheDocument();
     expect(
@@ -109,11 +109,17 @@ describe("Onboarding", () => {
     expect(screen.getByText("/home/souris/Vaults/Alpha")).toBeInTheDocument();
   });
 
-  it("only shows the five most recent vaults", () => {
+  it("only shows the five most recent vaults inline and opens the organized Vaults menu for all vaults", async () => {
+    const user = userEvent.setup();
     renderOnboarding();
 
     expect(screen.getByText("Epsilon")).toBeInTheDocument();
     expect(screen.queryByText("Zeta")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "View all 6 vaults" }));
+    const dialog = await screen.findByRole("dialog", { name: "Vaults" });
+    expect(screen.getByText("Zeta")).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
   });
 
   it("shows an empty state when there are no recent vaults", () => {

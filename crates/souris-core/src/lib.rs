@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod assets;
 pub mod documents;
 pub mod fsutil;
 pub mod graph;
@@ -17,6 +18,7 @@ pub mod registry;
 pub mod settings;
 pub mod vault;
 
+pub use assets::{AssetData, AssetError, AssetService, ASSETS_DIR, MAX_ASSET_BYTES};
 pub use documents::{
     merge_drawing_scene_extras, parse_canvas_scene, parse_drawing_scene, serialize_canvas_scene,
     CanvasEdgeRecord, CanvasNodeData, CanvasNodeKind, CanvasNodeRecord, CanvasPosition,
@@ -33,9 +35,9 @@ pub use index::{
     SearchHit, TagCount, VaultIndex, INDEX_DIR, INDEX_SCHEMA_VERSION,
 };
 pub use markdown::{
-    analyze_note, append_drawing_reference, normalize_drawing_reference_path,
-    parse_drawing_references, parse_note, serialize_note, Heading, LinkKind, NoteAnalysis,
-    NoteLink, NoteOutlineItem, ParsedNote,
+    analyze_note, append_drawing_reference, display_title_from_note,
+    normalize_drawing_reference_path, parse_drawing_references, parse_note, serialize_note,
+    Heading, LinkKind, NoteAnalysis, NoteLink, NoteOutlineItem, ParsedNote,
 };
 pub use notes::{
     hash_content, hash_note_bytes, normalize_note_bytes, normalize_note_text, slugify,

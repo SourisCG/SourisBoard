@@ -171,6 +171,10 @@ export function DrawingEditorDialog({
         return true;
       }
 
+      const flushed = await editorFlushRef.current?.();
+      if (flushed !== null && flushed !== undefined) {
+        draftRef.current = flushed;
+      }
       const content = draftRef.current;
       const expectedMtime = force ? null : savedMtimeRef.current;
 
@@ -266,6 +270,14 @@ export function DrawingEditorDialog({
     enqueueSaveRef.current = enqueueSave;
   }, [enqueueSave]);
 
+  const editorFlushRef = useRef<(() => Promise<string | null>) | null>(null);
+
+  const handleEditorDirty = useCallback(() => {
+    dirtyRef.current = true;
+    setSaveStatus((prev) => (prev === "unsaved" ? prev : "unsaved"));
+    setSaveErrorKey((prev) => (prev === null ? prev : null));
+  }, []);
+
   const handleChangeContent = useCallback(
     (content: string) => {
       draftRef.current = content;
@@ -273,8 +285,8 @@ export function DrawingEditorDialog({
       dirtyRef.current = dirty;
 
       if (dirty) {
-        setSaveStatus("unsaved");
-        setSaveErrorKey(null);
+        setSaveStatus((prev) => (prev === "unsaved" ? prev : "unsaved"));
+        setSaveErrorKey((prev) => (prev === null ? prev : null));
         clearSaveTimer();
         saveTimerRef.current = window.setTimeout(() => {
           saveTimerRef.current = null;
@@ -282,8 +294,8 @@ export function DrawingEditorDialog({
         }, DRAWING_AUTOSAVE_DELAY);
       } else {
         clearSaveTimer();
-        setSaveStatus("saved");
-        setSaveErrorKey(null);
+        setSaveStatus((prev) => (prev === "saved" ? prev : "saved"));
+        setSaveErrorKey((prev) => (prev === null ? prev : null));
       }
     },
     [clearSaveTimer],
@@ -407,6 +419,8 @@ export function DrawingEditorDialog({
                     extras={extras}
                     theme={theme}
                     langCode={language}
+                    onDirty={handleEditorDirty}
+                    flushRef={editorFlushRef}
                     onChangeContent={handleChangeContent}
                   />
                 </Suspense>

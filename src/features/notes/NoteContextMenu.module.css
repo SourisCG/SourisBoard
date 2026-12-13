@@ -66,6 +66,12 @@
   color: var(--text-tertiary);
 }
 
+.subChevron {
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+}
+
 @keyframes menuIn {
   from {
     opacity: 0;

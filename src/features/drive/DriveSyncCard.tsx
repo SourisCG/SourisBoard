@@ -9,18 +9,26 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
-import type { DriveDoneSummary, DriveProgress, DriveStatus } from "@/features/drive/drive";
+import type {
+  DriveDoneSummary,
+  DriveProgress,
+  DriveStatus,
+  DriveVaultSync,
+} from "@/features/drive/drive";
 import { DriveCard } from "@/features/drive/DriveCard";
 import styles from "@/features/drive/DriveCards.module.css";
 
 export interface DriveSyncCardProps {
   status: DriveStatus | null;
+  vaultSync?: DriveVaultSync | null;
+  savingVaultSync?: boolean;
   progress: DriveProgress | null;
   activity: DriveDoneSummary | null;
   syncing: boolean;
   offline: boolean;
   locale: string;
   onSync: () => void;
+  onToggleVaultSync?: (enabled: boolean) => void;
   className?: string;
 }
 
@@ -62,17 +70,21 @@ function Stat({
 
 export function DriveSyncCard({
   status,
+  vaultSync,
+  savingVaultSync = false,
   progress,
   activity,
   syncing,
   offline,
   locale,
   onSync,
+  onToggleVaultSync,
   className,
 }: DriveSyncCardProps) {
   const { t } = useTranslation();
   const busy = syncing || Boolean(status?.syncing);
   const connected = Boolean(status?.connected);
+  const vaultEnabled = vaultSync ? vaultSync.enabled : true;
   const done = progress?.done ?? 0;
   const total = progress?.total ?? 0;
   const percent =
@@ -95,19 +107,43 @@ export function DriveSyncCard({
       title={t("drive.sync.title")}
       description={t("drive.sync.description")}
       action={
-        <Button
-          size="sm"
-          icon={<RefreshCw aria-hidden="true" />}
-          loading={busy}
-          disabled={!connected || busy || offline}
-          onClick={onSync}
-        >
-          {busy ? t("drive.sync.syncing") : t("drive.sync.now")}
-        </Button>
+        <div className={styles.formActions}>
+          {connected && vaultSync && vaultSync.enabled && onToggleVaultSync ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy || savingVaultSync}
+              onClick={() => onToggleVaultSync(false)}
+            >
+              {t("drive.vaultSync.disable")}
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            icon={<RefreshCw aria-hidden="true" />}
+            loading={busy}
+            disabled={!connected || !vaultEnabled || busy || offline}
+            onClick={onSync}
+          >
+            {busy ? t("drive.sync.syncing") : t("drive.sync.now")}
+          </Button>
+        </div>
       }
     >
       {!connected ? (
         <p className={styles.hint}>{t("drive.sync.connectFirst")}</p>
+      ) : vaultSync && !vaultSync.enabled ? (
+        <p className={styles.hint}>
+          {t("drive.sync.enableVaultFirst", {
+            remote: vaultSync.remoteFolderPath,
+          })}
+        </p>
+      ) : vaultSync ? (
+        <p className={styles.hint}>
+          {t("drive.vaultSync.destination", {
+            remote: vaultSync.remoteFolderPath,
+          })}
+        </p>
       ) : null}
 
       {busy || progress ? (

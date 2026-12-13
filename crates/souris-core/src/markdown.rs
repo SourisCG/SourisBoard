@@ -112,6 +112,24 @@ pub struct ParsedNote {
     pub headings: Vec<Heading>,
 }
 
+/// Resolves a note's display title from YAML frontmatter `title` or the file stem.
+///
+/// Body `# H1` headings intentionally do not override the file name so writing
+/// headings inside a note never hijacks its title in the explorer.
+pub fn display_title_from_note(stem: &str, content: &str) -> String {
+    let content = content.strip_prefix(BOM).unwrap_or(content);
+    let normalized = normalize_newlines(content);
+    let (frontmatter, _) = split_frontmatter(&normalized);
+
+    frontmatter
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| stem.trim().to_owned())
+}
+
 /// Parses a note from its file stem and UTF-8 content.
 ///
 /// A byte-order mark and CRLF/CR line endings are normalized. Malformed or

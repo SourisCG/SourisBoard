@@ -76,6 +76,52 @@
   flex: none;
 }
 
+.titleActions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-right: var(--space-2);
+}
+
+.vaultsButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+.vaultsButton:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.vaultsButton svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.vaultCount {
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-app);
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+
 .control {
   width: 44px;
   height: 100%;
@@ -94,7 +140,8 @@
 
 @media (max-width: 640px) {
   .separator,
-  .vaultName {
+  .vaultName,
+  .vaultsLabel {
     display: none;
   }
 

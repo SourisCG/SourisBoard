@@ -9,6 +9,7 @@ import type {
   DriveSelection,
   DriveSettings,
   DriveStatus,
+  DriveVaultSync,
 } from "@/features/drive/drive";
 import type * as TauriModule from "@/shared/lib/tauri";
 import i18n from "@/i18n";
@@ -25,6 +26,8 @@ const driveMocks = vi.hoisted(() => ({
   status: vi.fn<() => Promise<DriveStatus>>(),
   getSelection: vi.fn<() => Promise<DriveSelection>>(),
   setSelection: vi.fn<(paths: string[]) => Promise<void>>(),
+  getVaultSync: vi.fn<() => Promise<DriveVaultSync>>(),
+  setVaultSync: vi.fn<(enabled: boolean) => Promise<DriveVaultSync>>(),
   syncNow: vi.fn<() => Promise<void>>(),
   getConflicts: vi.fn<() => Promise<DriveConflict[]>>(),
   resolveConflict: vi.fn<
@@ -60,6 +63,8 @@ vi.mock("@/features/drive/drive", async (importOriginal) => {
       status: driveMocks.status,
       getSelection: driveMocks.getSelection,
       setSelection: driveMocks.setSelection,
+      getVaultSync: driveMocks.getVaultSync,
+      setVaultSync: driveMocks.setVaultSync,
       syncNow: driveMocks.syncNow,
       getConflicts: driveMocks.getConflicts,
       resolveConflict: driveMocks.resolveConflict,
@@ -133,6 +138,8 @@ beforeEach(async () => {
   driveMocks.status.mockReset();
   driveMocks.getSelection.mockReset();
   driveMocks.setSelection.mockReset();
+  driveMocks.getVaultSync.mockReset();
+  driveMocks.setVaultSync.mockReset();
   driveMocks.syncNow.mockReset();
   driveMocks.getConflicts.mockReset();
   driveMocks.resolveConflict.mockReset();
@@ -147,6 +154,20 @@ beforeEach(async () => {
   driveMocks.status.mockResolvedValue(connectedStatus);
   driveMocks.getSelection.mockResolvedValue({ paths: ["notes", "drawings"] });
   driveMocks.setSelection.mockResolvedValue(undefined);
+  driveMocks.getVaultSync.mockResolvedValue({
+    vaultId: "vault-1",
+    vaultName: "Notes",
+    vaultPath: "/home/souris/Vaults/Notes",
+    enabled: true,
+    remoteFolderPath: "SourisBoard/Notes",
+  });
+  driveMocks.setVaultSync.mockImplementation(async (enabled) => ({
+    vaultId: "vault-1",
+    vaultName: "Notes",
+    vaultPath: "/home/souris/Vaults/Notes",
+    enabled,
+    remoteFolderPath: "SourisBoard/Notes",
+  }));
   driveMocks.syncNow.mockResolvedValue(undefined);
   driveMocks.getConflicts.mockResolvedValue([]);
   driveMocks.resolveConflict.mockResolvedValue(undefined);
@@ -222,7 +243,10 @@ describe("DriveWorkspace", () => {
     expect(
       within(connection).getByText("OAuth client configured"),
     ).toBeInTheDocument();
-    expect(within(connection).getByText("client-123")).toBeInTheDocument();
+    expect(within(connection).queryByText("client-123")).not.toBeInTheDocument();
+    expect(
+      within(connection).queryByDisplayValue("client-123"),
+    ).not.toBeInTheDocument();
     expect(
       within(connection).getByRole("button", { name: "Change client ID" }),
     ).toBeInTheDocument();
@@ -695,5 +719,37 @@ describe("DriveWorkspace", () => {
       screen.getByRole("heading", { name: "Conflictos" }),
     ).toBeInTheDocument();
     expect(screen.getByText("1 GB de 2 GB usados")).toBeInTheDocument();
+  });
+
+  it("asks for per-vault confirmation before syncing a new vault to Drive", async () => {
+    const user = userEvent.setup();
+    driveMocks.getVaultSync.mockResolvedValueOnce({
+      vaultId: "vault-2",
+      vaultName: "Work",
+      vaultPath: "/home/souris/Vaults/Work",
+      enabled: false,
+      remoteFolderPath: "SourisBoard/Work",
+    });
+    driveMocks.setVaultSync.mockResolvedValueOnce({
+      vaultId: "vault-2",
+      vaultName: "Work",
+      vaultPath: "/home/souris/Vaults/Work",
+      enabled: true,
+      remoteFolderPath: "SourisBoard/Work",
+    });
+
+    renderWorkspace();
+
+    expect(
+      await screen.findByRole("heading", { name: "Sync “Work” to Google Drive?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Yes, sync this vault" }));
+
+    expect(driveMocks.setVaultSync).toHaveBeenCalledWith(true);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
+    });
   });
 });

@@ -4,33 +4,40 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 
 **English** · [Español](README.es.md)
 
-> **Status: early development.** The features below are implemented in the repository and covered by automated tests where applicable. A manual release workflow can build unsigned AppImage, deb, and NSIS artifacts, but there is no code signing, automatic updater, or public release yet. Do not treat development or unsigned builds as a production backup or use them for sensitive data without your own backups.
+> **Status: v1.0.0 released.** Linux AppImage, deb, and rpm builds plus a Windows NSIS installer are published on [GitHub Releases](https://github.com/SourisCG/SourisBoard/releases/tag/v1.0.0), with Fedora COPR packaging available. Builds are still unsigned: there is no code signing, notarization, or automatic updater yet. Do not treat unsigned builds as your only backup or use them for sensitive data without your own backups.
+
+## Install
+
+- **GitHub Releases:** download the AppImage, `.deb`, `.rpm`, or Windows `.exe` from the [v1.0.0 release](https://github.com/SourisCG/SourisBoard/releases/tag/v1.0.0).
+- **Fedora COPR:** `sudo dnf copr enable souriscg/sourisboard && sudo dnf install sourisboard`. See [packaging/fedora/README.md](packaging/fedora/README.md) for the COPR setup details.
 
 ## Features
 
-| Area          | What exists today                                                                                                                                                                                                 |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vaults        | Create a vault in the default location or a chosen folder, open an existing vault, switch between recent vaults, move a vault, remove it from the registry, and close it. Startup restores the last opened vault. |
-| Notes         | Milkdown Crepe Markdown editor, autosave, conflict detection, manual save, recoverable deletion, English/Spanish UI, and light/dark themes.                                                                       |
-| Search        | Local SQLite FTS5 index outside the vault, accent-insensitive search, safe highlighted snippets, backlinks, and tags.                                                                                             |
-| Drawings      | Excalidraw editor for `.excalidraw` scenes, autosave, conflict detection, and recoverable deletion.                                                                                                               |
-| Canvases      | React Flow board for `.canvas.json` files with note and drawing cards, connections, selection, and autosave.                                                                                                      |
-| Collaboration | Yjs documents over WebRTC (`y-webrtc`), room URLs, desktop create/join UI, a static share page, and Cloudflare Worker/Durable Object signaling.                                                                   |
-| Google Drive  | OAuth PKCE loopback flow with the `drive.file` scope, OS keychain token storage, selective two-way sync, conflict copies, and a Drive workspace.                                                                  |
-| Desktop shell | Custom titlebar, Tauri 2 host, Rust command boundary, Radix primitives, CSS Modules, and design tokens.                                                                                                           |
-| Packaging     | A manual release workflow builds unsigned AppImage, deb, rpm, and NSIS `.exe` artifacts with smoke tests, SHA-256 checksums, and GitHub Release publishing. Code signing and updater support are pending. |
-| Quality       | Frontend, Rust, and Worker tests; i18n and documentation parity checks; CI for web, share, Worker, Rust, dependency policy, and security audits.                                                                  |
+| Area          | What exists today                                                                                                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vaults        | Create, open, switch, move, remove, and close vaults. The Vaults menu supports search, Recent/A-Z sorting, and a scrollable list for many vaults. Startup restores the last opened vault.                                                |
+| Notes         | Milkdown Crepe Markdown editor with GitHub-style tables, code blocks, blockquotes, Mermaid diagrams, GeoJSON map previews, image/video uploads, YouTube/Vimeo embeds, and Excalidraw references. Autosave, conflict detection, manual save, and recoverable deletion. |
+| Folders       | VS Code-style collapsible folder trees with nested subfolders, create/rename/delete, drag-and-drop organization, and moving documents back to the root across Notes, Drawings, and Canvases.                                             |
+| Search        | Local SQLite FTS5 index outside the vault, accent-insensitive search, safe highlighted snippets, backlinks, tags, and a link graph.                                                                                                     |
+| Drawings      | Excalidraw editor for `.excalidraw` scenes with autosave, conflict detection, and recoverable deletion.                                                                                                                                  |
+| Canvases      | React Flow board for `.canvas.json` files with note and drawing cards, connections, selection, text nodes, and autosave.                                                                                                                |
+| Collections   | Favorites and tag collection screens with note navigation and empty/error states.                                                                                                                                                       |
+| Collaboration | Yjs documents over WebRTC (`y-webrtc`), room URLs and codes, desktop create/join UI, a static share page, and Cloudflare Worker/Durable Object encrypted signaling.                                                                     |
+| Google Drive  | OAuth PKCE loopback with the `drive.file` scope, OS keychain tokens, per-vault sync confirmation, dedicated `SourisBoard/<VaultName>` folders, selective two-way sync, conflict copies, and a Drive workspace.                           |
+| Desktop shell | Custom titlebar, Tauri 2 host, Rust command boundary, Radix primitives, CSS Modules, design tokens, native file dialogs through the Linux portal, and GPU-accelerated Wayland compositing.                                               |
+| Packaging     | GitHub Releases build unsigned AppImage, deb, rpm, and NSIS `.exe` artifacts with smoke tests and SHA-256 checksums. Fedora COPR packaging includes an AppStream metainfo file. Code signing and updater support are pending.            |
+| Quality       | 602 frontend tests, 503 Rust tests, and 46 Worker protocol tests, plus Playwright end-to-end, accessibility, and visual regression suites. CI covers web, share, Worker, Rust, dependency policy, and security audits.                   |
 
 ## Not yet done
 
-- Code signing, notarization or platform-equivalent signing, an updater, and a public release.
-- Playwright end-to-end tests and visual regression tests.
-- Embedding Excalidraw drawings inside notes.
-- A graph view.
-- Full live validation of Google Drive, Cloudflare deployment, and TURN.
-- Note rename/move, file watching for external edits, and completed Favorites/Tags collection screens.
+- Code signing, notarization or platform-equivalent signing, an automatic updater, and release channels.
+- A macOS build.
+- Full live validation of Google Drive, Cloudflare deployment, and TURN on restrictive networks.
+- TURN settings in the desktop UI and deployment documentation with scoped, rotatable credentials.
+- Reproducible release artifacts, backup/recovery drills, and a migration strategy for vault, registry, canvas, and index formats.
+- Expanded trash browsing/restore and further keyboard and accessibility polish.
 
-The manual [release workflow](.github/workflows/release.yml) runs only on `workflow_dispatch`, builds unsigned desktop artifacts, and publishes them to a GitHub Release for the requested tag. Favorites and Tags appear in the sidebar, but those collection screens are placeholders; tags are available in the note side panel.
+The [release workflow](.github/workflows/release.yml) runs only on `workflow_dispatch`, builds unsigned desktop artifacts, and publishes them to a GitHub Release for the requested tag. The `v1.0.0` tag is the first public release; `v0.2.0` and `v0.2.1` remain available for historical comparison.
 
 ## Quick start
 
@@ -60,6 +67,10 @@ Two optional features require accounts and configuration outside the repository:
 - [Google Drive](docs/en/google-drive.md): a Google Cloud project, the Drive API, an OAuth consent screen, and a Desktop app OAuth client.
 
 No production domain, client ID, TURN credential, or signing key belongs in the repository.
+
+### Custom Google Drive Client ID
+
+Official release and COPR packages use the built-in OAuth configuration from the release binary. You can also configure your own Google Cloud Desktop Client ID anytime in **Drive → Advanced → Change Client ID**.
 
 ## Architecture summary
 
@@ -148,10 +159,13 @@ Additional checks:
 pnpm --dir share build
 pnpm --dir infra/cloudflare typecheck
 pnpm --dir infra/cloudflare test
+pnpm test:e2e
+pnpm test:a11y
+pnpm test:visual
 cargo fmt --all -- --check
 ```
 
-At the time of this update, the suites contain 367 passing frontend tests plus 1 expected failure in 34 files, 352 Rust tests in the workspace, and 22 Worker protocol tests. Update these numbers when the suites change. See [Testing](docs/en/testing.md) for the strategy and current limitations.
+At the time of the `v1.0.0` release, the suites contain 602 frontend tests in 55 files, 503 Rust tests in the workspace, and 46 Worker protocol tests. Playwright adds 14 end-to-end tests (the collaboration test is skipped without a relay), 10 accessibility tests, and 10 visual regression tests. Update these numbers when the suites change. See [Testing](docs/en/testing.md) for the strategy and current limitations.
 
 ## Security and privacy
 
@@ -159,7 +173,8 @@ At the time of this update, the suites contain 367 passing frontend tests plus 1
 - The search index and Drive manifest can contain note text or file names. Protect the app configuration and data directories like user content.
 - Google Drive tokens are stored in the OS keychain, not in a vault. `drive.file` grants access only to files the app creates or the user explicitly opens with it.
 - Room keys travel in the URL fragment (`#...`) and are used as the `y-webrtc` room password. Treat room links as sensitive capability URLs.
-- JavaScript and Rust dependency audits are clean, and security hardening covers Drive sync aborts and transfer limits, collaboration link validation, and Worker abuse limits.
+- JavaScript and Rust dependency audits are clean. Security hardening covers Drive sync aborts and transfer limits, collaboration link validation, Worker abuse limits, asset size validation, OAuth browser URL checks, sandboxed video iframes, and `no-referrer` map tiles.
+- Release builds are currently unsigned. Verify downloads against `SHA256SUMS.txt` from the GitHub Release and use your own backups.
 - No analytics or telemetry are included.
 - To report a vulnerability, follow [SECURITY.md](SECURITY.md). Do not open a public issue with exploit details.
 

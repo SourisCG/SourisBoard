@@ -239,6 +239,13 @@
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
+.docsToolbarBand {
+  flex: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  z-index: var(--z-sticky);
+}
+
 .contentRow {
   position: relative;
   display: flex;
@@ -251,6 +258,8 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  background: color-mix(in srgb, var(--bg-app-deep) 55%, var(--bg-app));
+  padding: var(--space-5) var(--space-4) var(--space-8);
 }
 
 .editorContainer {
@@ -260,14 +269,41 @@
 
 .documentPage {
   width: 100%;
-  max-width: 780px;
+  max-width: 820px;
   margin: 0 auto;
-  padding: 36px 48px 96px;
+  padding: 44px 56px 88px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.documentPageWide {
+  max-width: 1120px;
+}
+
+.statusBar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-height: 26px;
+  padding: 0 var(--space-4);
+  flex: none;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+}
+
+.statusDivider {
+  opacity: 0.55;
 }
 
 .pageTitle {
   display: block;
   width: 100%;
+  min-height: 1.2em;
   padding: 0;
   border: none;
   background: transparent;
@@ -277,6 +313,10 @@
   font-weight: 600;
   line-height: var(--leading-tight);
   letter-spacing: -0.02em;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .pageTitle::placeholder {
@@ -493,6 +533,10 @@
   .crumb,
   .crumbSep {
     display: none;
+  }
+
+  .editorScroll {
+    padding: var(--space-3) var(--space-2) var(--space-6);
   }
 
   .documentPage {

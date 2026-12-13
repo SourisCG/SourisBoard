@@ -1,7 +1,7 @@
 {
   "name": "@souris/collab",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Room, encrypted Yjs relay session, and Excalidraw collaboration bindings for SourisBoard.",
   "exports": {

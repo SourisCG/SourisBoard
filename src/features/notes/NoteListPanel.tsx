@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  CornerUpLeft,
   FilePlus2,
   FileText,
   Folder,
@@ -62,6 +63,7 @@ export interface NoteListPanelProps {
   onCreateNoteInFolder?: (folder: string) => void;
   onRenameFolder?: (oldFolder: string, newFolder: string) => void;
   onDeleteFolder?: (folder: string) => void;
+  active?: boolean;
 }
 
 interface FolderNode {
@@ -179,6 +181,22 @@ function buildTree(
   return { rootNotes, folders: convert(rootChildren) };
 }
 
+function collectFolderPaths(nodes: FolderNode[]): string[] {
+  const result: string[] = [];
+  for (const node of nodes) {
+    result.push(node.diskPath);
+    result.push(...collectFolderPaths(node.children));
+  }
+  return result.sort((left, right) => left.localeCompare(right));
+}
+
+function isNoteNested(path: string): boolean {
+  const segments = path.split("/").filter(Boolean);
+  const folderSegments = segments.slice(0, -1);
+  const relative = folderSegments[0] === "notes" ? folderSegments.slice(1) : folderSegments;
+  return relative.length > 0;
+}
+
 export function NoteListPanel({
   notes,
   loading,
@@ -208,6 +226,7 @@ export function NoteListPanel({
   onCreateNoteInFolder,
   onRenameFolder,
   onDeleteFolder,
+  active = true,
 }: NoteListPanelProps) {
   const { t } = useTranslation();
   const newNoteInFolder = onNewNoteInFolder ?? onCreateNoteInFolder;
@@ -217,11 +236,12 @@ export function NoteListPanel({
   const hiddenOnMobile = isMobile && !open;
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [selectedRenamePath, setSelectedRenamePath] = useState<string | null>(null);
+  const [rootDragOver, setRootDragOver] = useState(false);
   const favoriteSet = useMemo(() => new Set(favoritePaths), [favoritePaths]);
   const showRowControls = selectedPath === null;
 
   useEffect(() => {
-    if (!onRenameNote || !selectedPath) {
+    if (!active || !onRenameNote || !selectedPath) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -234,7 +254,7 @@ export function NoteListPanel({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onRenameNote, selectedPath]);
+  }, [active, onRenameNote, selectedPath]);
 
   const tree = useMemo(() => {
     const { rootNotes, folders: treeFolders } = buildTree(notes, folders);
@@ -243,6 +263,10 @@ export function NoteListPanel({
       folders: treeFolders,
     };
   }, [notes, sortMode, folders]);
+  const allFolderPaths = useMemo(
+    () => collectFolderPaths(tree.folders),
+    [tree.folders],
+  );
   const hasTreeContent = notes.length > 0 || tree.folders.length > 0;
 
   const createFolder = useCallback(
@@ -265,8 +289,100 @@ export function NoteListPanel({
       onToggleFavorite={onToggleFavorite}
       onRenameNote={onRenameNote}
       onMoveNote={onMoveNote}
+      folders={allFolderPaths}
       showControls={showRowControls}
     />
+  );
+
+  const bodyContent = (
+    <div
+      className={cx(styles.body, rootDragOver && styles.rootDragOver)}
+      onDragOver={(event) => {
+        if (!onMoveNote) {
+          return;
+        }
+        event.preventDefault();
+        setRootDragOver(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setRootDragOver(false);
+        }
+      }}
+      onDrop={(event) => {
+        if (!onMoveNote) {
+          return;
+        }
+        event.preventDefault();
+        setRootDragOver(false);
+        const draggedPath = event.dataTransfer.getData("text/plain");
+        if (draggedPath) {
+          onMoveNote(draggedPath, "notes");
+        }
+      }}
+    >
+      {loading ? (
+        <div className={styles.feedback} role="status">
+          <LoaderCircle className={styles.spinner} aria-hidden="true" />
+          <span>{t("notes.loadingNotes")}</span>
+        </div>
+      ) : errorKey ? (
+        <div className={cx(styles.feedback, styles.error)} role="alert">
+          <AlertTriangle aria-hidden="true" />
+          <span>{t(`errors.${errorKey}`)}</span>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            {t("common.retry")}
+          </Button>
+        </div>
+      ) : searching ? (
+        <SearchList
+          query={trimmedQuery}
+          results={searchResults}
+          loading={searchLoading}
+          errorKey={searchErrorKey}
+          selectedPath={selectedPath}
+          onSelectNote={onSelectNote}
+          onDeleteNote={onDeleteNote}
+          onRenameNote={onRenameNote}
+        />
+      ) : !hasTreeContent ? (
+        <div className={styles.feedback}>
+          <FileText aria-hidden="true" />
+          <strong>{t("notes.emptyListTitle")}</strong>
+          <span>{t("notes.emptyListBody")}</span>
+        </div>
+      ) : (
+        <ul className={styles.list} aria-label={t("notes.title")}>
+          {tree.folders.map((folder) => (
+            <FolderRow
+              key={folder.diskPath}
+              node={folder}
+              selectedPath={selectedPath}
+              sortMode={sortMode}
+              favoriteSet={favoriteSet}
+              folders={allFolderPaths}
+              onSelectNote={onSelectNote}
+              onDeleteNote={onDeleteNote}
+              onToggleFavorite={onToggleFavorite}
+              onRenameNote={onRenameNote}
+              onMoveNote={onMoveNote}
+              onFolderDragOver={() => setRootDragOver(false)}
+              onNewNoteInFolder={newNoteInFolder}
+              onCreateSubfolder={
+                onCreateFolder
+                  ? (parentFolder, name) =>
+                      onCreateFolder(`${parentFolder}/${name}`)
+                  : undefined
+              }
+              onRenameFolder={onRenameFolder}
+              onDeleteFolder={onDeleteFolder}
+              showControls={showRowControls}
+            />
+          ))}
+          {tree.rootNotes.map(renderNote)}
+        </ul>
+      )}
+    </div>
   );
 
   return (
@@ -358,61 +474,30 @@ export function NoteListPanel({
         </div>
       ) : null}
 
-      <div className={styles.body}>
-        {loading ? (
-          <div className={styles.feedback} role="status">
-            <LoaderCircle className={styles.spinner} aria-hidden="true" />
-            <span>{t("notes.loadingNotes")}</span>
-          </div>
-        ) : errorKey ? (
-          <div className={cx(styles.feedback, styles.error)} role="alert">
-            <AlertTriangle aria-hidden="true" />
-            <span>{t(`errors.${errorKey}`)}</span>
-            <Button variant="secondary" size="sm" onClick={onRetry}>
-              {t("common.retry")}
-            </Button>
-          </div>
-        ) : searching ? (
-          <SearchList
-            query={trimmedQuery}
-            results={searchResults}
-            loading={searchLoading}
-            errorKey={searchErrorKey}
-            selectedPath={selectedPath}
-            onSelectNote={onSelectNote}
-            onDeleteNote={onDeleteNote}
-            onRenameNote={onRenameNote}
-          />
-        ) : !hasTreeContent ? (
-          <div className={styles.feedback}>
-            <FileText aria-hidden="true" />
-            <strong>{t("notes.emptyListTitle")}</strong>
-            <span>{t("notes.emptyListBody")}</span>
-          </div>
-        ) : (
-          <ul className={styles.list} aria-label={t("notes.title")}>
-            {tree.folders.map((folder) => (
-              <FolderRow
-                key={folder.diskPath}
-                node={folder}
-                selectedPath={selectedPath}
-                sortMode={sortMode}
-                favoriteSet={favoriteSet}
-                onSelectNote={onSelectNote}
-                onDeleteNote={onDeleteNote}
-                onToggleFavorite={onToggleFavorite}
-                onRenameNote={onRenameNote}
-                onMoveNote={onMoveNote}
-                onNewNoteInFolder={newNoteInFolder}
-                onRenameFolder={onRenameFolder}
-                onDeleteFolder={onDeleteFolder}
-                showControls={showRowControls}
-              />
-            ))}
-            {tree.rootNotes.map(renderNote)}
-          </ul>
-        )}
-      </div>
+      {!loading && !errorKey && !searching ? (
+        <ContextMenu.Root>
+          <ContextMenu.Trigger asChild>{bodyContent}</ContextMenu.Trigger>
+          <ContextMenu.Portal>
+            <ContextMenu.Content className={styles.actionsMenu} collisionPadding={8}>
+              <ContextMenu.Item className={styles.actionsItem} onSelect={onNewNote}>
+                <FilePlus2 aria-hidden="true" />
+                <span>{t("notes.newNoteInRoot")}</span>
+              </ContextMenu.Item>
+              {onCreateFolder ? (
+                <ContextMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => setCreateFolderOpen(true)}
+                >
+                  <FolderPlus aria-hidden="true" />
+                  <span>{t("notes.newFolder")}</span>
+                </ContextMenu.Item>
+              ) : null}
+            </ContextMenu.Content>
+          </ContextMenu.Portal>
+        </ContextMenu.Root>
+      ) : (
+        bodyContent
+      )}
 
       <CreateFolderDialog
         open={createFolderOpen}
@@ -444,12 +529,15 @@ interface FolderRowProps {
   selectedPath: string | null;
   sortMode: NoteSortMode;
   favoriteSet: Set<string>;
+  folders: string[];
   onSelectNote: (path: string, title: string) => void;
   onDeleteNote?: (path: string, title: string) => void;
   onToggleFavorite?: (path: string, favorite: boolean) => void;
   onRenameNote?: (oldPath: string, newPath: string) => void;
   onMoveNote?: (path: string, destinationFolder: string) => void;
+  onFolderDragOver?: () => void;
   onNewNoteInFolder?: (folder: string) => void;
+  onCreateSubfolder?: (parentFolder: string, name: string) => void;
   onRenameFolder?: (oldFolder: string, newFolder: string) => void;
   onDeleteFolder?: (folder: string) => void;
   showControls: boolean;
@@ -460,12 +548,15 @@ function FolderRow({
   selectedPath,
   sortMode,
   favoriteSet,
+  folders,
   onSelectNote,
   onDeleteNote,
   onToggleFavorite,
   onRenameNote,
   onMoveNote,
+  onFolderDragOver,
   onNewNoteInFolder,
+  onCreateSubfolder,
   onRenameFolder,
   onDeleteFolder,
   showControls,
@@ -473,6 +564,7 @@ function FolderRow({
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
   const [dragOver, setDragOver] = useState(false);
+  const [subfolderOpen, setSubfolderOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const sortedNotes = useMemo(
@@ -482,6 +574,7 @@ function FolderRow({
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
+    event.stopPropagation();
     setDragOver(false);
     const path = event.dataTransfer.getData("text/plain");
     if (path) {
@@ -497,6 +590,8 @@ function FolderRow({
           return;
         }
         event.preventDefault();
+        event.stopPropagation();
+        onFolderDragOver?.();
         setDragOver(true);
       }}
       onDragLeave={() => setDragOver(false)}
@@ -550,6 +645,15 @@ function FolderRow({
                   <span>{t("notes.newNoteInFolder")}</span>
                 </ContextMenu.Item>
               ) : null}
+              {onCreateSubfolder ? (
+                <ContextMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => setSubfolderOpen(true)}
+                >
+                  <FolderPlus aria-hidden="true" />
+                  <span>{t("notes.newSubfolder")}</span>
+                </ContextMenu.Item>
+              ) : null}
               {onRenameFolder ? (
                 <ContextMenu.Item
                   className={styles.actionsItem}
@@ -589,12 +693,15 @@ function FolderRow({
               selectedPath={selectedPath}
               sortMode={sortMode}
               favoriteSet={favoriteSet}
+              folders={folders}
               onSelectNote={onSelectNote}
               onDeleteNote={onDeleteNote}
               onToggleFavorite={onToggleFavorite}
               onRenameNote={onRenameNote}
               onMoveNote={onMoveNote}
+              onFolderDragOver={onFolderDragOver}
               onNewNoteInFolder={onNewNoteInFolder}
+              onCreateSubfolder={onCreateSubfolder}
               onRenameFolder={onRenameFolder}
               onDeleteFolder={onDeleteFolder}
               showControls={showControls}
@@ -612,10 +719,21 @@ function FolderRow({
               onToggleFavorite={onToggleFavorite}
               onRenameNote={onRenameNote}
               onMoveNote={onMoveNote}
+              folders={folders}
               showControls={showControls}
             />
           ))}
         </ul>
+      ) : null}
+      {onCreateSubfolder ? (
+        <CreateFolderDialog
+          open={subfolderOpen}
+          onOpenChange={setSubfolderOpen}
+          onCreate={(name) => {
+            onCreateSubfolder(node.diskPath, name);
+            setExpanded(true);
+          }}
+        />
       ) : null}
       {onRenameFolder ? (
         <RenameFolderDialog
@@ -711,6 +829,7 @@ interface NoteRowProps {
   selected: boolean;
   snippet?: string;
   favorite?: boolean;
+  folders?: string[];
   onSelectNote: (path: string, title: string) => void;
   onDeleteNote?: (path: string, title: string) => void;
   onToggleFavorite?: (path: string, favorite: boolean) => void;
@@ -725,6 +844,7 @@ function NoteRow({
   selected,
   snippet,
   favorite = false,
+  folders = [],
   onSelectNote,
   onDeleteNote,
   onToggleFavorite,
@@ -736,6 +856,7 @@ function NoteRow({
   const [renameOpen, setRenameOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const openNote = () => onSelectNote(path, title);
+  const nested = isNoteNested(path);
 
   return (
     <li
@@ -755,6 +876,12 @@ function NoteRow({
         onOpen={openNote}
         onRename={onRenameNote ? () => setRenameOpen(true) : undefined}
         onDelete={onDeleteNote ? () => onDeleteNote(path, title) : undefined}
+        isNested={nested}
+        folders={folders}
+        onMoveToRoot={onMoveNote ? () => onMoveNote(path, "notes") : undefined}
+        onMoveToFolder={
+          onMoveNote ? (destination) => onMoveNote(path, destination) : undefined
+        }
       >
         <button
           type="button"
@@ -832,6 +959,15 @@ function NoteRow({
                 >
                   <Folder aria-hidden="true" />
                   <span>{t("notes.moveAction")}</span>
+                </DropdownMenu.Item>
+              ) : null}
+              {nested && onMoveNote ? (
+                <DropdownMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => onMoveNote(path, "notes")}
+                >
+                  <CornerUpLeft aria-hidden="true" />
+                  <span>{t("notes.moveToRoot")}</span>
                 </DropdownMenu.Item>
               ) : null}
               {onDeleteNote ? (
@@ -1151,15 +1287,14 @@ function MoveNoteDialog({
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = folder.trim();
-          if (trimmed) {
-            onMove(path, trimmed);
-            onOpenChange(false);
-          }
+          onMove(path, trimmed || "notes");
+          onOpenChange(false);
         }}
       >
         <Input
           label={t("notes.moveFolderLabel")}
           placeholder={t("notes.folderPlaceholder")}
+          hint={t("notes.moveRootHint")}
           value={folder}
           onChange={(event) => setFolder(event.target.value)}
           autoFocus

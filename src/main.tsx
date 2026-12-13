@@ -4,7 +4,6 @@ import "@fontsource-variable/inter/index.css";
 import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/600.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
-import "@xyflow/react/dist/style.css";
 import "@/styles/global.css";
 import "@/i18n";
 import { TooltipProvider } from "@/shared/ui/Tooltip";

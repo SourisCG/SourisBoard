@@ -13,7 +13,7 @@ test.describe("desktop web smoke", () => {
     await expect(
       page.getByRole("heading", {
         level: 1,
-        name: "Think, write, and draw without leaving home",
+        name: "SourisBoard",
       }),
     ).toBeVisible();
     await expect(page.getByRole("status")).toHaveText(
@@ -23,7 +23,9 @@ test.describe("desktop web smoke", () => {
     await expect(
       page.getByRole("button", { name: "Create default vault" }),
     ).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Open vault" })).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Open vault", exact: true }),
+    ).toBeDisabled();
     await expect(page.getByRole("button", { name: "Create vault" })).toBeDisabled();
 
     await expect(
@@ -82,7 +84,7 @@ test.describe("desktop web smoke", () => {
     await expect(
       page.getByRole("heading", {
         level: 1,
-        name: "Piensa, escribe y dibuja sin salir de casa",
+        name: "SourisBoard",
       }),
     ).toBeVisible();
     await expect(page.getByRole("status")).toHaveText(
@@ -113,7 +115,7 @@ test.describe("desktop web smoke", () => {
       await expect(
         page.getByRole("heading", {
           level: 1,
-          name: "Think, write, and draw without leaving home",
+          name: "SourisBoard",
         }),
       ).toBeVisible();
 
