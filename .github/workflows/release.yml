@@ -327,6 +327,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
       - name: Download unsigned bundles
         uses: actions/download-artifact@v4
         with:
@@ -378,6 +384,38 @@ jobs:
           console.log(`Prepared ${files.length} release assets and SHA256SUMS.txt`);
           NODE
 
+      - name: Extract release notes from CHANGELOG.md
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+
+          const tag = process.env.RELEASE_TAG ?? "";
+          const version = tag.replace(/^v/, "");
+          if (!fs.existsSync("CHANGELOG.md") || !version) {
+            process.exit(0);
+          }
+
+          const text = fs.readFileSync("CHANGELOG.md", "utf8");
+          const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const sectionMatch = text.match(
+            new RegExp(`^## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|^\\[Unreleased\\]:|$(?!\\n))`, "m"),
+          );
+          if (!sectionMatch) {
+            process.exit(0);
+          }
+
+          let body = sectionMatch[1].trim();
+          const linkMatch = text.match(new RegExp(`^\\[${escaped}\\]:\\s*(\\S+)`, "m"));
+          if (linkMatch) {
+            body += `\n\n**Full Changelog**: ${linkMatch[1]}`;
+          }
+          fs.writeFileSync("release-notes.md", `${body}\n`);
+          console.log(`Extracted release notes for ${tag} (${body.length} chars)`);
+          NODE
+
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -387,6 +425,14 @@ jobs:
           set -euo pipefail
           if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release-assets/* --repo "$GH_REPO" --clobber
+            if [ -s release-notes.md ]; then
+              gh release edit "$RELEASE_TAG" --notes-file release-notes.md --repo "$GH_REPO"
+            fi
+          elif [ -s release-notes.md ]; then
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --repo "$GH_REPO" \
+              --title "SourisBoard $RELEASE_TAG" \
+              --notes-file release-notes.md
           else
             gh release create "$RELEASE_TAG" release-assets/* \
               --repo "$GH_REPO" \
