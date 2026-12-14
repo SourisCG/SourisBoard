@@ -2,7 +2,7 @@
 %global __strip /bin/true
 
 Name:           sourisboard
-Version:        1.0.0
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        Local-first Markdown notes, Excalidraw drawings, and canvases
 License:        GPL-3.0-only

@@ -31,7 +31,6 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 ## Not yet done
 
 - Code signing, notarization or platform-equivalent signing, an automatic updater, and release channels.
-- A macOS build.
 - Full live validation of Google Drive, Cloudflare deployment, and TURN on restrictive networks.
 - TURN settings in the desktop UI and deployment documentation with scoped, rotatable credentials.
 - Reproducible release artifacts, backup/recovery drills, and a migration strategy for vault, registry, canvas, and index formats.

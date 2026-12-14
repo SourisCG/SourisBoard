@@ -53,6 +53,7 @@ import type { Crepe as CrepeInstance } from "@milkdown/crepe";
 import { editorViewCtx, type Editor } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { redoCommand, undoCommand } from "@milkdown/kit/plugin/history";
+import { TextSelection } from "@milkdown/kit/prose/state";
 import {
   createCodeBlockCommand,
   htmlSchema,
@@ -1103,6 +1104,128 @@ export const NoteEditor = memo(function NoteEditor({
         event.preventDefault();
         event.stopPropagation();
         setSlash(null);
+        return;
+      }
+
+      if (autocomplete || slash || !editorRef.current) {
+        return;
+      }
+
+      const modifier = event.ctrlKey || event.metaKey;
+      const isMoveUp =
+        event.altKey &&
+        !modifier &&
+        !event.shiftKey &&
+        event.key === "ArrowUp";
+      const isMoveDown =
+        event.altKey &&
+        !modifier &&
+        !event.shiftKey &&
+        event.key === "ArrowDown";
+      const isDeleteLine =
+        modifier &&
+        event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k";
+      const isDuplicateLine =
+        modifier &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "d";
+
+      if (!isMoveUp && !isMoveDown && !isDeleteLine && !isDuplicateLine) {
+        return;
+      }
+
+      try {
+        editorRef.current.action((ctx: Ctx) => {
+          const view = ctx.get(editorViewCtx);
+          const { state } = view;
+          const { $from } = state.selection;
+          if ($from.depth < 1) {
+            return;
+          }
+          const blockPos = $from.before(1);
+          const blockEnd = $from.after(1);
+          const blockNode = state.doc.nodeAt(blockPos);
+          if (!blockNode) {
+            return;
+          }
+          const index = $from.index(0);
+          const offsetInBlock = Math.max(1, state.selection.from - blockPos);
+
+          if (isMoveUp) {
+            if (index === 0) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            const prevNode = state.doc.child(index - 1);
+            const prevPos = blockPos - prevNode.nodeSize;
+            const tr = state.tr.delete(blockPos, blockEnd).insert(prevPos, blockNode);
+            const targetPos = Math.min(
+              prevPos + offsetInBlock,
+              tr.doc.content.size,
+            );
+            tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)));
+            view.dispatch(tr.scrollIntoView());
+            return;
+          }
+
+          if (isMoveDown) {
+            if (index >= state.doc.childCount - 1) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            const nextNode = state.doc.child(index + 1);
+            const nextEnd = blockEnd + nextNode.nodeSize;
+            const tr = state.tr.insert(nextEnd, blockNode).delete(blockPos, blockEnd);
+            const movedStart = blockPos + nextNode.nodeSize;
+            const targetPos = Math.min(
+              movedStart + offsetInBlock,
+              tr.doc.content.size,
+            );
+            tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)));
+            view.dispatch(tr.scrollIntoView());
+            return;
+          }
+
+          if (isDeleteLine) {
+            event.preventDefault();
+            event.stopPropagation();
+            const tr = state.tr;
+            if (state.doc.childCount <= 1) {
+              const emptyParagraph = state.schema.nodes.paragraph?.create();
+              if (!emptyParagraph) {
+                return;
+              }
+              tr.replaceWith(0, state.doc.content.size, emptyParagraph);
+              tr.setSelection(TextSelection.near(tr.doc.resolve(1)));
+            } else {
+              tr.delete(blockPos, blockEnd);
+              const nextPos = Math.min(blockPos, tr.doc.content.size);
+              tr.setSelection(TextSelection.near(tr.doc.resolve(nextPos)));
+            }
+            view.dispatch(tr.scrollIntoView());
+            return;
+          }
+
+          if (isDuplicateLine) {
+            event.preventDefault();
+            event.stopPropagation();
+            const copy = blockNode.copy(blockNode.content);
+            const tr = state.tr.insert(blockEnd, copy);
+            const targetPos = Math.min(
+              blockEnd + offsetInBlock,
+              tr.doc.content.size,
+            );
+            tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)));
+            view.dispatch(tr.scrollIntoView());
+          }
+        });
+      } catch {
+        // Editor may be tearing down.
       }
     },
     [

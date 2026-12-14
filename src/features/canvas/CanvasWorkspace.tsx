@@ -53,6 +53,8 @@ import {
   documentPathForTitle,
   drawingsApi,
   canvasesApi,
+  hasOpenDialog,
+  isEditableElement,
   moveDocumentToFolder,
   type FileDocument,
   type FileSummary,
@@ -226,6 +228,11 @@ export const CanvasWorkspace = forwardRef<
     nodes: Set<string>;
     edges: Set<string>;
   }>({ nodes: new Set(), edges: new Set() });
+  const nodeClipboardRef = useRef<{
+    nodes: CanvasFlowNode[];
+    edges: Edge[];
+    pasteCount: number;
+  } | null>(null);
 
   const [canvases, setCanvases] = useState<FileSummary[]>([]);
   const [folders, setFolders] = useState<string[]>([]);
@@ -241,6 +248,7 @@ export const CanvasWorkspace = forwardRef<
   const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<FileSummary | null>(null);
   const [renameTarget, setRenameTarget] = useState<FileSummary | null>(null);
   const [sceneNonce, setSceneNonce] = useState(0);
   const [listPanelOpen, setListPanelOpen] = useState(false);
@@ -1024,6 +1032,46 @@ export const CanvasWorkspace = forwardRef<
     setBlockedSwitch(null);
   }, [enqueueSave, saveStatus, setEdges, setNodes]);
 
+  const requestDeleteCanvas = useCallback((item: FileSummary) => {
+    if (activeCanvasRef.current?.path === item.path) {
+      setDeleteOpen(true);
+      return;
+    }
+    setPendingDelete(item);
+  }, []);
+
+  const handleDeletePending = useCallback(async () => {
+    if (!pendingDelete) {
+      return;
+    }
+    await canvasesApi.deleteCanvas(pendingDelete.path);
+    setCanvases((current) =>
+      current.filter((item) => item.path !== pendingDelete.path),
+    );
+    setPendingDelete(null);
+  }, [pendingDelete]);
+
+  const handleDuplicateCanvas = useCallback(
+    async (item: FileSummary, destinationFolder?: string) => {
+      if (activeCanvasRef.current?.path === item.path) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          return;
+        }
+      }
+      const source = await canvasesApi.readCanvas(item.path);
+      const itemFolder = item.path.split("/").slice(0, -1).join("/");
+      const targetFolder = destinationFolder ?? itemFolder;
+      const created = await canvasesApi.createCanvas(
+        item.title,
+        targetFolder || undefined,
+      );
+      await canvasesApi.saveCanvas(created.path, source.content, created.mtime);
+      await loadCanvases();
+    },
+    [enqueueSave, loadCanvases],
+  );
+
   const handleRenameCanvas = useCallback(
     async (oldPath: string, newTitle: string) => {
       const newPath = documentPathForTitle(oldPath, newTitle, ".canvas.json");
@@ -1165,18 +1213,194 @@ export const CanvasWorkspace = forwardRef<
     }
     const onKeyDown = (event: KeyboardEvent) => {
       const modifier = event.metaKey || event.ctrlKey;
-      if (!modifier || event.altKey) {
+      if (!modifier || event.altKey || event.shiftKey || hasOpenDialog()) {
         return;
       }
-      if (event.key.toLowerCase() === "s" && activeCanvasRef.current) {
+      if (isEditableElement(event.target)) {
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest("aside")) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "s" && activeCanvasRef.current) {
         event.preventDefault();
         void enqueueSave(false);
+        return;
+      }
+      if (key === "n") {
+        event.preventDefault();
+        void requestCreate();
+        return;
+      }
+      if (!activeCanvasRef.current) {
+        return;
+      }
+      if (key === "a") {
+        event.preventDefault();
+        const allIds = new Set(nodesRef.current.map((node) => node.id));
+        selectionRef.current = { nodes: allIds, edges: new Set() };
+        setNodes((current) =>
+          current.map((node) => (node.selected ? node : { ...node, selected: true })),
+        );
+        setHasSelection(allIds.size > 0);
+        return;
+      }
+      if (key === "c") {
+        const textSelection = window.getSelection()?.toString();
+        if (textSelection) {
+          return;
+        }
+        const selectedNodes = nodesRef.current.filter((node) =>
+          selectionRef.current.nodes.has(node.id),
+        );
+        if (selectedNodes.length === 0) {
+          return;
+        }
+        event.preventDefault();
+        const selectedIds = new Set(selectedNodes.map((node) => node.id));
+        const internalEdges = edgesRef.current.filter(
+          (edge) => selectedIds.has(edge.source) && selectedIds.has(edge.target),
+        );
+        nodeClipboardRef.current = {
+          nodes: selectedNodes.map((node) => ({ ...node, data: { ...node.data } })),
+          edges: internalEdges.map((edge) => ({ ...edge })),
+          pasteCount: 0,
+        };
+        return;
+      }
+      if (key === "x") {
+        const selectedNodes = nodesRef.current.filter((node) =>
+          selectionRef.current.nodes.has(node.id),
+        );
+        if (selectedNodes.length === 0) {
+          return;
+        }
+        event.preventDefault();
+        const selectedIds = new Set(selectedNodes.map((node) => node.id));
+        const internalEdges = edgesRef.current.filter(
+          (edge) => selectedIds.has(edge.source) && selectedIds.has(edge.target),
+        );
+        nodeClipboardRef.current = {
+          nodes: selectedNodes.map((node) => ({ ...node, data: { ...node.data } })),
+          edges: internalEdges.map((edge) => ({ ...edge })),
+          pasteCount: 0,
+        };
+        deleteSelection();
+        return;
+      }
+      if (key === "v") {
+        const clip = nodeClipboardRef.current;
+        if (!clip || clip.nodes.length === 0) {
+          return;
+        }
+        event.preventDefault();
+        clip.pasteCount += 1;
+        const offset = 32 * clip.pasteCount;
+        const idMap = new Map<string, string>();
+        const clonedNodes: CanvasFlowNode[] = clip.nodes.map((node) => {
+          const nextId = createCanvasId(node.type ?? "note");
+          idMap.set(node.id, nextId);
+          return {
+            ...node,
+            id: nextId,
+            position: {
+              x: node.position.x + offset,
+              y: node.position.y + offset,
+            },
+            data: { ...node.data },
+            selected: true,
+          };
+        });
+        const clonedEdges: Edge[] = clip.edges.flatMap((edge): Edge[] => {
+          const source = idMap.get(edge.source);
+          const target = idMap.get(edge.target);
+          if (!source || !target) {
+            return [];
+          }
+          return [
+            {
+              ...edge,
+              id: createCanvasId("edge"),
+              source,
+              target,
+              selected: false,
+            },
+          ];
+        });
+        const pastedIds = new Set(clonedNodes.map((node) => node.id));
+        selectionRef.current = { nodes: pastedIds, edges: new Set() };
+        setNodes((current) => [
+          ...current.map((node) => (node.selected ? { ...node, selected: false } : node)),
+          ...clonedNodes,
+        ]);
+        if (clonedEdges.length > 0) {
+          setEdges((current) => [...current, ...clonedEdges]);
+        }
+        setHasSelection(true);
+        markDirty();
+        return;
+      }
+      if (key === "d") {
+        const selectedNodes = nodesRef.current.filter((node) =>
+          selectionRef.current.nodes.has(node.id),
+        );
+        if (selectedNodes.length === 0) {
+          return;
+        }
+        event.preventDefault();
+        const selectedIds = new Set(selectedNodes.map((node) => node.id));
+        const internalEdges = edgesRef.current.filter(
+          (edge) => selectedIds.has(edge.source) && selectedIds.has(edge.target),
+        );
+        const idMap = new Map<string, string>();
+        const clonedNodes: CanvasFlowNode[] = selectedNodes.map((node) => {
+          const nextId = createCanvasId(node.type ?? "note");
+          idMap.set(node.id, nextId);
+          return {
+            ...node,
+            id: nextId,
+            position: {
+              x: node.position.x + 28,
+              y: node.position.y + 28,
+            },
+            data: { ...node.data },
+            selected: true,
+          };
+        });
+        const clonedEdges: Edge[] = internalEdges.flatMap((edge): Edge[] => {
+          const source = idMap.get(edge.source);
+          const target = idMap.get(edge.target);
+          if (!source || !target) {
+            return [];
+          }
+          return [
+            {
+              ...edge,
+              id: createCanvasId("edge"),
+              source,
+              target,
+              selected: false,
+            },
+          ];
+        });
+        const duplicatedIds = new Set(clonedNodes.map((node) => node.id));
+        selectionRef.current = { nodes: duplicatedIds, edges: new Set() };
+        setNodes((current) => [
+          ...current.map((node) => (node.selected ? { ...node, selected: false } : node)),
+          ...clonedNodes,
+        ]);
+        if (clonedEdges.length > 0) {
+          setEdges((current) => [...current, ...clonedEdges]);
+        }
+        setHasSelection(true);
+        markDirty();
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, enqueueSave]);
+  }, [active, deleteSelection, enqueueSave, markDirty, requestCreate, setEdges, setNodes]);
 
   const retryPalette = useCallback(() => {
     setPaletteNonce((value) => value + 1);
@@ -1354,6 +1578,10 @@ export const CanvasWorkspace = forwardRef<
             void requestCreate();
           }}
           onRename={(item) => setRenameTarget(item)}
+          onDelete={requestDeleteCanvas}
+          onDuplicateItem={(item, folder) => {
+            void handleDuplicateCanvas(item, folder);
+          }}
           onRetry={() => {
             void loadCanvases();
           }}
@@ -1768,6 +1996,20 @@ export const CanvasWorkspace = forwardRef<
         }
         conflict={saveStatus === "conflict"}
         onConfirm={handleDelete}
+      />
+      <DeleteDocumentDialog
+        open={pendingDelete !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setPendingDelete(null);
+          }
+        }}
+        title={t("canvases.deleteTitle")}
+        description={t("documents.deleteDescription", {
+          title: pendingDelete?.title || t("documents.untitled"),
+        })}
+        confirmLabel={t("canvases.deleteConfirm")}
+        onConfirm={handleDeletePending}
       />
       <CloseGuardDialog guard={closeGuard} />
       {contextMenu && contextMenuConfig ? (

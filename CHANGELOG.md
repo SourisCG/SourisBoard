@@ -8,6 +8,20 @@ The latest release is `1.0.0` (2026-12-13). The `Unreleased` section tracks chan
 
 ## [Unreleased]
 
+### Added
+
+- Delete action in Drawings and Canvases list panels (context menu, row actions menu, and `Delete` key when focused in the list).
+- VS Code-style keyboard shortcuts:
+  - File explorers (Notes, Drawings, Canvases): `Ctrl+C`/`Ctrl+X`/`Ctrl+V` to copy, cut, and paste items between folders, plus `Delete` on focused items or folders.
+  - Canvases: `Ctrl+C`/`Ctrl+X`/`Ctrl+V`, `Ctrl+D` (duplicate), `Ctrl+A` (select all), and `Ctrl+N` (new canvas).
+  - Notes editor: `Alt+ArrowUp`/`Alt+ArrowDown` (move block), `Ctrl+Shift+K` (delete block), and `Ctrl+D` (duplicate block).
+  - Drawings: `Ctrl+S` (save) and `Ctrl+N` (new drawing).
+  - Global navigation: `Ctrl+Shift+P` (Command Palette with `ArrowUp`/`ArrowDown` navigation), `Ctrl+,` (Settings), `Ctrl+Shift+E` (toggle active list panel), and `Ctrl+1`–`Ctrl+6` (switch sections).
+
+### Removed
+
+- Removed planned macOS build mentions from documentation and release workflow notices.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added

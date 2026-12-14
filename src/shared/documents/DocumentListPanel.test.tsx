@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PenTool } from "lucide-react";
 import i18n from "@/i18n";
@@ -130,5 +131,106 @@ describe("DocumentListPanel root and folder actions", () => {
     expect(
       await screen.findByRole("menuitem", { name: "New folder" }),
     ).toBeInTheDocument();
+  });
+
+  it("deletes via context menu and focused Delete key, and ignores Delete in inputs", async () => {
+    const onDelete = vi.fn();
+    render(
+      <DocumentListPanel
+        title="Drawings"
+        countLabel="2 drawings"
+        newLabel="New drawing"
+        listLabel="Drawings"
+        loadingLabel="Loading…"
+        emptyTitle="No drawings"
+        emptyBody="Empty"
+        icon={<PenTool aria-hidden="true" />}
+        items={items}
+        folders={["drawings/sprint"]}
+        loading={false}
+        errorKey={null}
+        selectedPath={null}
+        onSelect={vi.fn()}
+        onNew={vi.fn()}
+        onDelete={onDelete}
+        onRetry={vi.fn()}
+        open
+        rootDirectory="drawings"
+      />,
+    );
+
+    const list = screen.getByRole("list", { name: "Drawings" });
+    const archBtn = within(list).getByRole("button", { name: /Architecture/ });
+
+    // Focused Delete key triggers onDelete
+    archBtn.focus();
+    fireEvent.keyDown(archBtn, { key: "Delete" });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledWith(items[0]);
+
+    // Delete inside an input does NOT trigger onDelete
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: "Delete", bubbles: true });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    input.remove();
+
+    // Context menu Delete item triggers onDelete
+    fireEvent.contextMenu(archBtn);
+    const deleteItem = await screen.findByRole("menuitem", { name: /Delete/ });
+    fireEvent.click(deleteItem);
+    expect(onDelete).toHaveBeenCalledTimes(2);
+  });
+
+  it("supports copy, cut, and paste in the list panel", async () => {
+    const user = userEvent.setup();
+    const onDuplicateItem = vi.fn();
+    const onMoveItem = vi.fn();
+    render(
+      <DocumentListPanel
+        title="Drawings"
+        countLabel="2 drawings"
+        newLabel="New drawing"
+        listLabel="Drawings"
+        loadingLabel="Loading…"
+        emptyTitle="No drawings"
+        emptyBody="Empty"
+        icon={<PenTool aria-hidden="true" />}
+        items={items}
+        folders={["drawings/sprint"]}
+        loading={false}
+        errorKey={null}
+        selectedPath={null}
+        onSelect={vi.fn()}
+        onNew={vi.fn()}
+        onDuplicateItem={onDuplicateItem}
+        onMoveItem={onMoveItem}
+        onRetry={vi.fn()}
+        open
+        rootDirectory="drawings"
+      />,
+    );
+
+    const list = screen.getByRole("list", { name: "Drawings" });
+    const archBtn = within(list).getByRole("button", { name: /Architecture/ });
+    const folderBtn = within(list).getByRole("button", { name: "sprint" });
+
+    // Copy Architecture and paste into sprint folder
+    archBtn.focus();
+    await user.keyboard("{Control>}c{/Control}");
+    await user.click(folderBtn);
+    await user.keyboard("{Control>}v{/Control}");
+    expect(onDuplicateItem).toHaveBeenCalledWith(items[0], "drawings/sprint");
+
+    // Cut Architecture and paste into sprint folder
+    archBtn.focus();
+    await user.keyboard("{Control>}x{/Control}");
+    await user.click(folderBtn);
+    await user.keyboard("{Control>}v{/Control}");
+    expect(onMoveItem).toHaveBeenCalledWith(
+      "drawings/architecture.excalidraw",
+      "drawings/sprint",
+    );
   });
 });

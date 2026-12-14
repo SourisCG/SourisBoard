@@ -109,7 +109,6 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 - Firma de código y notarización o firma equivalente por plataforma.
 - Actualizador y canales de publicación.
 - Artefactos de publicación reproducibles.
-- Una compilación para macOS.
 - Simulacros de copia de seguridad, recuperación y pérdida de datos.
 - Estrategia de migración para el marcador del vault, el registro, los lienzos y el índice.
 

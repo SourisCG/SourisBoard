@@ -64,11 +64,13 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
       setQuery("");
+      setActiveIndex(0);
     }
   }, [open]);
 
@@ -83,7 +85,11 @@ export function CommandPalette({
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const modifier = event.metaKey || event.ctrlKey;
-      if (modifier && !event.altKey && event.key.toLowerCase() === "k") {
+      if (!modifier || event.altKey) {
+        return;
+      }
+      const lower = event.key.toLowerCase();
+      if ((!event.shiftKey && lower === "k") || (event.shiftKey && lower === "p")) {
         event.preventDefault();
         onOpenChange(true);
       }
@@ -200,6 +206,12 @@ export function CommandPalette({
     return items.filter((item) => matches(normalized, item.label));
   }, [items, query]);
 
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  const activeItemId = filtered[activeIndex]?.id ?? null;
+
   const groups = useMemo(() => {
     return {
       notes: filtered.filter((item) => item.group === "notes"),
@@ -223,11 +235,21 @@ export function CommandPalette({
       close();
       return;
     }
+    if (event.key === "ArrowDown" && filtered.length > 0) {
+      event.preventDefault();
+      setActiveIndex((index) => (index + 1) % filtered.length);
+      return;
+    }
+    if (event.key === "ArrowUp" && filtered.length > 0) {
+      event.preventDefault();
+      setActiveIndex((index) => (index - 1 + filtered.length) % filtered.length);
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
-      const first = filtered[0];
-      if (first) {
-        runItem(first);
+      const chosen = filtered[activeIndex] ?? filtered[0];
+      if (chosen) {
+        runItem(chosen);
       }
     }
   };
@@ -281,21 +303,25 @@ export function CommandPalette({
               <Group
                 title={t("commandPalette.notes")}
                 items={groups.notes}
+                activeItemId={activeItemId}
                 onSelect={runItem}
               />
               <Group
                 title={t("commandPalette.drawings")}
                 items={groups.drawings}
+                activeItemId={activeItemId}
                 onSelect={runItem}
               />
               <Group
                 title={t("commandPalette.canvases")}
                 items={groups.canvases}
+                activeItemId={activeItemId}
                 onSelect={runItem}
               />
               <Group
                 title={t("commandPalette.actions")}
                 items={groups.actions}
+                activeItemId={activeItemId}
                 onSelect={runItem}
               />
             </>
@@ -309,10 +335,11 @@ export function CommandPalette({
 interface GroupProps {
   title: string;
   items: PaletteItem[];
+  activeItemId: string | null;
   onSelect: (item: PaletteItem) => void;
 }
 
-function Group({ title, items, onSelect }: GroupProps) {
+function Group({ title, items, activeItemId, onSelect }: GroupProps) {
   if (items.length === 0) {
     return null;
   }
@@ -320,19 +347,23 @@ function Group({ title, items, onSelect }: GroupProps) {
     <section className={styles.group}>
       <h2 className={styles.groupTitle}>{title}</h2>
       <ul className={styles.list} aria-label={title}>
-        {items.map((item) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              className={styles.item}
-              aria-label={item.label}
-              onClick={() => onSelect(item)}
-            >
-              <span className={styles.itemIcon}>{item.icon}</span>
-              <span className={styles.itemLabel}>{item.label}</span>
-            </button>
-          </li>
-        ))}
+        {items.map((item) => {
+          const isActive = item.id === activeItemId;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={cx(styles.item, isActive && styles.itemActive)}
+                aria-label={item.label}
+                aria-current={isActive ? "true" : undefined}
+                onClick={() => onSelect(item)}
+              >
+                <span className={styles.itemIcon}>{item.icon}</span>
+                <span className={styles.itemLabel}>{item.label}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

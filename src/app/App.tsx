@@ -46,6 +46,7 @@ const Collections = lazy(() =>
 import {
   canvasesApi,
   drawingsApi,
+  hasOpenDialog,
   type FileSummary,
   type OpenDocumentRequest,
 } from "@/shared/documents/documents";
@@ -295,20 +296,6 @@ export function App() {
       setSidebarHidden(true);
     }
   }, [isNarrow]);
-
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
-        return;
-      }
-      if (event.key === "\\" || event.code === "Backslash") {
-        event.preventDefault();
-        setSidebarHidden((value) => !value);
-      }
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, []);
 
   useEffect(() => {
     const handler = (event: MouseEvent) => {
@@ -575,6 +562,112 @@ export function App() {
     },
     [flushSection, section],
   );
+
+  useEffect(() => {
+    const sectionByDigit: Record<string, SidebarSection> = {
+      "1": "notes",
+      "2": "drawings",
+      "3": "canvases",
+      "4": "graph",
+      "5": "favorites",
+      "6": "drive",
+    };
+
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+        return;
+      }
+      if (!event.shiftKey && (event.key === "\\" || event.code === "Backslash")) {
+        event.preventDefault();
+        setSidebarHidden((value) => !value);
+        return;
+      }
+      if (hasOpenDialog()) {
+        return;
+      }
+      if (!event.shiftKey && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen(true);
+        return;
+      }
+      if (!activeVault) {
+        return;
+      }
+      if (event.shiftKey && event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        if (section === "notes") {
+          notesRef.current?.toggleListPanel?.();
+        } else if (section === "drawings") {
+          drawingsRef.current?.toggleListPanel?.();
+        } else if (section === "canvases") {
+          canvasesRef.current?.toggleListPanel?.();
+        }
+        return;
+      }
+      if (!event.shiftKey && event.key in sectionByDigit) {
+        const targetSection = sectionByDigit[event.key];
+        if (targetSection) {
+          event.preventDefault();
+          handleNavigate(targetSection);
+        }
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [activeVault, handleNavigate, section]);
+
+  useEffect(() => {
+    const sectionByDigit: Record<string, SidebarSection> = {
+      "1": "notes",
+      "2": "drawings",
+      "3": "canvases",
+      "4": "graph",
+      "5": "favorites",
+      "6": "drive",
+    };
+
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+        return;
+      }
+      if (!event.shiftKey && (event.key === "\\" || event.code === "Backslash")) {
+        event.preventDefault();
+        setSidebarHidden((value) => !value);
+        return;
+      }
+      if (hasOpenDialog()) {
+        return;
+      }
+      if (!event.shiftKey && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen(true);
+        return;
+      }
+      if (!activeVault) {
+        return;
+      }
+      if (event.shiftKey && event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        if (section === "notes") {
+          notesRef.current?.toggleListPanel?.();
+        } else if (section === "drawings") {
+          drawingsRef.current?.toggleListPanel?.();
+        } else if (section === "canvases") {
+          canvasesRef.current?.toggleListPanel?.();
+        }
+        return;
+      }
+      if (!event.shiftKey && event.key in sectionByDigit) {
+        const targetSection = sectionByDigit[event.key];
+        if (targetSection) {
+          event.preventDefault();
+          handleNavigate(targetSection);
+        }
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [activeVault, handleNavigate, section]);
 
   const handleNewNote = useCallback(() => {
     void (async () => {

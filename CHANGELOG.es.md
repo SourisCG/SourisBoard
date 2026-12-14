@@ -8,6 +8,20 @@ La última versión publicada es `1.0.0` (2026-12-13). La sección `Unreleased` 
 
 ## [Unreleased]
 
+### Añadido
+
+- Opción de eliminar en los paneles de Dibujos y Lienzos (menú contextual, menú de acciones de la fila y tecla `Delete` cuando el foco está en la lista).
+- Atajos de teclado estilo VS Code:
+  - Exploradores de archivos (Notas, Dibujos, Lienzos): `Ctrl+C`/`Ctrl+X`/`Ctrl+V` para copiar, cortar y pegar elementos entre carpetas, además de `Delete` sobre elementos o carpetas enfocadas.
+  - Lienzos: `Ctrl+C`/`Ctrl+X`/`Ctrl+V`, `Ctrl+D` (duplicar), `Ctrl+A` (seleccionar todo) y `Ctrl+N` (nuevo lienzo).
+  - Editor de notas: `Alt+ArrowUp`/`Alt+ArrowDown` (mover bloque), `Ctrl+Shift+K` (eliminar bloque) y `Ctrl+D` (duplicar bloque).
+  - Dibujos: `Ctrl+S` (guardar) y `Ctrl+N` (nuevo dibujo).
+  - Navegación global: `Ctrl+Shift+P` (Paleta de comandos con navegación por `ArrowUp`/`ArrowDown`), `Ctrl+,` (Ajustes), `Ctrl+Shift+E` (mostrar/ocultar el panel de lista activo) y `Ctrl+1`–`Ctrl+6` (cambiar de sección).
+
+### Eliminado
+
+- Eliminadas las menciones a una compilación planeada para macOS en la documentación y en los avisos del flujo de publicación.
+
 ## [1.0.0] - 2026-12-13
 
 ### Añadido

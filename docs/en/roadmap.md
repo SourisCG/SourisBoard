@@ -109,7 +109,6 @@ This roadmap describes the current state and intended next work. It is not a rel
 - Code signing and notarization or platform-equivalent signing.
 - Updater and release channels.
 - Reproducible release artifacts.
-- A macOS build.
 - Backup, recovery, and data-loss drills.
 - Migration strategy for vault marker, registry, canvas, and index formats.
 

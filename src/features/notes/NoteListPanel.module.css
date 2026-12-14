@@ -160,6 +160,10 @@
   background: var(--bg-hover);
 }
 
+.cutNote {
+  opacity: 0.55;
+}
+
 .noteButton:focus-visible {
   border-color: var(--action);
 }

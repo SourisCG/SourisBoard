@@ -1106,4 +1106,55 @@ describe("CanvasWorkspace", () => {
       await screen.findByRole("heading", { level: 2, name: "Alpha board" }),
     ).toBeInTheDocument();
   });
+
+  it("deletes a canvas from the list panel via focused Delete key", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    const panel = await showCanvasList(user);
+    const list = within(panel).getByRole("list", { name: "Canvases" });
+    const alphaButton = within(list).getByRole("button", { name: /Alpha/ });
+    alphaButton.focus();
+    fireEvent.keyDown(alphaButton, { key: "Delete" });
+
+    const dialog = await screen.findByRole("dialog", { name: "Delete canvas?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete canvas" }));
+
+    await waitFor(() => {
+      expect(docsMock.deleteCanvas).toHaveBeenCalledWith(alpha.path);
+    });
+  });
+
+  it("supports Ctrl+A, Ctrl+D, and Ctrl+C/Ctrl+V on canvas nodes while ignoring inputs", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openCanvas(user);
+
+    expect(flowMock.latest?.nodes.length).toBe(2);
+
+    // Select all nodes with Ctrl+A, then duplicate with Ctrl+D
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "d", ctrlKey: true });
+
+    await waitFor(() => {
+      expect(flowMock.latest?.nodes.length).toBe(4);
+    });
+
+    // Copy and paste with Ctrl+C and Ctrl+V
+    fireEvent.keyDown(window, { key: "c", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+
+    await waitFor(() => {
+      expect(flowMock.latest?.nodes.length).toBe(6);
+    });
+
+    // Does not fire while typing in an input
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: "v", ctrlKey: true, bubbles: true });
+    input.remove();
+
+    expect(flowMock.latest?.nodes.length).toBe(6);
+  });
 });

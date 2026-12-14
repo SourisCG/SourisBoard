@@ -31,6 +31,8 @@ import {
   documentErrorKey,
   documentPathForTitle,
   drawingsApi,
+  hasOpenDialog,
+  isEditableElement,
   moveDocumentToFolder,
   type FileDocument,
   type FileSummary,
@@ -141,6 +143,7 @@ export const DrawingsWorkspace = forwardRef<
   const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<FileSummary | null>(null);
   const [renameTarget, setRenameTarget] = useState<FileSummary | null>(null);
   const [listPanelOpen, setListPanelOpen] = useState(false);
   const [collabOpen, setCollabOpen] = useState(false);
@@ -686,6 +689,46 @@ export const DrawingsWorkspace = forwardRef<
     setBlockedSwitch(null);
   }, [enqueueSave, saveStatus]);
 
+  const requestDeleteDrawing = useCallback((item: FileSummary) => {
+    if (activeDocumentRef.current?.path === item.path) {
+      setDeleteOpen(true);
+      return;
+    }
+    setPendingDelete(item);
+  }, []);
+
+  const handleDeletePending = useCallback(async () => {
+    if (!pendingDelete) {
+      return;
+    }
+    await drawingsApi.deleteDrawing(pendingDelete.path);
+    setDrawings((current) =>
+      current.filter((item) => item.path !== pendingDelete.path),
+    );
+    setPendingDelete(null);
+  }, [pendingDelete]);
+
+  const handleDuplicateDrawing = useCallback(
+    async (item: FileSummary, destinationFolder?: string) => {
+      if (activeDocumentRef.current?.path === item.path) {
+        const saved = await enqueueSave(false);
+        if (!saved) {
+          return;
+        }
+      }
+      const source = await drawingsApi.readDrawing(item.path);
+      const itemFolder = item.path.split("/").slice(0, -1).join("/");
+      const targetFolder = destinationFolder ?? itemFolder;
+      const created = await drawingsApi.createDrawing(
+        item.title,
+        targetFolder || undefined,
+      );
+      await drawingsApi.saveDrawing(created.path, source.content, created.mtime);
+      await loadDrawings();
+    },
+    [enqueueSave, loadDrawings],
+  );
+
   const handleRenameDrawing = useCallback(
     async (oldPath: string, newTitle: string) => {
       const newPath = documentPathForTitle(oldPath, newTitle, ".excalidraw");
@@ -763,6 +806,29 @@ export const DrawingsWorkspace = forwardRef<
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [active, drawings, selectedPath]);
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const modifier = event.metaKey || event.ctrlKey;
+      if (!modifier || event.altKey || event.shiftKey || hasOpenDialog()) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "s" && activeDocumentRef.current) {
+        event.preventDefault();
+        void enqueueSave(false);
+      } else if (key === "n" && !isEditableElement(event.target)) {
+        event.preventDefault();
+        void requestCreate();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, enqueueSave, requestCreate]);
 
   const handleManualSave = useCallback(() => {
     void enqueueSave(false);
@@ -857,6 +923,10 @@ export const DrawingsWorkspace = forwardRef<
             void requestCreate();
           }}
           onRename={(item) => setRenameTarget(item)}
+          onDelete={requestDeleteDrawing}
+          onDuplicateItem={(item, folder) => {
+            void handleDuplicateDrawing(item, folder);
+          }}
           onRetry={() => {
             void loadDrawings();
           }}
@@ -1114,6 +1184,20 @@ export const DrawingsWorkspace = forwardRef<
         }
         conflict={saveStatus === "conflict"}
         onConfirm={handleDelete}
+      />
+      <DeleteDocumentDialog
+        open={pendingDelete !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setPendingDelete(null);
+          }
+        }}
+        title={t("drawings.deleteTitle")}
+        description={t("documents.deleteDescription", {
+          title: pendingDelete?.title || t("documents.untitled"),
+        })}
+        confirmLabel={t("drawings.deleteConfirm")}
+        onConfirm={handleDeletePending}
       />
       <CloseGuardDialog guard={closeGuard} />
     </main>

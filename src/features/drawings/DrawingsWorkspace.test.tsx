@@ -768,4 +768,22 @@ describe("DrawingsWorkspace", () => {
       await screen.findByRole("heading", { level: 2, name: "Alpha v2" }),
     ).toBeInTheDocument();
   });
+
+  it("deletes a non-active drawing from the list panel", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    const panel = await showDrawingList(user);
+    const list = within(panel).getByRole("list", { name: "Drawings" });
+    const betaButton = within(list).getByRole("button", { name: /Beta/ });
+    betaButton.focus();
+    fireEvent.keyDown(betaButton, { key: "Delete" });
+
+    const dialog = await screen.findByRole("dialog", { name: "Delete drawing?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete drawing" }));
+
+    await waitFor(() => {
+      expect(docsMock.deleteDrawing).toHaveBeenCalledWith("drawings/beta.excalidraw");
+    });
+  });
 });

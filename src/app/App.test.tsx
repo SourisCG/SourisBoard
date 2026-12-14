@@ -519,4 +519,21 @@ describe("App", () => {
       }),
     ).not.toBeInTheDocument();
   });
+
+  it("opens Settings with Ctrl+,", async () => {
+    renderApp();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.keyDown(document.body, {
+      key: ",",
+      ctrlKey: true,
+      bubbles: true,
+    });
+
+    expect(
+      await screen.findByRole("dialog", { name: "Settings" }),
+    ).toBeInTheDocument();
+  });
 });

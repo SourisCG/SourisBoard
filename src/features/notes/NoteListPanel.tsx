@@ -7,6 +7,8 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  Clipboard,
+  Copy,
   CornerUpLeft,
   FilePlus2,
   FileText,
@@ -15,13 +17,18 @@ import {
   LoaderCircle,
   MoreHorizontal,
   Pencil,
+  Scissors,
   Search,
   Star,
   Trash2,
   X,
 } from "lucide-react";
 import type { NoteSummary, SearchHit } from "@/features/notes/notes";
-import { canHandleRenameShortcut } from "@/shared/documents/documents";
+import {
+  canHandleRenameShortcut,
+  hasOpenDialog,
+  isEditableElement,
+} from "@/shared/documents/documents";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -58,6 +65,7 @@ export interface NoteListPanelProps {
   onCreateFolder?: (folder: string | null) => void;
   onRenameNote?: (oldPath: string, newPath: string) => void;
   onMoveNote?: (path: string, destinationFolder: string) => void;
+  onDuplicateNote?: (path: string, title: string, destinationFolder?: string) => void;
   folders?: string[];
   onNewNoteInFolder?: (folder: string) => void;
   onCreateNoteInFolder?: (folder: string) => void;
@@ -221,6 +229,7 @@ export function NoteListPanel({
   onCreateFolder,
   onRenameNote,
   onMoveNote,
+  onDuplicateNote,
   folders = [],
   onNewNoteInFolder,
   onCreateNoteInFolder,
@@ -237,8 +246,34 @@ export function NoteListPanel({
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [selectedRenamePath, setSelectedRenamePath] = useState<string | null>(null);
   const [rootDragOver, setRootDragOver] = useState(false);
+  const [clipboard, setClipboard] = useState<{
+    mode: "copy" | "cut";
+    path: string;
+    title: string;
+  } | null>(null);
   const favoriteSet = useMemo(() => new Set(favoritePaths), [favoritePaths]);
   const showRowControls = selectedPath === null;
+
+  const pasteInto = useCallback(
+    (destinationFolder: string) => {
+      if (!clipboard) {
+        return;
+      }
+      if (clipboard.mode === "cut" && onMoveNote) {
+        onMoveNote(clipboard.path, destinationFolder);
+        setClipboard(null);
+      } else if (clipboard.mode === "copy" && onDuplicateNote) {
+        onDuplicateNote(clipboard.path, clipboard.title, destinationFolder);
+      }
+    },
+    [clipboard, onDuplicateNote, onMoveNote],
+  );
+
+  const canPaste = Boolean(
+    clipboard &&
+      ((clipboard.mode === "cut" && onMoveNote) ||
+        (clipboard.mode === "copy" && onDuplicateNote)),
+  );
 
   useEffect(() => {
     if (!active || !onRenameNote || !selectedPath) {
@@ -290,6 +325,19 @@ export function NoteListPanel({
       onRenameNote={onRenameNote}
       onMoveNote={onMoveNote}
       folders={allFolderPaths}
+      clipboard={clipboard}
+      canPaste={canPaste}
+      onCopyNote={
+        onDuplicateNote
+          ? (path, title) => setClipboard({ mode: "copy", path, title })
+          : undefined
+      }
+      onCutNote={
+        onMoveNote
+          ? (path, title) => setClipboard({ mode: "cut", path, title })
+          : undefined
+      }
+      onPasteInto={pasteInto}
       showControls={showRowControls}
     />
   );
@@ -376,6 +424,19 @@ export function NoteListPanel({
               }
               onRenameFolder={onRenameFolder}
               onDeleteFolder={onDeleteFolder}
+              clipboard={clipboard}
+              canPaste={canPaste}
+              onCopyNote={
+                onDuplicateNote
+                  ? (path, title) => setClipboard({ mode: "copy", path, title })
+                  : undefined
+              }
+              onCutNote={
+                onMoveNote
+                  ? (path, title) => setClipboard({ mode: "cut", path, title })
+                  : undefined
+              }
+              onPasteInto={pasteInto}
               showControls={showRowControls}
             />
           ))}
@@ -492,6 +553,18 @@ export function NoteListPanel({
                   <span>{t("notes.newFolder")}</span>
                 </ContextMenu.Item>
               ) : null}
+              {canPaste ? (
+                <ContextMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => pasteInto("notes")}
+                >
+                  <Clipboard aria-hidden="true" />
+                  <span>{t("documents.contextPaste")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+V
+                  </span>
+                </ContextMenu.Item>
+              ) : null}
             </ContextMenu.Content>
           </ContextMenu.Portal>
         </ContextMenu.Root>
@@ -540,6 +613,11 @@ interface FolderRowProps {
   onCreateSubfolder?: (parentFolder: string, name: string) => void;
   onRenameFolder?: (oldFolder: string, newFolder: string) => void;
   onDeleteFolder?: (folder: string) => void;
+  clipboard?: { mode: "copy" | "cut"; path: string; title: string } | null;
+  canPaste?: boolean;
+  onCopyNote?: (path: string, title: string) => void;
+  onCutNote?: (path: string, title: string) => void;
+  onPasteInto?: (destinationFolder: string) => void;
   showControls: boolean;
 }
 
@@ -559,6 +637,11 @@ function FolderRow({
   onCreateSubfolder,
   onRenameFolder,
   onDeleteFolder,
+  clipboard,
+  canPaste,
+  onCopyNote,
+  onCutNote,
+  onPasteInto,
   showControls,
 }: FolderRowProps) {
   const { t } = useTranslation();
@@ -604,10 +687,41 @@ function FolderRow({
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
         onKeyDown={(event) => {
-          if (event.key === "F2" && onRenameFolder) {
+          if (hasOpenDialog() || isEditableElement(event.target)) {
+            return;
+          }
+          if (
+            event.key === "F2" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            onRenameFolder
+          ) {
             event.preventDefault();
             event.stopPropagation();
             setRenameOpen(true);
+          } else if (
+            event.key === "Delete" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            onDeleteFolder
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            setDeleteOpen(true);
+          } else if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "v" &&
+            canPaste &&
+            onPasteInto
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            onPasteInto(node.diskPath);
           }
         }}
       >
@@ -627,7 +741,7 @@ function FolderRow({
 
   return (
     <li className={styles.folderItem}>
-      {onNewNoteInFolder || onRenameFolder || onDeleteFolder ? (
+      {onNewNoteInFolder || onRenameFolder || onDeleteFolder || canPaste ? (
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>{folderRow}</ContextMenu.Trigger>
           <ContextMenu.Portal>
@@ -666,6 +780,18 @@ function FolderRow({
                   </span>
                 </ContextMenu.Item>
               ) : null}
+              {canPaste && onPasteInto ? (
+                <ContextMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => onPasteInto(node.diskPath)}
+                >
+                  <Clipboard aria-hidden="true" />
+                  <span>{t("documents.contextPaste")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+V
+                  </span>
+                </ContextMenu.Item>
+              ) : null}
               {onDeleteFolder ? (
                 <>
                   <ContextMenu.Separator className={styles.actionsSeparator} />
@@ -675,6 +801,9 @@ function FolderRow({
                   >
                     <Trash2 aria-hidden="true" />
                     <span>{t("notes.deleteFolder")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      Del
+                    </span>
                   </ContextMenu.Item>
                 </>
               ) : null}
@@ -704,6 +833,11 @@ function FolderRow({
               onCreateSubfolder={onCreateSubfolder}
               onRenameFolder={onRenameFolder}
               onDeleteFolder={onDeleteFolder}
+              clipboard={clipboard}
+              canPaste={canPaste}
+              onCopyNote={onCopyNote}
+              onCutNote={onCutNote}
+              onPasteInto={onPasteInto}
               showControls={showControls}
             />
           ))}
@@ -720,6 +854,11 @@ function FolderRow({
               onRenameNote={onRenameNote}
               onMoveNote={onMoveNote}
               folders={folders}
+              clipboard={clipboard}
+              canPaste={canPaste}
+              onCopyNote={onCopyNote}
+              onCutNote={onCutNote}
+              onPasteInto={onPasteInto}
               showControls={showControls}
             />
           ))}
@@ -835,6 +974,11 @@ interface NoteRowProps {
   onToggleFavorite?: (path: string, favorite: boolean) => void;
   onRenameNote?: (oldPath: string, newPath: string) => void;
   onMoveNote?: (path: string, destinationFolder: string) => void;
+  clipboard?: { mode: "copy" | "cut"; path: string; title: string } | null;
+  canPaste?: boolean;
+  onCopyNote?: (path: string, title: string) => void;
+  onCutNote?: (path: string, title: string) => void;
+  onPasteInto?: (destinationFolder: string) => void;
   showControls?: boolean;
 }
 
@@ -850,12 +994,20 @@ function NoteRow({
   onToggleFavorite,
   onRenameNote,
   onMoveNote,
+  clipboard,
+  canPaste = false,
+  onCopyNote,
+  onCutNote,
+  onPasteInto,
   showControls = false,
 }: NoteRowProps) {
   const { t } = useTranslation();
   const [renameOpen, setRenameOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const openNote = () => onSelectNote(path, title);
+  const currentFolder = path.split("/").slice(0, -1).join("/");
+  const pasteDestination = currentFolder || "notes";
+  const isCut = clipboard?.mode === "cut" && clipboard.path === path;
   const nested = isNoteNested(path);
 
   return (
@@ -876,6 +1028,10 @@ function NoteRow({
         onOpen={openNote}
         onRename={onRenameNote ? () => setRenameOpen(true) : undefined}
         onDelete={onDeleteNote ? () => onDeleteNote(path, title) : undefined}
+        onCopyFile={onCopyNote ? () => onCopyNote(path, title) : undefined}
+        onCutFile={onCutNote ? () => onCutNote(path, title) : undefined}
+        onPasteFile={onPasteInto ? () => onPasteInto(pasteDestination) : undefined}
+        canPasteFile={canPaste}
         isNested={nested}
         folders={folders}
         onMoveToRoot={onMoveNote ? () => onMoveNote(path, "notes") : undefined}
@@ -885,15 +1041,64 @@ function NoteRow({
       >
         <button
           type="button"
-          className={cx(styles.noteButton, selected && styles.selected)}
+          className={cx(
+            styles.noteButton,
+            selected && styles.selected,
+            isCut && styles.cutNote,
+          )}
           aria-current={selected ? "page" : undefined}
           aria-label={t("notes.openNoteNamed", { title })}
           onClick={openNote}
           onKeyDown={(event) => {
-            if (event.key === "F2" && onRenameNote) {
+            if (hasOpenDialog() || isEditableElement(event.target)) {
+              return;
+            }
+            if (
+              event.key === "F2" &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey &&
+              onRenameNote
+            ) {
               event.preventDefault();
               event.stopPropagation();
               setRenameOpen(true);
+              return;
+            }
+            if (
+              event.key === "Delete" &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey &&
+              !event.shiftKey &&
+              onDeleteNote
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              onDeleteNote(path, title);
+              return;
+            }
+            const modifier = event.ctrlKey || event.metaKey;
+            if (!modifier || event.altKey || event.shiftKey) {
+              return;
+            }
+            const lower = event.key.toLowerCase();
+            if (lower === "c" && onCopyNote) {
+              const selection = window.getSelection()?.toString();
+              if (selection) {
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              onCopyNote(path, title);
+            } else if (lower === "x" && onCutNote) {
+              event.preventDefault();
+              event.stopPropagation();
+              onCutNote(path, title);
+            } else if (lower === "v" && canPaste && onPasteInto) {
+              event.preventDefault();
+              event.stopPropagation();
+              onPasteInto(pasteDestination);
             }
           }}
           title={path}
@@ -952,6 +1157,42 @@ function NoteRow({
                   </span>
                 </DropdownMenu.Item>
               ) : null}
+              {onCopyNote ? (
+                <DropdownMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => onCopyNote(path, title)}
+                >
+                  <Copy aria-hidden="true" />
+                  <span>{t("documents.contextCopy")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+C
+                  </span>
+                </DropdownMenu.Item>
+              ) : null}
+              {onCutNote ? (
+                <DropdownMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => onCutNote(path, title)}
+                >
+                  <Scissors aria-hidden="true" />
+                  <span>{t("documents.contextCut")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+X
+                  </span>
+                </DropdownMenu.Item>
+              ) : null}
+              {canPaste && onPasteInto ? (
+                <DropdownMenu.Item
+                  className={styles.actionsItem}
+                  onSelect={() => onPasteInto(pasteDestination)}
+                >
+                  <Clipboard aria-hidden="true" />
+                  <span>{t("documents.contextPaste")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+V
+                  </span>
+                </DropdownMenu.Item>
+              ) : null}
               {onMoveNote ? (
                 <DropdownMenu.Item
                   className={styles.actionsItem}
@@ -979,6 +1220,9 @@ function NoteRow({
                   >
                     <Trash2 aria-hidden="true" />
                     <span>{t("notes.contextDelete")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      Del
+                    </span>
                   </DropdownMenu.Item>
                 </>
               ) : null}

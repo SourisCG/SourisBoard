@@ -2,20 +2,29 @@ import { useCallback, useMemo, useState } from "react";
 import type { DragEvent, FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import * as ContextMenu from "@radix-ui/react-context-menu";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  Clipboard,
+  Copy,
   CornerUpLeft,
   ExternalLink,
   Folder,
   FolderPlus,
   LoaderCircle,
+  MoreHorizontal,
   Pencil,
   Plus,
+  Scissors,
   Trash2,
 } from "lucide-react";
-import type { FileSummary } from "@/shared/documents/documents";
+import {
+  hasOpenDialog,
+  isEditableElement,
+  type FileSummary,
+} from "@/shared/documents/documents";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -133,6 +142,8 @@ export interface DocumentListPanelProps {
   onSelect: (path: string, title: string) => void;
   onNew: () => void;
   onRename?: (item: FileSummary) => void;
+  onDelete?: (item: FileSummary) => void;
+  onDuplicateItem?: (item: FileSummary, destinationFolder?: string) => void;
   onRetry: () => void;
   open: boolean;
   rootDirectory?: "drawings" | "canvases";
@@ -160,6 +171,8 @@ export function DocumentListPanel({
   onSelect,
   onNew,
   onRename,
+  onDelete,
+  onDuplicateItem,
   onRetry,
   open,
   rootDirectory,
@@ -175,6 +188,10 @@ export function DocumentListPanel({
   const hiddenOnMobile = isMobile && !open;
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [rootDragOver, setRootDragOver] = useState(false);
+  const [clipboard, setClipboard] = useState<{
+    mode: "copy" | "cut";
+    item: FileSummary;
+  } | null>(null);
 
   const tree = useMemo(
     () => buildDocumentTree(items, folders, rootDirectory),
@@ -218,19 +235,49 @@ export function DocumentListPanel({
     [onMoveItem, rootDirectory],
   );
 
+  const pasteInto = useCallback(
+    (destinationFolder: string) => {
+      if (!clipboard) {
+        return;
+      }
+      if (clipboard.mode === "cut" && onMoveItem) {
+        onMoveItem(clipboard.item.path, destinationFolder);
+        setClipboard(null);
+      } else if (clipboard.mode === "copy" && onDuplicateItem) {
+        onDuplicateItem(clipboard.item, destinationFolder);
+      }
+    },
+    [clipboard, onDuplicateItem, onMoveItem],
+  );
+
+  const canPaste = Boolean(
+    clipboard &&
+      ((clipboard.mode === "cut" && onMoveItem) ||
+        (clipboard.mode === "copy" && onDuplicateItem)),
+  );
+
   const renderItem = (item: FileSummary) => {
     const selected = item.path === selectedPath;
+    const isCut = clipboard?.mode === "cut" && clipboard.item.path === item.path;
     const isNested =
       rootDirectory !== undefined &&
       item.path.split("/").filter(Boolean).length > 2;
     const currentFolder = item.path.split("/").slice(0, -1).join("/");
+    const pasteDestination = currentFolder || rootDirectory || "";
     const destinationFolders = allFolderPaths.filter(
       (folder) => folder !== currentFolder,
+    );
+    const hasRowActions = Boolean(
+      onRename || onDelete || onDuplicateItem || onMoveItem || canPaste,
     );
     const itemButton = (
       <button
         type="button"
-        className={cx(styles.itemButton, selected && styles.selected)}
+        className={cx(
+          styles.itemButton,
+          selected && styles.selected,
+          isCut && styles.cutItem,
+        )}
         aria-current={selected ? "page" : undefined}
         draggable={Boolean(onMoveItem)}
         onDragStart={(event) => {
@@ -239,10 +286,55 @@ export function DocumentListPanel({
         }}
         onClick={() => onSelect(item.path, item.title)}
         onKeyDown={(event) => {
-          if (event.key === "F2" && onRename) {
+          if (hasOpenDialog() || isEditableElement(event.target)) {
+            return;
+          }
+          if (
+            event.key === "F2" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            onRename
+          ) {
             event.preventDefault();
             event.stopPropagation();
             onRename(item);
+            return;
+          }
+          if (
+            event.key === "Delete" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            onDelete
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            onDelete(item);
+            return;
+          }
+          const modifier = event.ctrlKey || event.metaKey;
+          if (!modifier || event.altKey || event.shiftKey) {
+            return;
+          }
+          const lower = event.key.toLowerCase();
+          if (lower === "c" && onDuplicateItem) {
+            const selection = window.getSelection()?.toString();
+            if (selection) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            setClipboard({ mode: "copy", item });
+          } else if (lower === "x" && onMoveItem) {
+            event.preventDefault();
+            event.stopPropagation();
+            setClipboard({ mode: "cut", item });
+          } else if (lower === "v" && canPaste) {
+            event.preventDefault();
+            event.stopPropagation();
+            pasteInto(pasteDestination);
           }
         }}
         title={item.path}
@@ -258,7 +350,7 @@ export function DocumentListPanel({
     );
 
     return (
-      <li key={item.path}>
+      <li key={item.path} className={styles.itemRow}>
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>{itemButton}</ContextMenu.Trigger>
           <ContextMenu.Portal>
@@ -285,6 +377,42 @@ export function DocumentListPanel({
                   <span>{t("documents.contextRename")}</span>
                   <span className={styles.shortcut} aria-hidden="true">
                     F2
+                  </span>
+                </ContextMenu.Item>
+              ) : null}
+              {onDuplicateItem ? (
+                <ContextMenu.Item
+                  className={styles.menuItem}
+                  onSelect={() => setClipboard({ mode: "copy", item })}
+                >
+                  <Copy aria-hidden="true" />
+                  <span>{t("documents.contextCopy")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+C
+                  </span>
+                </ContextMenu.Item>
+              ) : null}
+              {onMoveItem ? (
+                <ContextMenu.Item
+                  className={styles.menuItem}
+                  onSelect={() => setClipboard({ mode: "cut", item })}
+                >
+                  <Scissors aria-hidden="true" />
+                  <span>{t("documents.contextCut")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+X
+                  </span>
+                </ContextMenu.Item>
+              ) : null}
+              {canPaste ? (
+                <ContextMenu.Item
+                  className={styles.menuItem}
+                  onSelect={() => pasteInto(pasteDestination)}
+                >
+                  <Clipboard aria-hidden="true" />
+                  <span>{t("documents.contextPaste")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+V
                   </span>
                 </ContextMenu.Item>
               ) : null}
@@ -327,9 +455,118 @@ export function DocumentListPanel({
                   </ContextMenu.Portal>
                 </ContextMenu.Sub>
               ) : null}
+              {onDelete ? (
+                <>
+                  <ContextMenu.Separator className={styles.menuSeparator} />
+                  <ContextMenu.Item
+                    className={cx(styles.menuItem, styles.menuDanger)}
+                    onSelect={() => onDelete(item)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    <span>{t("documents.contextDelete")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      Del
+                    </span>
+                  </ContextMenu.Item>
+                </>
+              ) : null}
             </ContextMenu.Content>
           </ContextMenu.Portal>
         </ContextMenu.Root>
+        {hasRowActions ? (
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className={styles.actionsButton}
+                aria-label={t("documents.rowActions")}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                className={styles.menu}
+                collisionPadding={8}
+                sideOffset={4}
+                align="end"
+              >
+                {onRename ? (
+                  <DropdownMenu.Item
+                    className={styles.menuItem}
+                    onSelect={() => onRename(item)}
+                  >
+                    <Pencil aria-hidden="true" />
+                    <span>{t("documents.contextRename")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      F2
+                    </span>
+                  </DropdownMenu.Item>
+                ) : null}
+                {onDuplicateItem ? (
+                  <DropdownMenu.Item
+                    className={styles.menuItem}
+                    onSelect={() => setClipboard({ mode: "copy", item })}
+                  >
+                    <Copy aria-hidden="true" />
+                    <span>{t("documents.contextCopy")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      Ctrl+C
+                    </span>
+                  </DropdownMenu.Item>
+                ) : null}
+                {onMoveItem ? (
+                  <DropdownMenu.Item
+                    className={styles.menuItem}
+                    onSelect={() => setClipboard({ mode: "cut", item })}
+                  >
+                    <Scissors aria-hidden="true" />
+                    <span>{t("documents.contextCut")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      Ctrl+X
+                    </span>
+                  </DropdownMenu.Item>
+                ) : null}
+                {canPaste ? (
+                  <DropdownMenu.Item
+                    className={styles.menuItem}
+                    onSelect={() => pasteInto(pasteDestination)}
+                  >
+                    <Clipboard aria-hidden="true" />
+                    <span>{t("documents.contextPaste")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      Ctrl+V
+                    </span>
+                  </DropdownMenu.Item>
+                ) : null}
+                {onMoveItem && rootDirectory && isNested ? (
+                  <DropdownMenu.Item
+                    className={styles.menuItem}
+                    onSelect={() => onMoveItem(item.path, rootDirectory)}
+                  >
+                    <CornerUpLeft aria-hidden="true" />
+                    <span>{t("documents.folders.moveToRoot")}</span>
+                  </DropdownMenu.Item>
+                ) : null}
+                {onDelete ? (
+                  <>
+                    <DropdownMenu.Separator className={styles.menuSeparator} />
+                    <DropdownMenu.Item
+                      className={cx(styles.menuItem, styles.menuDanger)}
+                      onSelect={() => onDelete(item)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      <span>{t("documents.contextDelete")}</span>
+                      <span className={styles.shortcut} aria-hidden="true">
+                        Del
+                      </span>
+                    </DropdownMenu.Item>
+                  </>
+                ) : null}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        ) : null}
       </li>
     );
   };
@@ -376,6 +613,8 @@ export function DocumentListPanel({
               onRenameFolder={onRenameFolder}
               onDeleteFolder={onDeleteFolder}
               onMoveItem={onMoveItem}
+              canPaste={canPaste}
+              onPasteInFolder={pasteInto}
               onFolderDragOver={() => setRootDragOver(false)}
             />
           ))}
@@ -433,6 +672,18 @@ export function DocumentListPanel({
                   <span>{t("documents.folders.newFolder")}</span>
                 </ContextMenu.Item>
               ) : null}
+              {canPaste ? (
+                <ContextMenu.Item
+                  className={styles.menuItem}
+                  onSelect={() => pasteInto(rootDirectory ?? "")}
+                >
+                  <Clipboard aria-hidden="true" />
+                  <span>{t("documents.contextPaste")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+V
+                  </span>
+                </ContextMenu.Item>
+              ) : null}
             </ContextMenu.Content>
           </ContextMenu.Portal>
         </ContextMenu.Root>
@@ -467,6 +718,8 @@ function DocumentFolderRow({
   onRenameFolder,
   onDeleteFolder,
   onMoveItem,
+  canPaste,
+  onPasteInFolder,
   onFolderDragOver,
 }: {
   node: DocumentFolderNode;
@@ -476,6 +729,8 @@ function DocumentFolderRow({
   onRenameFolder?: (oldFolder: string, newFolder: string) => void;
   onDeleteFolder?: (folder: string) => void;
   onMoveItem?: (path: string, destinationFolder: string) => void;
+  canPaste?: boolean;
+  onPasteInFolder?: (folder: string) => void;
   onFolderDragOver?: () => void;
 }) {
   const { t } = useTranslation();
@@ -516,10 +771,41 @@ function DocumentFolderRow({
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
         onKeyDown={(event) => {
-          if (event.key === "F2" && onRenameFolder) {
+          if (hasOpenDialog() || isEditableElement(event.target)) {
+            return;
+          }
+          if (
+            event.key === "F2" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            onRenameFolder
+          ) {
             event.preventDefault();
             event.stopPropagation();
             setRenameOpen(true);
+          } else if (
+            event.key === "Delete" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            onDeleteFolder
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            onDeleteFolder(node.diskPath);
+          } else if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "v" &&
+            canPaste &&
+            onPasteInFolder
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            onPasteInFolder(node.diskPath);
           }
         }}
       >
@@ -537,7 +823,12 @@ function DocumentFolderRow({
 
   return (
     <li className={styles.folderItem}>
-      {onNewInFolder || onCreateSubfolder || onRenameFolder || onDeleteFolder ? (
+      {onNewInFolder ||
+      onCreateSubfolder ||
+      onRenameFolder ||
+      onDeleteFolder ||
+      onMoveItem ||
+      onPasteInFolder ? (
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>{folderRow}</ContextMenu.Trigger>
           <ContextMenu.Portal>
@@ -572,15 +863,30 @@ function DocumentFolderRow({
                   </span>
                 </ContextMenu.Item>
               ) : null}
+              {canPaste && onPasteInFolder ? (
+                <ContextMenu.Item
+                  className={styles.menuItem}
+                  onSelect={() => onPasteInFolder(node.diskPath)}
+                >
+                  <Clipboard aria-hidden="true" />
+                  <span>{t("documents.contextPaste")}</span>
+                  <span className={styles.shortcut} aria-hidden="true">
+                    Ctrl+V
+                  </span>
+                </ContextMenu.Item>
+              ) : null}
               {onDeleteFolder ? (
                 <>
-                  <ContextMenu.Separator />
+                  <ContextMenu.Separator className={styles.menuSeparator} />
                   <ContextMenu.Item
                     className={cx(styles.menuItem, styles.menuDanger)}
                     onSelect={() => onDeleteFolder(node.diskPath)}
                   >
                     <Trash2 aria-hidden="true" />
                     <span>{t("notes.deleteFolder")}</span>
+                    <span className={styles.shortcut} aria-hidden="true">
+                      Del
+                    </span>
                   </ContextMenu.Item>
                 </>
               ) : null}
@@ -603,6 +909,8 @@ function DocumentFolderRow({
               onRenameFolder={onRenameFolder}
               onDeleteFolder={onDeleteFolder}
               onMoveItem={onMoveItem}
+              canPaste={canPaste}
+              onPasteInFolder={onPasteInFolder}
               onFolderDragOver={onFolderDragOver}
             />
           ))}

@@ -31,7 +31,6 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 ## Todavía pendiente
 
 - Firma de código, notarización o firma equivalente por plataforma, actualizador automático y canales de publicación.
-- Una compilación para macOS.
 - Validación en vivo completa de Google Drive, el despliegue en Cloudflare y TURN en redes restrictivas.
 - Ajustes de TURN en la interfaz de escritorio y documentación con credenciales limitadas y rotables.
 - Artefactos de publicación reproducibles, simulacros de copia/recuperación y estrategia de migración para vault, registro, lienzos e índice.

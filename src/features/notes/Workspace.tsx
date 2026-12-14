@@ -1159,6 +1159,32 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       [t],
     );
 
+    const handleDuplicateNote = useCallback(
+      async (path: string, title: string, destinationFolder?: string) => {
+        if (activeNoteRef.current?.path === path) {
+          const saved = await enqueueSave(false);
+          if (!saved) {
+            return;
+          }
+        }
+        try {
+          const source = await notesApi.readNote(path);
+          const itemFolder = path.split("/").slice(0, -1).join("/");
+          const targetFolder = destinationFolder ?? itemFolder;
+          const created = await notesApi.createNote(
+            targetFolder || null,
+            title,
+          );
+          await notesApi.saveNote(created.path, source.content, created.hash);
+          await loadNotes({ background: true });
+          void refreshTags({ background: true });
+        } catch (cause) {
+          setNotesError(noteErrorKey(cause));
+        }
+      },
+      [enqueueSave, loadNotes, refreshTags],
+    );
+
     const handleDelete = useCallback(async () => {
       const note = activeNoteRef.current;
       if (!note) {
@@ -1394,6 +1420,9 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
               void renameNoteFile(oldPath, newPath);
             }}
             onMoveNote={moveNote}
+            onDuplicateNote={(path, title, folder) => {
+              void handleDuplicateNote(path, title, folder);
+            }}
             onCreateFolder={(folder) => {
               void handleCreateFolder(folder);
             }}

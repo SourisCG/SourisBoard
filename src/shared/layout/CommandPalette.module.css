@@ -115,7 +115,8 @@
 }
 
 .item:hover,
-.item:focus-visible {
+.item:focus-visible,
+.itemActive {
   background: var(--bg-hover);
   outline: none;
 }

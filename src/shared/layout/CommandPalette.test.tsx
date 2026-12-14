@@ -223,4 +223,18 @@ describe("CommandPalette", () => {
       "The note could not be read or written.",
     );
   });
+
+  it("opens on Ctrl+Shift+P and navigates results with ArrowDown and ArrowUp", async () => {
+    const user = userEvent.setup();
+    const { props, rerenderWith } = renderPalette({ open: false });
+
+    await user.keyboard("{Control>}{Shift>}p{/Shift}{/Control}");
+    expect(props.onOpenChange).toHaveBeenCalledWith(true);
+
+    rerenderWith({ open: true });
+    await waitFor(() => expect(searchBox()).toHaveFocus());
+
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(props.onOpenNote).toHaveBeenCalledWith("notes/retro.md", "Retro");
+  });
 });

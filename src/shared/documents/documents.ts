@@ -233,6 +233,24 @@ export function documentPathForTitle(
   return folder ? `${folder}/${filename}` : filename;
 }
 
+export function hasOpenDialog(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    Boolean(document.querySelector('[role="dialog"]'))
+  );
+}
+
+export function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  if (target.closest('[contenteditable="true"]')) {
+    return true;
+  }
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
 export function canHandleRenameShortcut(event: KeyboardEvent): boolean {
   if (
     event.key !== "F2" ||
@@ -243,18 +261,13 @@ export function canHandleRenameShortcut(event: KeyboardEvent): boolean {
   ) {
     return false;
   }
-  if (typeof document !== "undefined" && document.querySelector('[role="dialog"]')) {
+  if (hasOpenDialog()) {
     return false;
   }
-  const target = event.target;
-  if (!(target instanceof Element)) {
-    return true;
-  }
-  if (target.closest('[role="dialog"], [contenteditable="true"]')) {
+  if (event.target instanceof Element && event.target.closest('[role="dialog"]')) {
     return false;
   }
-  const tag = target.tagName;
-  return tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT";
+  return !isEditableElement(event.target);
 }
 
 export const drawingErrorKey = documentErrorKey;

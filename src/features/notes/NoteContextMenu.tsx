@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import {
   ChevronRight,
+  Clipboard,
   Copy,
   CornerUpLeft,
   ExternalLink,
   Folder,
   Pencil,
+  Scissors,
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +22,10 @@ export interface NoteContextMenuProps {
   onOpen: () => void;
   onRename?: () => void;
   onDelete?: () => void;
+  onCopyFile?: () => void;
+  onCutFile?: () => void;
+  onPasteFile?: () => void;
+  canPasteFile?: boolean;
   isNested?: boolean;
   folders?: string[];
   onMoveToRoot?: () => void;
@@ -59,6 +65,10 @@ export function NoteContextMenu({
   onOpen,
   onRename,
   onDelete,
+  onCopyFile,
+  onCutFile,
+  onPasteFile,
+  canPasteFile = false,
   isNested = false,
   folders = [],
   onMoveToRoot,
@@ -113,6 +123,33 @@ export function NoteContextMenu({
               </span>
             </ContextMenu.Item>
           ) : null}
+          {onCopyFile ? (
+            <ContextMenu.Item className={styles.item} onSelect={onCopyFile}>
+              <Copy aria-hidden="true" />
+              <span>{t("documents.contextCopy")}</span>
+              <span className={styles.shortcut} aria-hidden="true">
+                Ctrl+C
+              </span>
+            </ContextMenu.Item>
+          ) : null}
+          {onCutFile ? (
+            <ContextMenu.Item className={styles.item} onSelect={onCutFile}>
+              <Scissors aria-hidden="true" />
+              <span>{t("documents.contextCut")}</span>
+              <span className={styles.shortcut} aria-hidden="true">
+                Ctrl+X
+              </span>
+            </ContextMenu.Item>
+          ) : null}
+          {canPasteFile && onPasteFile ? (
+            <ContextMenu.Item className={styles.item} onSelect={onPasteFile}>
+              <Clipboard aria-hidden="true" />
+              <span>{t("documents.contextPaste")}</span>
+              <span className={styles.shortcut} aria-hidden="true">
+                Ctrl+V
+              </span>
+            </ContextMenu.Item>
+          ) : null}
           {isNested && onMoveToRoot ? (
             <ContextMenu.Item className={styles.item} onSelect={onMoveToRoot}>
               <CornerUpLeft aria-hidden="true" />
@@ -164,6 +201,9 @@ export function NoteContextMenu({
               >
                 <Trash2 aria-hidden="true" />
                 <span>{t("notes.contextDelete")}</span>
+                <span className={styles.shortcut} aria-hidden="true">
+                  Del
+                </span>
               </ContextMenu.Item>
             </>
           ) : null}
