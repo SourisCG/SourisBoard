@@ -147,7 +147,7 @@ El workspace de Cargo contiene `crates/souris-core`, `crates/souris-drive` y `sr
 | `packages/collab/`              | Enlaces de sala, presencia, sesión y colaboración de Excalidraw                      |
 | `share/`                        | Página estática de colaboración                                                      |
 | `infra/cloudflare/`             | Worker y Durable Object de señalización                                              |
-| `tests/e2e/`, `tests/visual/`   | Reservados para pruebas automáticas de escritorio y visuales                         |
+| `tests/unit/`, `tests/e2e/`     | Pruebas unitarias (`Vitest`), setup y pruebas E2E/accesibilidad (`Playwright`)        |
 | `scripts/`                      | `check-i18n.mjs` y `check-docs.mjs`                                                  |
 | `docs/en/`, `docs/es/`          | Documentación bilingüe                                                               |
 | `.github/workflows/ci.yml`      | Trabajos de web, share, Worker, Rust y seguridad                                     |
@@ -312,7 +312,7 @@ La app de escritorio o la página para compartir crea un documento Yjs y una ses
 El siguiente trabajo no está completo de forma intencionada:
 
 - Firma de código, notarización o firma equivalente por plataforma, actualizador y versión pública.
-- Pruebas de extremo a extremo y de regresión visual con Playwright.
+- Pruebas de extremo a extremo con Playwright.
 - Dibujos de Excalidraw incrustados dentro de notas.
 - Renombrar/mover notas y vigilancia de cambios externos.
 - Pantallas de colección de Favoritos y Etiquetas.

@@ -26,7 +26,7 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 | Google Drive  | OAuth PKCE loopback with the `drive.file` scope, OS keychain tokens, per-vault sync confirmation, dedicated `SourisBoard/<VaultName>` folders, selective two-way sync, conflict copies, and a Drive workspace.                           |
 | Desktop shell | Custom titlebar, Tauri 2 host, Rust command boundary, Radix primitives, CSS Modules, design tokens, native file dialogs through the Linux portal, and GPU-accelerated Wayland compositing.                                               |
 | Packaging     | GitHub Releases build unsigned AppImage, deb, rpm, and NSIS `.exe` artifacts with smoke tests and SHA-256 checksums. Fedora COPR packaging includes an AppStream metainfo file. Code signing and updater support are pending.            |
-| Quality       | 613 frontend tests, 510 Rust tests, and 46 Worker protocol tests, plus Playwright end-to-end, accessibility, and visual regression suites. CI covers web, share, Worker, Rust, dependency policy, and security audits.                   |
+| Quality       | 591 frontend tests, 510 Rust tests, and 46 Worker protocol tests, plus Playwright end-to-end and accessibility suites. CI covers web, share, Worker, Rust, dependency policy, and security audits.                   |
 
 ## Not yet done
 
@@ -160,11 +160,10 @@ pnpm --dir infra/cloudflare typecheck
 pnpm --dir infra/cloudflare test
 pnpm test:e2e
 pnpm test:a11y
-pnpm test:visual
 cargo fmt --all -- --check
 ```
 
-At the time of the `v1.1.0` release, the suites contain 613 frontend tests in 55 files, 510 Rust tests in the workspace, and 46 Worker protocol tests. Playwright adds 14 end-to-end tests (the collaboration test is skipped without a relay), 10 accessibility tests, and 10 visual regression tests. Update these numbers when the suites change. See [Testing](docs/en/testing.md) for the strategy and current limitations.
+At the time of the `v1.1.0` release, the suites contain 591 frontend tests in 55 files, 510 Rust tests in the workspace, and 46 Worker protocol tests. Playwright adds 14 end-to-end tests (the collaboration test is skipped without a relay) and 10 accessibility tests. Update these numbers when the suites change. See [Testing](docs/en/testing.md) for the strategy and current limitations.
 
 ## Security and privacy
 

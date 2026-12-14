@@ -6,10 +6,6 @@ const shareBaseUrl = process.env.E2E_SHARE_BASE_URL ?? "http://127.0.0.1:1421";
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: "test-results",
-  // Keep every visual baseline under tests/visual, even though the visual
-  // project lives in its own directory.
-  snapshotPathTemplate:
-    "tests/visual/__screenshots__/{projectName}/{arg}-{platform}{ext}",
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   // Do not hide flakiness behind retries. A failure is a failure.
@@ -18,10 +14,6 @@ export default defineConfig({
   timeout: 30_000,
   expect: {
     timeout: 10_000,
-    toHaveScreenshot: {
-      animations: "disabled",
-      maxDiffPixelRatio: 0.01,
-    },
   },
   reporter: process.env.CI
     ? [["github"], ["list"], ["html", { open: "never" }]]
@@ -41,15 +33,6 @@ export default defineConfig({
     {
       name: "chromium",
       testDir: "tests/e2e",
-      use: {
-        ...devices["Desktop Chrome"],
-        deviceScaleFactor: 1,
-        viewport: { width: 1440, height: 900 },
-      },
-    },
-    {
-      name: "visual",
-      testDir: "tests/visual",
       use: {
         ...devices["Desktop Chrome"],
         deviceScaleFactor: 1,

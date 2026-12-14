@@ -14,7 +14,7 @@ SourisBoard está en desarrollo temprano. El repositorio contiene:
 - Interfaz y documentación bilingües inglés/español.
 - Comprobaciones de frontend, Rust, Worker, i18n, documentación y CI.
 
-El repositorio incluye un flujo de publicación manual que genera artefactos AppImage, deb y NSIS sin firmar. Todavía no contiene firma de código, actualizador, versión pública, pruebas de extremo a extremo con Playwright, pruebas de regresión visual, vista de grafo ni incrustación de Excalidraw dentro de notas. No presentes esas funciones como disponibles.
+El repositorio incluye un flujo de publicación manual que genera artefactos AppImage, deb y NSIS sin firmar. Todavía no contiene firma de código ni actualizador automático.
 
 ## Requisitos
 
@@ -46,19 +46,18 @@ El shell del navegador no puede realizar operaciones de vault, notas, dibujos, l
 
 | Ruta                          | Trabajo que corresponde aquí                                                                           |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `src/components/`             | Primitivas compartidas de UI, envoltorios de editores, tarjetas de Drive y sus CSS Modules             |
-| `src/pages/`                  | Bienvenida, notas, dibujos, lienzos, Drive y laboratorio de UI                                         |
-| `src/lib/`                    | Límite de Tauri, clientes de notas/documentos/Drive, tema, ajustes de colaboración, helpers de escenas |
+| `src/app/`                    | Shell de la app, orquestación raíz y hooks de aplicación (`useAppDriveSync`, `useAppShortcuts`)        |
+| `src/features/`               | Módulos (`notes`, `drawings`, `canvas`, `graph`, `collections`, `drive`, `onboarding`) organizados en `api/`, `components/`, `dialogs/`, `hooks/` y `lib/` |
+| `src/shared/`                 | Primitivas compartidas de UI, layout, helpers de documentos, hooks y límite de Tauri                   |
 | `src/i18n/`                   | Configuración de i18next y archivos de idioma inglés/español                                           |
 | `src/styles/`                 | Tokens de diseño y estilos globales                                                                    |
-| `src/test/`                   | Configuración de Vitest                                                                                |
-| `src-tauri/`                  | Host de Tauri, capacidades, comandos, llavero, OAuth loopback, sincronización de Drive                 |
-| `crates/souris-core/`         | Vaults, registro, notas, documentos, Markdown, índice FTS5, utilidades de archivos                     |
-| `crates/souris-drive/`        | OAuth, cliente de Drive, manifiesto, decisiones de sincronización                                      |
-| `packages/collab/`            | Sala, presencia, sesión Yjs/WebRTC, enlace de Excalidraw                                               |
-| `share/`                      | Página estática de colaboración                                                                        |
-| `infra/cloudflare/`           | Worker de señalización, Durable Object, pruebas de protocolo                                           |
-| `tests/e2e/`, `tests/visual/` | Reservados para suites de Playwright y visuales                                                        |
+| `src-tauri/`                  | Host de Tauri, capacidades, comandos, llavero, OAuth loopback, sincronización de Drive y `unit_tests/` |
+| `crates/souris-core/`         | Vaults, registro, notas, documentos, Markdown, índice FTS5, utilidades de archivos y `unit_tests/`     |
+| `crates/souris-drive/`        | OAuth, cliente de Drive, manifiesto, decisiones de sincronización y `unit_tests/`                      |
+| `packages/collab/`            | Sala, presencia, sesión Yjs/WebRTC, enlace de Excalidraw y `tests/`                                    |
+| `share/`                      | Página estática de colaboración y `tests/`                                                             |
+| `infra/cloudflare/`           | Worker de señalización, Durable Object y suite `test/` de protocolo                                    |
+| `tests/`                      | `setup/`, suite unitaria `unit/` en Vitest y suites `e2e/` de Playwright y accesibilidad               |
 | `scripts/`                    | `check-i18n.mjs` y `check-docs.mjs`                                                                    |
 | `.github/workflows/`          | Comprobaciones de CI y flujo de publicación manual de artefactos sin firmar                            |
 

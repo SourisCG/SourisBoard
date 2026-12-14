@@ -46,19 +46,18 @@ The browser shell cannot perform vault, note, drawing, canvas, Drive, or collabo
 
 | Path                          | Work that belongs here                                                                      |
 | ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `src/components/`             | Shared UI primitives, editor wrappers, Drive cards, and their CSS Modules                   |
-| `src/pages/`                  | Onboarding, notes, drawings, canvases, Drive, and the UI lab                                |
-| `src/lib/`                    | Tauri boundary, notes/documents/Drive clients, theme, collaboration settings, scene helpers |
+| `src/app/`                    | App shell, root orchestration, and app-level hooks (`useAppDriveSync`, `useAppShortcuts`)   |
+| `src/features/`               | Feature modules (`notes`, `drawings`, `canvas`, `graph`, `collections`, `drive`, `onboarding`) organized into `api/`, `components/`, `dialogs/`, `hooks/`, and `lib/` |
+| `src/shared/`                 | Shared UI primitives, layout shell, document helpers, hooks, and Tauri boundary             |
 | `src/i18n/`                   | i18next setup and English/Spanish locale files                                              |
 | `src/styles/`                 | Design tokens and global styles                                                             |
-| `src/test/`                   | Vitest setup                                                                                |
-| `src-tauri/`                  | Tauri host, capabilities, command handlers, keychain, loopback OAuth, Drive sync            |
-| `crates/souris-core/`         | Vaults, registry, notes, documents, Markdown, FTS5 index, filesystem helpers                |
-| `crates/souris-drive/`        | OAuth, Drive client, manifest, sync decisions                                               |
-| `packages/collab/`            | Room, presence, Yjs/WebRTC session, Excalidraw binding                                      |
-| `share/`                      | Static collaboration share page                                                             |
-| `infra/cloudflare/`           | Signaling Worker, Durable Object, protocol tests                                            |
-| `tests/e2e/`, `tests/visual/` | Reserved for Playwright and visual suites                                                   |
+| `src-tauri/`                  | Tauri host, capabilities, command handlers, keychain, loopback OAuth, Drive sync, and `unit_tests/` |
+| `crates/souris-core/`         | Vaults, registry, notes, documents, Markdown, FTS5 index, filesystem helpers, and `unit_tests/` |
+| `crates/souris-drive/`        | OAuth, Drive client, manifest, sync decisions, and `unit_tests/`                            |
+| `packages/collab/`            | Room, presence, Yjs/WebRTC session, Excalidraw binding, and `tests/`                        |
+| `share/`                      | Static collaboration share page and `tests/`                                                |
+| `infra/cloudflare/`           | Signaling Worker, Durable Object, protocol `test/` suite                                    |
+| `tests/`                      | `setup/`, mirrored `unit/` Vitest suite, and `e2e/` Playwright + accessibility suites       |
 | `scripts/`                    | `check-i18n.mjs` and `check-docs.mjs`                                                       |
 | `.github/workflows/`          | CI checks and the manual unsigned release packaging workflow                                |
 

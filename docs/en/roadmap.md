@@ -79,7 +79,7 @@ This roadmap describes the current state and intended next work. It is not a rel
 ### Quality and documentation
 
 - Frontend, Rust, host, Worker, property, and HTTP-mock tests.
-- Playwright end-to-end and accessibility suites in pull-request CI, plus nightly visual regression tests.
+- Playwright end-to-end and accessibility suites in pull-request CI.
 - CI for web, share, Worker, Rust, security audits, and cargo-deny.
 - Clean JavaScript and Rust dependency audits for the current tree.
 - Security hardening for Drive sync safeguards, collaboration link validation, Worker abuse limits, asset limits, OAuth URL checks, and sandboxed media embeds.

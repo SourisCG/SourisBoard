@@ -116,15 +116,9 @@ Abrir una nota o dibujo enlazado guarda primero los cambios pendientes del lienz
 
 La colaboración en vivo es para un dibujo abierto cada vez. Sincroniza elementos de Excalidraw, archivos incrustados, punteros, selecciones y presencia de participantes mediante un documento Yjs sobre WebRTC.
 
-### Configurar el servidor
+### Servidor de colaboración
 
-1. Abre **Ajustes**.
-2. Escribe un origen de servidor de colaboración, por ejemplo `https://sourisboard.souriscg.dev`.
-3. Selecciona **Guardar servidor**.
-
-La URL base se usa para construir enlaces de sala (`https://<domain>/r/<roomId>#<roomKey>`) y el WebSocket de señalización (`wss://<domain>/signal/<roomId>`). Una compilación puede proporcionar un valor predeterminado con `VITE_COLLAB_BASE_URL`; el valor guardado en Ajustes lo sustituye.
-
-El servidor y la página para compartir deben estar desplegados primero. Consulta [Configuración de colaboración](collaboration.md).
+SourisBoard usa automáticamente el servidor de colaboración integrado (`https://sourisboard.souriscg.dev`, o `VITE_COLLAB_BASE_URL` al compilar) para construir enlaces de sala (`https://<domain>/r/<roomId>#<roomKey>`) y conectar por WebSockets (`wss://<domain>/sync/<roomId>`). Consulta [Configuración de colaboración](collaboration.md).
 
 ### Crear o unirse a una sala
 

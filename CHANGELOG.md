@@ -2,90 +2,79 @@
 
 All notable changes to SourisBoard are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project intends to use [Semantic Versioning](https://semver.org/) once releases exist.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-The latest release is `1.1.0` (2026-12-14). The `Unreleased` section tracks changes after that release.
+The latest published release is `1.1.0` (2026-12-14). Changes under `Unreleased` are queued for `1.2.0`.
 
 ## [Unreleased]
+
+### Added
+
+- **App hooks:** Extracted `useAppDriveSync` and `useAppShortcuts` into `src/app/` to keep root shell orchestration concise and modular.
+
+### Changed
+
+- **Rust architecture:** Split large single-file modules into focused folder modules with clean `mod.rs` declarations (`src-tauri/src/drive/sync/`, `crates/souris-core/src/documents/`, `crates/souris-core/src/index/`, `crates/souris-core/src/markdown/`, `crates/souris-drive/src/drive/`).
+- **Rust unit tests:** Extracted all inline `#[cfg(test)] mod tests` blocks out of production source files into dedicated `unit_tests/` files across `crates/` and `src-tauri/`.
+- **Frontend architecture:** Organized `src/features/notes/`, `src/features/drawings/`, `src/features/canvas/`, and `src/features/drive/` into clear `api/`, `components/`, `dialogs/`, `editor/`, `hooks/`, `lib/`, and `markdown/` directories, and moved `TextNodeChangeContext` into `CanvasNodeContext.ts` to eliminate the last ESLint warning.
+- **Frontend & package unit tests:** Moved all unit tests and setup helpers out of `src/`, `packages/collab/src/`, and `share/src/` into `tests/unit/`, `tests/setup/`, `packages/collab/tests/`, and `share/tests/`.
+- **Lint & dependencies:** Expanded ESLint coverage to `packages/collab`, `infra/cloudflare`, and `vite.config.ts`, removed unused imports and the unused `nanoid` dependency, and updated compatible minor/patch JavaScript and Rust dependencies (`Cargo.lock` and `pnpm-lock.yaml`).
+- **Collaboration:** Always uses the built-in default collaboration server (`https://sourisboard.souriscg.dev`, or `VITE_COLLAB_BASE_URL` at build time) and ignores any legacy custom server overrides.
+
+### Removed
+
+- **Settings:** Removed the manual **Collaboration server** URL input from the Settings dialog while keeping **Collaboration identity** (display name and color).
+- **Tooling:** Removed the nightly Playwright visual regression workflow (`.github/workflows/visual-nightly.yml`), baseline screenshots (`tests/visual/`), and `test:visual` scripts.
 
 ## [1.1.0] - 2026-12-14
 
 ### Added
 
-- Compact VS Code-style Google Drive sync indicator (`↻ 0↓ 1↑`) in the title bar with a quick menu for **Sync (Pull & Push)**, **Pull from Drive**, **Push to Drive**, **Check changes**, and **Open Google Drive**, backed by silent read-only background previews (on vault open, periodically while visible, after sync, and debounced after local edits) plus Command Palette actions.
-- Explicit **Pull**, **Push**, **Check**, and **Sync** controls in the Google Drive workspace with a pending changes list, per-file download, and a clear note explaining the safe conflict-copy rule.
-- Remote Google Drive vault discovery under `My Drive / SourisBoard` with a **Bring to this device** import dialog letting users choose the default `Documents/SourisBoard/<VaultName>` location or pick a custom folder.
-- Automatic reload of Notes, Drawings, and Canvases (and search index refresh for downloaded `.md` files) when Google Drive pulls files.
-- Delete action in Drawings and Canvases list panels (context menu, row actions menu, and `Delete` key when focused in the list).
-- VS Code-style keyboard shortcuts:
+- **Title Bar Drive indicator:** Compact VS Code-style sync indicator (`0↓ 1↑`) in the title bar with a quick menu for **Sync (Pull & Push)**, **Pull from Drive**, **Push to Drive**, **Check changes**, and **Open Google Drive**, backed by silent read-only background previews and Command Palette actions.
+- **Google Drive controls:** Explicit **Pull**, **Push**, **Check**, and **Sync** buttons with a pending changes list, per-file download, and a clear explanation of the safe conflict-copy rule.
+- **Remote vault import:** Discovery of existing vaults under `My Drive / SourisBoard` with a **Bring to this device** dialog to choose `Documents/SourisBoard/<VaultName>` or a custom folder.
+- **Workspace auto-refresh:** Automatic reload of Notes, Drawings, and Canvases (plus search index refresh for downloaded `.md` files) when Google Drive pulls changes.
+- **Board deletion:** Delete action in Drawings and Canvases list panels (context menu, row actions menu, and `Delete` key when focused in the list).
+- **VS Code-style keyboard shortcuts:**
   - File explorers (Notes, Drawings, Canvases): `Ctrl+C`/`Ctrl+X`/`Ctrl+V` to copy, cut, and paste items between folders, plus `Delete` on focused items or folders.
   - Canvases: `Ctrl+C`/`Ctrl+X`/`Ctrl+V`, `Ctrl+D` (duplicate), `Ctrl+A` (select all), and `Ctrl+N` (new canvas).
   - Notes editor: `Alt+ArrowUp`/`Alt+ArrowDown` (move block), `Ctrl+Shift+K` (delete block), and `Ctrl+D` (duplicate block).
   - Drawings: `Ctrl+S` (save) and `Ctrl+N` (new drawing).
-  - Global navigation: `Ctrl+Shift+P` (Command Palette with `ArrowUp`/`ArrowDown` navigation), `Ctrl+,` (Settings), `Ctrl+Shift+E` (toggle active list panel), and `Ctrl+1`–`Ctrl+6` (switch sections).
+  - Global navigation: `Ctrl+Shift+P` (Command Palette with `ArrowUp`/`ArrowDown`), `Ctrl+,` (Settings), `Ctrl+Shift+E` (toggle active list panel), and `Ctrl+1`–`Ctrl+6` (switch sections).
 
 ### Changed
 
-- Refactored `src-tauri/src/drive/` so `mod.rs` only declares submodules and re-exports `DriveManager`, separating DTOs/events (`dto.rs`), `DriveManager` (`manager.rs`), and Tauri commands (`commands.rs`).
-- Fixed duplicate keyboard listener in `App.tsx` so `Ctrl+\` toggles the sidebar reliably alongside all new VS Code-style shortcuts.
+- **Drive backend structure:** Refactored `src-tauri/src/drive/` so `mod.rs` only declares submodules and re-exports `DriveManager`, separating DTOs/events (`dto.rs`), `DriveManager` (`manager.rs`), and Tauri commands (`commands.rs`).
+- **Keyboard handling:** Fixed duplicate keyboard listener in `App.tsx` so `Ctrl+\` toggles the sidebar reliably alongside all new shortcuts.
 
 ### Removed
 
-- Removed planned macOS build mentions from documentation and release workflow notices.
+- **Documentation & release notices:** Removed planned macOS build mentions.
 
 ## [1.0.0] - 2026-12-13
 
 ### Added
 
-- Per-vault Google Drive sync confirmation and dedicated `My Drive / SourisBoard / <VaultName>` folders so vaults never mix in Drive.
-- VSCode-style collapsible folder trees, nested subfolders, and drag-and-drop organization across Notes, Drawings, and Canvases.
-- Fedora COPR packaging (`packaging/fedora/sourisboard.spec`, desktop entry, AppStream metadata, and `.copr/Makefile`).
-- Linux native file explorer portal support (`GTK_USE_PORTAL=1`) and GPU-accelerated Wayland compositing.
-- Security hardening for asset base64 size limits, Google OAuth browser URL validation, HTTPS-only external video embeds, and sandboxed video iframes.
-- Drive settings can use the built-in OAuth client or a custom client ID and secret. Custom credentials are stored together in the OS keychain and neither value is shown again after saving.
-- Organized Vaults menu (`VaultsDialog`) in the onboarding screen, title bar, and sidebar: search, Recent/A-Z sort, scrollable list for many vaults, and removal from the registry.
-- VSCode-style root handling in Notes, Drawings, and Canvases: create at the root, move files to the root or between folders via drag-and-drop, context menu, or move dialog.
-- COPR source build now fails closed on SHA-256 mismatch or missing checksums; OpenStreetMap tiles are requested with `no-referrer`; personal contact data removed from packaging metadata.
-
-- Tauri 2 desktop host and React/TypeScript app shell with a custom titlebar, CSS Modules, Radix primitives, light/dark themes, and English/Spanish UI.
-- Vault lifecycle: create, open, detect, move, remove from registry, close, startup restore, external registry, corrupt-registry preservation, and verified cross-filesystem moves.
-- Markdown notes with Milkdown Crepe, optional folders, safe slug filenames, autosave, hash conflict detection, recoverable deletion, and keyboard shortcuts.
-- SQLite FTS5 search outside the vault with accent-insensitive matching, escaped snippets, backlinks, tags, aliases, and headings.
-- Excalidraw drawings stored as `.excalidraw` files, with autosave, JSON validation, conflict detection, and trash.
-- React Flow canvases stored as `.canvas.json` files, with note/drawing cards, connections, selection deletion, and opening linked documents.
-- Live drawing collaboration: `@souris/collab` room and Yjs/WebRTC session package, Excalidraw binding, presence and follow mode, desktop create/join dialog, room URLs and codes, and a static share page.
-- Cloudflare Worker and Durable Object signaling service with the y-webrtc protocol, room hashing, connection and rate limits, idle cleanup, and protocol tests.
-- Google Drive integration: OAuth PKCE loopback with `drive.file`, OS keychain token storage, token refresh, selective two-way sync, Drive workspace, conflict copies, keep-local/keep-remote/keep-both resolution, and conservative deletion propagation.
-- Drive sync manifest and settings stored outside the vault, with excluded Git, cache, trash, index, and temporary paths.
-- Bilingual documentation set: README, user guide, getting started, architecture, development, testing, collaboration, Google Drive, roadmap, contributing, security, and changelog.
-- CI jobs for web (Ubuntu and Windows), share, Worker, Rust formatting/Clippy/tests, JavaScript audit, RustSec audit, and cargo-deny policy checks.
-- `deny.toml` dependency policy for advisories, bans, licenses, and sources.
-- Frontend, Rust, host, Worker, property, snapshot, and HTTP-mock tests; i18n and documentation parity scripts.
+- **Desktop shell & vault lifecycle:** Tauri 2 host and React/TypeScript shell with custom title bar, CSS Modules, Radix primitives, light/dark themes, English/Spanish UI, Linux native file portal (`GTK_USE_PORTAL=1`), GPU-accelerated Wayland compositing, organized `VaultsDialog` (search, Recent/A-Z sort, registry removal), startup restore, external registry with corrupt-registry preservation, and verified cross-filesystem vault moves.
+- **Markdown notes & local search:** Milkdown Crepe editor with GitHub tables, code blocks, blockquotes, Mermaid diagrams, GeoJSON map previews, image/video uploads, HTTPS-only YouTube/Vimeo embeds, Excalidraw references, recoverable deletion, and an external SQLite FTS5 index with accent-insensitive search, escaped snippets, backlinks, tags, aliases, and link graph.
+- **Drawings & canvases:** Excalidraw `.excalidraw` drawings and React Flow `.canvas.json` boards with note/drawing cards, connections, VS Code-style collapsible folder trees, nested subfolders, drag-and-drop organization, and root-level document moves.
+- **Live drawing collaboration:** `@souris/collab` Yjs/WebRTC session package, desktop create/join dialog, static `share` web app, and Cloudflare Worker + Durable Object signaling service.
+- **Google Drive integration:** OAuth PKCE loopback (`drive.file`), OS keychain token storage and refresh, built-in or custom OAuth client credentials, per-vault sync confirmation, dedicated `My Drive / SourisBoard / <VaultName>` folders, selective two-way sync, conflict copies with keep-local/keep-remote/keep-both resolution, and conservative deletion propagation.
+- **Packaging, CI & documentation:** Fedora COPR packaging (`sourisboard.spec`, desktop entry, AppStream metadata, `.copr/Makefile` with SHA-256 verification), CI checks (web, share, Worker, Rust, JS/Rust security audits, `cargo-deny`), unit/integration/property/HTTP-mock/Playwright tests, i18n/docs parity checks, and bilingual documentation.
 
 ### Changed
 
-- Streamlined the Onboarding screen by removing generic marketing copy and keeping concise functional summaries and vault actions.
-- Major performance improvements across Notes, Drawings, Canvases, background vault watcher, and the `share` collaboration web app (editor instance reuse, keep-alive workspaces, zero-allocation scene diffing, incremental Yjs sync, and reduced awareness re-renders).
-
-- The desktop app is now runnable from source with `pnpm tauri dev`; the frontend is wired to the Tauri command bridge.
-- The vault sidebar now supports switching, creating, opening, moving, removing, and closing vaults.
-- Notes, drawings, and canvases use atomic writes and conflict-aware autosave instead of direct file replacement.
-- Documentation now reflects the implemented stack, manual Google Cloud and Cloudflare setup, current test counts, and pending release work.
+- **Onboarding & performance:** Streamlined Onboarding screen and improved performance across Notes, Drawings, Canvases, background vault watcher, and `share` (editor reuse, keep-alive workspaces, zero-allocation scene diffing, incremental Yjs sync).
+- **Persistence safety:** Notes, drawings, and canvases use atomic writes and conflict-aware autosave instead of direct file replacement.
 
 ### Fixed
 
-- Note and drawing edits are saved before switching sections or closing the window where possible.
-- Content conflicts are surfaced instead of silently overwriting files changed on disk.
-- Vault and document paths reject traversal, unsafe symlinks, and invalid platform path segments.
-- Corrupt registries are preserved rather than discarded.
-- Dependency hardening for Rust and JavaScript packages, including the removal of previously known advisory findings.
+- **Data integrity:** Unsaved note and drawing edits flush before switching sections or closing the window where possible; content conflicts surface instead of silently overwriting files; vault and document paths reject traversal and unsafe symlinks; corrupt registries are preserved.
 
 ### Security
 
-- Added OAuth PKCE S256, state validation, loopback-only redirects, keychain token storage, and token redaction for Google Drive.
-- Added path and symlink protections for vaults, notes, drawings, canvases, and moves.
-- Added CSP and Tauri capability restrictions.
-- Added collaboration room-key handling in the URL fragment and y-webrtc signaling encryption.
-- Added Worker message, topic, connection, rate, and idle limits.
-- Added CI dependency audits and cargo-deny policy checks.
-- Installers, code signing, updater signing, live Google/Cloudflare/TURN validation, and end-to-end security review remain pending.
+- **Hardening:** OAuth PKCE S256 with loopback-only redirects, strict `https://accounts.google.com` OAuth URL validation, keychain token storage, CSP and Tauri capability restrictions, base64 asset size limits, sandboxed HTTPS video embeds, `no-referrer` OpenStreetMap tiles, room keys kept in URL fragments with encrypted y-webrtc signaling, and Worker message/connection/rate limits.
+
+[Unreleased]: https://github.com/SourisCG/SourisBoard/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/SourisCG/SourisBoard/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/SourisCG/SourisBoard/releases/tag/v1.0.0

@@ -11,16 +11,16 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
-import { DriveConnectionCard } from "@/features/drive/DriveConnectionCard";
-import { DriveCard } from "@/features/drive/DriveCard";
-import { DriveStorageCard } from "@/features/drive/DriveStorageCard";
-import { DriveSelectionCard } from "@/features/drive/DriveSelectionCard";
-import { DriveSyncCard } from "@/features/drive/DriveSyncCard";
-import { DriveRemoteVaultsCard } from "@/features/drive/DriveRemoteVaultsCard";
+import { DriveConnectionCard } from "@/features/drive/components/DriveConnectionCard";
+import { DriveCard } from "@/features/drive/components/DriveCard";
+import { DriveStorageCard } from "@/features/drive/components/DriveStorageCard";
+import { DriveSelectionCard } from "@/features/drive/components/DriveSelectionCard";
+import { DriveSyncCard } from "@/features/drive/components/DriveSyncCard";
+import { DriveRemoteVaultsCard } from "@/features/drive/components/DriveRemoteVaultsCard";
 import {
   DriveConflictsCard,
   type DriveConflictResolver,
-} from "@/features/drive/DriveConflictsCard";
+} from "@/features/drive/components/DriveConflictsCard";
 import {
   driveApi,
   driveErrorKey,
@@ -35,7 +35,7 @@ import {
   type DriveStatus,
   type DriveSyncPreview,
   type DriveVaultSync,
-} from "@/features/drive/drive";
+} from "@/features/drive/api/drive";
 import { isTauri, type VaultSummary } from "@/shared/lib/tauri";
 import styles from "@/features/drive/DriveWorkspace.module.css";
 

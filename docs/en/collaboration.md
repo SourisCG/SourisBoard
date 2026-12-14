@@ -129,17 +129,9 @@ security headers to static responses.
 Do not change an existing Durable Object migration tag after the first
 deployment. Add a new migration for future schema or class changes.
 
-## Configure the desktop app
+## Collaboration server
 
-1. Deploy the Worker and share page first.
-2. Open **Settings** in SourisBoard.
-3. Set **Collaboration server** to the HTTPS origin, for example `https://sourisboard.souriscg.dev`.
-4. Select **Save server**.
-5. Open a drawing and select the collaboration button.
-
-Room links are built from the saved origin, and signaling becomes `wss://sourisboard.souriscg.dev/signal/<roomId>`.
-
-A build can provide a default origin with `VITE_COLLAB_BASE_URL`. The value saved in Settings takes precedence. Clearing the saved value falls back to the build default.
+SourisBoard uses the built-in collaboration server (`https://sourisboard.souriscg.dev`, or `VITE_COLLAB_BASE_URL` when set at build time) automatically. Room links are built from that origin, and signaling connects to `wss://sourisboard.souriscg.dev/sync/<roomId>`. You can customize your display name and color from **Settings** or directly in the collaboration dialog.
 
 ## Create, join, and leave
 

@@ -26,7 +26,7 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 | Google Drive          | OAuth PKCE loopback con `drive.file`, tokens en el llavero, confirmación por vault, carpetas dedicadas `SourisBoard/<Vault>`, sincronización bidireccional selectiva, copias de conflicto y espacio de trabajo de Drive.                   |
 | Entorno de escritorio | Barra de título propia, host de Tauri 2, límite de comandos en Rust, primitivas de Radix, CSS Modules, tokens de diseño, diálogos nativos mediante el portal de Linux y composición Wayland acelerada por GPU.                            |
 | Empaquetado           | GitHub Releases genera AppImage, deb, rpm y NSIS `.exe` sin firmar con pruebas de humo y sumas SHA-256. Fedora COPR incluye metadatos AppStream. La firma de código y el actualizador están pendientes.                                    |
-| Calidad               | 613 pruebas de frontend, 510 de Rust y 46 del protocolo del Worker, más suites Playwright de extremo a extremo, accesibilidad y regresión visual. CI cubre web, share, Worker, Rust, política de dependencias y auditorías de seguridad.     |
+| Calidad               | 591 pruebas de frontend, 510 de Rust y 46 del protocolo del Worker, más suites Playwright de extremo a extremo y accesibilidad. CI cubre web, share, Worker, Rust, política de dependencias y auditorías de seguridad.     |
 
 ## Todavía pendiente
 
@@ -160,11 +160,10 @@ pnpm --dir infra/cloudflare typecheck
 pnpm --dir infra/cloudflare test
 pnpm test:e2e
 pnpm test:a11y
-pnpm test:visual
 cargo fmt --all -- --check
 ```
 
-En el momento de la versión `v1.1.0`, las suites contienen 613 pruebas de frontend en 55 archivos, 510 pruebas de Rust en el workspace y 46 pruebas del protocolo del Worker. Playwright añade 14 pruebas de extremo a extremo (la de colaboración se omite sin relay), 10 de accesibilidad y 10 de regresión visual. Actualiza estas cifras cuando cambien las suites. Consulta [Pruebas](docs/es/testing.md) para la estrategia y las limitaciones actuales.
+En el momento de la versión `v1.1.0`, las suites contienen 591 pruebas de frontend en 55 archivos, 510 pruebas de Rust en el workspace y 46 pruebas del protocolo del Worker. Playwright añade 14 pruebas de extremo a extremo (la de colaboración se omite sin relay) y 10 de accesibilidad. Actualiza estas cifras cuando cambien las suites. Consulta [Pruebas](docs/es/testing.md) para la estrategia y las limitaciones actuales.
 
 ## Seguridad y privacidad
 

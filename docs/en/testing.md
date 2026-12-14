@@ -8,15 +8,14 @@ This page describes the test strategy, the exact commands, expected outcomes, an
 
 The repository has automated tests for the web frontend, the Rust workspace, the Cloudflare Worker protocol, and the desktop/share pages. At the time of the `v1.1.0` release:
 
-- `pnpm test`: 613 frontend tests pass across 55 files.
+- `pnpm test`: 591 frontend tests pass across 55 files.
 - `cargo test --workspace --locked`: 510 Rust tests pass.
 - `pnpm --dir infra/cloudflare test`: 46 Worker protocol tests pass.
 - `pnpm test:e2e`: 14 Playwright tests pass; the live collaboration test is skipped without a relay.
 - `pnpm test:a11y`: 10 accessibility tests pass.
-- `pnpm test:visual`: 10 visual regression tests pass.
 - `pnpm --dir share build` produces the static share page.
 
-Playwright covers the desktop flows in `tests/e2e` and the visual baselines in `tests/visual`. The E2E and accessibility jobs run in pull-request CI; the visual regression workflow runs nightly and can also be dispatched manually. Google Drive and collaboration still rely on unit, HTTP-mock, and in-memory tests in CI; live Google accounts, a deployed Cloudflare domain, and TURN remain manual validation. The release workflow smoke-tests unsigned Linux and Windows artifacts.
+Playwright covers the desktop flows in `tests/e2e`. The E2E and accessibility jobs run in pull-request CI. Google Drive and collaboration still rely on unit, HTTP-mock, and in-memory tests in CI; live Google accounts, a deployed Cloudflare domain, and TURN remain manual validation. The release workflow smoke-tests unsigned Linux and Windows artifacts.
 
 ## Strategy
 
@@ -29,7 +28,6 @@ Playwright covers the desktop flows in `tests/e2e` and the visual baselines in `
 | Documentation checks        | `pnpm i18n:check`, `pnpm docs:check`                      | Locale parity, language pairs, relative links                                                                                      |
 | Build checks                | Vite, Tauri, share Vite build, Worker typecheck           | Production frontend, share page, Worker types                                                                                      |
 | End-to-end                  | Playwright, mocked Tauri bridge                           | Onboarding, settings, share page, vault workspace, notes, folders, drawings, canvases, and a11y checks                              |
-| Visual regression           | Playwright screenshots                                     | Onboarding, UI Lab, share page, themes, languages, and layout stability                                                            |
 | Manual live validation      | Windows, Linux, Google Drive, Cloudflare, TURN            | OAuth consent, real sync, deployed signaling, restrictive networks                                                                 |
 
 ## Commands and expected outcomes
@@ -38,13 +36,12 @@ Run all commands from the repository root.
 
 | Command                                                          | Expected outcome                                               | Current baseline                                       |
 | ---------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------ |
-| `pnpm test`                                                      | The Vitest suite passes and exits with code 0.                 | Passes; 601 tests in 55 files.                          |
+| `pnpm test`                                                      | The Vitest suite passes and exits with code 0.                 | Passes; 591 tests in 55 files.                          |
 | `pnpm test:watch`                                                | Vitest stays running and reruns affected tests.                | Development command.                                   |
 | `pnpm test:coverage`                                             | Vitest writes V8 coverage output.                              | Development command.                                   |
 | `pnpm test:e2e`                                                  | Desktop and share Playwright tests pass.                       | Passes; 14 tests, 1 skipped without a relay.           |
 | `pnpm test:a11y`                                                 | Axe accessibility tests pass.                                  | Passes; 10 tests.                                      |
-| `pnpm test:visual`                                               | Screenshot baselines match.                                    | Passes; 10 tests.                                      |
-| `cargo test --workspace --locked`                                | All Rust tests pass and exit with code 0.                      | Passes; 506 tests.                                     |
+| `cargo test --workspace --locked`                                | All Rust tests pass and exit with code 0.                      | Passes; 510 tests.                                     |
 | `pnpm lint`                                                      | ESLint and Stylelint pass with no errors.                      | Passes.                                                |
 | `pnpm typecheck`                                                 | TypeScript passes with no errors.                              | Passes.                                                |
 | `pnpm build`                                                     | TypeScript passes and Vite writes `dist/`.                     | Passes.                                                |

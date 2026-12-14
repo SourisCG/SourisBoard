@@ -147,7 +147,7 @@ The Cargo workspace contains `crates/souris-core`, `crates/souris-drive`, and `s
 | `packages/collab/`              | Room, presence, session, and Excalidraw collaboration bindings              |
 | `share/`                        | Static collaboration share page                                             |
 | `infra/cloudflare/`             | Signaling Worker and Durable Object                                         |
-| `tests/e2e/`, `tests/visual/`   | Reserved for automated desktop and visual tests                             |
+| `tests/unit/`, `tests/e2e/`     | Unit tests (`Vitest`), setup, and end-to-end/accessibility tests (`Playwright`) |
 | `scripts/`                      | `check-i18n.mjs` and `check-docs.mjs`                                       |
 | `docs/en/`, `docs/es/`          | Bilingual documentation                                                     |
 | `.github/workflows/ci.yml`      | Web, share, Worker, Rust, and security jobs                                 |

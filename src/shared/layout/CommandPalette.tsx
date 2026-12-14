@@ -15,7 +15,7 @@ import {
   Tag,
 } from "lucide-react";
 import type { FileSummary } from "@/shared/documents/documents";
-import type { NoteSummary } from "@/features/notes/notes";
+import type { NoteSummary } from "@/features/notes/api/notes";
 import type { SidebarSection } from "@/shared/layout/Sidebar";
 import { cx } from "@/shared/lib/cx";
 import styles from "@/shared/layout/CommandPalette.module.css";

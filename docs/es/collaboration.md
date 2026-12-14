@@ -129,17 +129,9 @@ cabeceras de seguridad a las respuestas estáticas.
 No cambies una etiqueta de migración de Durable Object después del primer
 despliegue. Añade una migración nueva para futuros cambios de esquema o clase.
 
-## Configurar la app de escritorio
+## Servidor de colaboración
 
-1. Despliega primero el Worker y la página para compartir.
-2. Abre **Ajustes** en SourisBoard.
-3. Configura **Servidor de colaboración** con el origen HTTPS, por ejemplo `https://sourisboard.souriscg.dev`.
-4. Selecciona **Guardar servidor**.
-5. Abre un dibujo y selecciona el botón de colaboración.
-
-Los enlaces de sala se construyen a partir del origen guardado y la señalización pasa a `wss://sourisboard.souriscg.dev/signal/<roomId>`.
-
-Una compilación puede proporcionar un origen predeterminado con `VITE_COLLAB_BASE_URL`. El valor guardado en Ajustes tiene prioridad. Borrar el valor guardado vuelve al valor predeterminado de la compilación.
+SourisBoard usa automáticamente el servidor de colaboración integrado (`https://sourisboard.souriscg.dev`, o `VITE_COLLAB_BASE_URL` si se define al compilar). Los enlaces de sala se construyen a partir de ese origen y la señalización se conecta a `wss://sourisboard.souriscg.dev/sync/<roomId>`. Puedes personalizar tu nombre visible y color desde **Ajustes** o directamente en el diálogo de colaboración.
 
 ## Crear, unirse y salir
 

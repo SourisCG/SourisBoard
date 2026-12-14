@@ -116,15 +116,9 @@ Opening a linked note or drawing first flushes unsaved canvas changes, then swit
 
 Live collaboration is for one open drawing at a time. It synchronizes Excalidraw elements, embedded files, pointers, selections, and participant presence through a Yjs document over WebRTC.
 
-### Configure the server
+### Collaboration server
 
-1. Open **Settings**.
-2. Enter a collaboration server origin, for example `https://sourisboard.souriscg.dev`.
-3. Select **Save server**.
-
-The base URL is used to build room links (`https://<domain>/r/<roomId>#<roomKey>`) and the signaling WebSocket (`wss://<domain>/signal/<roomId>`). A build can provide a default with `VITE_COLLAB_BASE_URL`; the value saved in Settings overrides it.
-
-The server and share page must be deployed first. See [Collaboration setup](collaboration.md).
+SourisBoard uses the built-in collaboration server (`https://sourisboard.souriscg.dev`, or `VITE_COLLAB_BASE_URL` at build time) automatically to create room links (`https://<domain>/r/<roomId>#<roomKey>`) and connect over WebSockets (`wss://<domain>/sync/<roomId>`). See [Collaboration setup](collaboration.md).
 
 ### Create or join a room
 

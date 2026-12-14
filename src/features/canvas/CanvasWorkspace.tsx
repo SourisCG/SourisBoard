@@ -47,7 +47,7 @@ import type {
   ReactFlowInstance,
 } from "@xyflow/react";
 import { isTauri, type VaultSummary } from "@/shared/lib/tauri";
-import { subscribeToDriveEvents } from "@/features/drive/drive";
+import { subscribeToDriveEvents } from "@/features/drive/api/drive";
 import {
   canHandleRenameShortcut,
   documentErrorKey,
@@ -61,14 +61,14 @@ import {
   type FileSummary,
   type OpenDocumentRequest,
 } from "@/shared/documents/documents";
-import { noteErrorKey, notesApi } from "@/features/notes/notes";
+import { noteErrorKey, notesApi } from "@/features/notes/api/notes";
 import {
   createCanvasId,
   parseCanvasSceneAsync,
   serializeCanvasSceneAsync,
   type CanvasEdgeRecord,
   type CanvasNodeRecord,
-} from "@/features/canvas/canvasScene";
+} from "@/features/canvas/lib/canvasScene";
 import { useTheme } from "@/shared/lib/theme";
 import { useMediaQuery } from "@/shared/hooks/useMediaQuery";
 import { useCloseGuard } from "@/shared/hooks/useCloseGuard";
@@ -87,14 +87,16 @@ import { CreateDocumentDialog } from "@/shared/documents/CreateDocumentDialog";
 import { DeleteDocumentDialog } from "@/shared/documents/DeleteDocumentDialog";
 import { RenameDocumentDialog } from "@/shared/documents/RenameDocumentDialog";
 import { CloseGuardDialog } from "@/shared/layout/CloseGuardDialog";
-import { CanvasNodeActionsContext } from "@/features/canvas/CanvasNodeContext";
+import {
+  CanvasNodeActionsContext,
+  TextNodeChangeContext,
+} from "@/features/canvas/components/CanvasNodeContext";
 import {
   DrawingCanvasNode,
   NoteCanvasNode,
   TextCanvasNode,
-  TextNodeChangeContext,
   type CanvasFlowNode,
-} from "@/features/canvas/CanvasNodes";
+} from "@/features/canvas/components/CanvasNodes";
 import { cx } from "@/shared/lib/cx";
 import type { DocumentWorkspaceHandle } from "@/features/drawings/DrawingsWorkspace";
 import styles from "@/features/canvas/CanvasWorkspace.module.css";

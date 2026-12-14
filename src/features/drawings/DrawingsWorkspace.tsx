@@ -26,7 +26,7 @@ import type {
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
 import { isTauri, type VaultSummary } from "@/shared/lib/tauri";
-import { subscribeToDriveEvents } from "@/features/drive/drive";
+import { subscribeToDriveEvents } from "@/features/drive/api/drive";
 import {
   canHandleRenameShortcut,
   documentErrorKey,
@@ -39,7 +39,7 @@ import {
   type FileSummary,
   type OpenDocumentRequest,
 } from "@/shared/documents/documents";
-import { parseDrawingSceneAsync } from "@/features/drawings/drawingScene";
+import { parseDrawingSceneAsync } from "@/features/drawings/lib/drawingScene";
 import { useTheme } from "@/shared/lib/theme";
 import { useMediaQuery } from "@/shared/hooks/useMediaQuery";
 import { Button } from "@/shared/ui/Button";
@@ -52,14 +52,14 @@ import {
 import { CreateDocumentDialog } from "@/shared/documents/CreateDocumentDialog";
 import { DeleteDocumentDialog } from "@/shared/documents/DeleteDocumentDialog";
 import { RenameDocumentDialog } from "@/shared/documents/RenameDocumentDialog";
-import { CollaborationDialog } from "@/features/drawings/CollaborationDialog";
+import { CollaborationDialog } from "@/features/drawings/dialogs/CollaborationDialog";
 import { CloseGuardDialog } from "@/shared/layout/CloseGuardDialog";
-import { useDrawingCollab } from "@/features/drawings/useDrawingCollab";
+import { useDrawingCollab } from "@/features/drawings/hooks/useDrawingCollab";
 import { useCloseGuard } from "@/shared/hooks/useCloseGuard";
 import { cx } from "@/shared/lib/cx";
 import styles from "@/features/drawings/DrawingsWorkspace.module.css";
 
-const DrawingEditor = lazy(() => import("@/features/drawings/DrawingEditor"));
+const DrawingEditor = lazy(() => import("@/features/drawings/components/DrawingEditor"));
 
 const AUTOSAVE_DELAY = 1000;
 
@@ -92,7 +92,6 @@ export interface DrawingsWorkspaceProps {
   openRequest?: OpenDocumentRequest | null;
   newDrawingRequest?: number;
   openListRequest?: number;
-  onOpenSettings?: () => void;
 }
 
 export const DrawingsWorkspace = forwardRef<
@@ -105,7 +104,6 @@ export const DrawingsWorkspace = forwardRef<
     openRequest,
     newDrawingRequest,
     openListRequest,
-    onOpenSettings,
   },
   ref,
 ) {
@@ -1195,10 +1193,6 @@ export const DrawingsWorkspace = forwardRef<
         open={collabOpen}
         onOpenChange={setCollabOpen}
         collab={collab}
-        onOpenSettings={() => {
-          setCollabOpen(false);
-          onOpenSettings?.();
-        }}
       />
       <DeleteDocumentDialog
         open={deleteOpen}

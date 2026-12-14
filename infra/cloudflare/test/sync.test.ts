@@ -4,7 +4,6 @@ import type { Env } from "../src/index";
 import {
   MAX_SYNC_MESSAGE_BYTES,
   SYNC_RATE_LIMIT,
-  SYNC_RATE_WINDOW_MS,
 } from "../src/protocol";
 
 const roomId = "0123456789abcdef0123";

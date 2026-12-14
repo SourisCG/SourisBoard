@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, LoaderCircle, Star, Tag } from "lucide-react";
-import type { NoteSummary, TagCount } from "@/features/notes/notes";
-import { noteErrorKey, notesApi } from "@/features/notes/notes";
+import type { NoteSummary, TagCount } from "@/features/notes/api/notes";
+import { noteErrorKey, notesApi } from "@/features/notes/api/notes";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import { Button } from "@/shared/ui/Button";
 import { cx } from "@/shared/lib/cx";

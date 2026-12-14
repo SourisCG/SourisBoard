@@ -79,7 +79,7 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 ### Calidad y documentación
 
 - Pruebas de frontend, Rust, host, Worker, propiedades y HTTP simulado.
-- Suites Playwright de extremo a extremo y accesibilidad en la CI de pull requests, más regresión visual nocturna.
+- Suites Playwright de extremo a extremo y accesibilidad en la CI de pull requests.
 - CI para web, share, Worker, Rust, auditorías de seguridad y cargo-deny.
 - Auditorías de dependencias de JavaScript y Rust limpias para el árbol actual.
 - Endurecimiento de seguridad para las protecciones de sincronización de Drive, la validación de enlaces de colaboración, los límites de abuso del Worker, los límites de assets, las URL de OAuth y los embeds de medios con `sandbox`.

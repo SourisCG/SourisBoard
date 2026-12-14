@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import { isTauri } from "@/shared/lib/tauri";
-import { subscribeToDriveEvents } from "@/features/drive/drive";
+import { subscribeToDriveEvents } from "@/features/drive/api/drive";
 import type { OpenDocumentRequest } from "@/shared/documents/documents";
 import {
   noteErrorKey,
@@ -39,18 +39,18 @@ import {
   type NoteSummary,
   type SearchHit,
   type TagCount,
-} from "@/features/notes/notes";
+} from "@/features/notes/api/notes";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import {
   FloatingContextMenu,
   type ContextMenuItem,
 } from "@/shared/ui/ContextMenu";
-import { NoteListPanel, type NoteSortMode } from "@/features/notes/NoteListPanel";
-import { NoteEditor } from "@/features/notes/NoteEditor";
-import { NoteSidePanel, type NoteOutlineItem } from "@/features/notes/NoteSidePanel";
-import { CreateNoteDialog } from "@/features/notes/CreateNoteDialog";
-import { DeleteNoteDialog } from "@/features/notes/DeleteNoteDialog";
+import { NoteListPanel, type NoteSortMode } from "@/features/notes/components/NoteListPanel";
+import { NoteEditor } from "@/features/notes/editor/NoteEditor";
+import { NoteSidePanel, type NoteOutlineItem } from "@/features/notes/components/NoteSidePanel";
+import { CreateNoteDialog } from "@/features/notes/dialogs/CreateNoteDialog";
+import { DeleteNoteDialog } from "@/features/notes/dialogs/DeleteNoteDialog";
 import { CloseGuardDialog } from "@/shared/layout/CloseGuardDialog";
 import { useCloseGuard } from "@/shared/hooks/useCloseGuard";
 import { useMediaQuery } from "@/shared/hooks/useMediaQuery";

@@ -21,7 +21,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import type { DriveStatus } from "@/features/drive/drive";
+import type { DriveStatus } from "@/features/drive/api/drive";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import { IconButton } from "@/shared/ui/IconButton";
 import { Tooltip } from "@/shared/ui/Tooltip";

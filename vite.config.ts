@@ -72,11 +72,17 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    setupFiles: ["./src/test/localstorage-shim.ts", "./src/test/setup.ts"],
+    setupFiles: ["./tests/setup/localstorage-shim.ts", "./tests/setup/setup.ts"],
     css: true,
-    // Playwright owns tests/e2e and tests/visual. Vitest's default glob would
-    // otherwise collect the Playwright specs and fail on their test API.
-    exclude: [...configDefaults.exclude, "tests/e2e/**", "tests/visual/**"],
+    include: [
+      "tests/unit/**/*.test.{ts,tsx}",
+      "packages/collab/tests/**/*.test.ts",
+      "share/tests/**/*.test.{ts,tsx}",
+      "infra/cloudflare/test/**/*.test.ts",
+    ],
+    // Playwright owns tests/e2e. Vitest's default glob would otherwise collect
+    // the Playwright specs and fail on their test API.
+    exclude: [...configDefaults.exclude, "tests/e2e/**"],
     // Prevent memory spikes on developer machines and CI: two workers are
     // enough for this suite and avoid freezing low-memory systems.
     maxWorkers: 2,
@@ -84,7 +90,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "lcov"],
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.d.ts", "src/test/**", "src/main.tsx"],
+      exclude: ["src/**/*.d.ts", "src/main.tsx"],
     },
   },
 });

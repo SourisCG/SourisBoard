@@ -4,13 +4,10 @@ import { useTranslation } from "react-i18next";
 import { Monitor, Moon, Sun } from "lucide-react";
 import type { ThemePreference } from "@/shared/lib/theme";
 import {
-  clearCollabBaseUrl,
-  getCollabBaseUrlInput,
   getLocalCollabIdentity,
   IDENTITY_COLORS,
-  saveCollabBaseUrl,
   saveLocalCollabIdentity,
-} from "@/features/drawings/collabSettings";
+} from "@/features/drawings/lib/collabSettings";
 import { setLanguage, type SupportedLanguage } from "@/i18n";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
@@ -33,9 +30,6 @@ export function SettingsDialog({
   const { t, i18n } = useTranslation();
   const language: SupportedLanguage = i18n.language.startsWith("es") ? "es" : "en";
 
-  const [baseUrl, setBaseUrl] = useState("");
-  const [baseUrlError, setBaseUrlError] = useState(false);
-  const [baseUrlSaved, setBaseUrlSaved] = useState(false);
   const [identityName, setIdentityName] = useState("");
   const [identityColor, setIdentityColor] = useState<string>(IDENTITY_COLORS[0]);
   const [identitySaved, setIdentitySaved] = useState(false);
@@ -44,9 +38,6 @@ export function SettingsDialog({
     if (!open) {
       return;
     }
-    setBaseUrl(getCollabBaseUrlInput());
-    setBaseUrlError(false);
-    setBaseUrlSaved(false);
     const identity = getLocalCollabIdentity();
     setIdentityName(identity.name);
     setIdentityColor(identity.color);
@@ -62,25 +53,6 @@ export function SettingsDialog({
     setIdentityName(saved.name);
     setIdentityColor(saved.color);
     setIdentitySaved(true);
-  };
-
-  const handleBaseUrlSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = baseUrl.trim();
-    try {
-      if (trimmed) {
-        const normalized = saveCollabBaseUrl(trimmed);
-        setBaseUrl(normalized);
-      } else {
-        clearCollabBaseUrl();
-        setBaseUrl("");
-      }
-      setBaseUrlError(false);
-      setBaseUrlSaved(true);
-    } catch {
-      setBaseUrlError(true);
-      setBaseUrlSaved(false);
-    }
   };
 
   const themeOptions: Array<{
@@ -158,42 +130,6 @@ export function SettingsDialog({
               <span>{t("settings.languageEn")}</span>
             </button>
           </div>
-        </section>
-
-        <section className={styles.section}>
-          <h3>{t("settings.collab")}</h3>
-          <form className={styles.collabForm} onSubmit={handleBaseUrlSubmit}>
-            <Input
-              label={t("settings.collabBaseUrlLabel")}
-              hint={t("settings.collabBaseUrlHint")}
-              placeholder="https://collab.example.com"
-              value={baseUrl}
-              onChange={(event) => {
-                setBaseUrl(event.target.value);
-                setBaseUrlError(false);
-                setBaseUrlSaved(false);
-              }}
-              inputMode="url"
-              autoComplete="url"
-              spellCheck={false}
-              aria-invalid={baseUrlError || undefined}
-            />
-            {baseUrlError ? (
-              <p className={styles.collabError} role="alert">
-                {t("settings.collabBaseUrlInvalid")}
-              </p>
-            ) : null}
-            {baseUrlSaved ? (
-              <p className={styles.collabSaved} role="status">
-                {t("settings.collabBaseUrlSaved")}
-              </p>
-            ) : null}
-            <div>
-              <Button type="submit" size="sm" variant="secondary">
-                {t("settings.collabBaseUrlSave")}
-              </Button>
-            </div>
-          </form>
         </section>
 
         <section className={styles.section}>
