@@ -5,18 +5,20 @@
 ## Installing from COPR
 
 ```bash
-sudo dnf copr enable souriscg/sourisboard
+sudo dnf copr enable souris/sourisboard
 sudo dnf install sourisboard
 ```
 
 ## COPR Repository Setup
 
-1. Create a new COPR project (for example `sourisboard`) targeting Fedora `x86_64` chroots (e.g. `fedora-41-x86_64`, `fedora-42-x86_64`, `fedora-rawhide-x86_64`).
+1. Create a new COPR project (for example `sourisboard`) targeting Fedora `x86_64` chroots (e.g. `fedora-44-x86_64`, `fedora-45-x86_64`, `fedora-rawhide-x86_64`).
 2. Add a package named `sourisboard` with source type **SCM**:
    - **Clone URL**: `https://github.com/SourisCG/SourisBoard.git`
+   - **Committish**: `main`
    - **Build SRPM with**: `make_srpm`
    - **Enable internet access during SRPM/build**: enabled (so `.copr/Makefile` can download the GitHub Release RPM and `SHA256SUMS.txt`).
-3. Publish the GitHub Release tag `v1.0.0` (with `.x86_64.rpm` and `SHA256SUMS.txt`), then trigger a build in COPR.
+3. In COPR **Settings → Integrations**, copy the **Custom webhook** URL and store it as the `COPR_WEBHOOK_URL` GitHub Actions secret.
+4. Publish the GitHub Release tag `v1.0.0` (with `.x86_64.rpm` and `SHA256SUMS.txt`). The release workflow triggers COPR automatically after uploading the assets.
 
 ## Google Drive OAuth in COPR builds
 

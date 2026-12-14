@@ -394,3 +394,14 @@ jobs:
               --title "SourisBoard $RELEASE_TAG" \
               --generate-notes
           fi
+
+      - name: Trigger COPR build
+        env:
+          COPR_WEBHOOK_URL: ${{ secrets.COPR_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$COPR_WEBHOOK_URL" ]; then
+            echo "::error title=Missing COPR webhook::Configure the COPR_WEBHOOK_URL repository secret."
+            exit 1
+          fi
+          curl -fsS -X POST "$COPR_WEBHOOK_URL"

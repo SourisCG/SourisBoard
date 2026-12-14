@@ -9,7 +9,7 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 ## Install
 
 - **GitHub Releases:** download the AppImage, `.deb`, `.rpm`, or Windows `.exe` from the [v1.0.0 release](https://github.com/SourisCG/SourisBoard/releases/tag/v1.0.0).
-- **Fedora COPR:** `sudo dnf copr enable souriscg/sourisboard && sudo dnf install sourisboard`. See [packaging/fedora/README.md](packaging/fedora/README.md) for the COPR setup details.
+- **Fedora COPR:** `sudo dnf copr enable souris/sourisboard && sudo dnf install sourisboard`. See [packaging/fedora/README.md](packaging/fedora/README.md) for the COPR setup details.
 
 ## Features
 
