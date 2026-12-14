@@ -26,7 +26,7 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 | Google Drive  | OAuth PKCE loopback with the `drive.file` scope, OS keychain tokens, per-vault sync confirmation, dedicated `SourisBoard/<VaultName>` folders, selective two-way sync, conflict copies, and a Drive workspace.                           |
 | Desktop shell | Custom titlebar, Tauri 2 host, Rust command boundary, Radix primitives, CSS Modules, design tokens, native file dialogs through the Linux portal, and GPU-accelerated Wayland compositing.                                               |
 | Packaging     | GitHub Releases build unsigned AppImage, deb, rpm, and NSIS `.exe` artifacts with smoke tests and SHA-256 checksums. Fedora COPR packaging includes an AppStream metainfo file. Code signing and updater support are pending.            |
-| Quality       | 602 frontend tests, 503 Rust tests, and 46 Worker protocol tests, plus Playwright end-to-end, accessibility, and visual regression suites. CI covers web, share, Worker, Rust, dependency policy, and security audits.                   |
+| Quality       | 601 frontend tests, 506 Rust tests, and 46 Worker protocol tests, plus Playwright end-to-end, accessibility, and visual regression suites. CI covers web, share, Worker, Rust, dependency policy, and security audits.                   |
 
 ## Not yet done
 
@@ -37,7 +37,7 @@ SourisBoard is a local-first knowledge and whiteboard desktop app for Windows an
 - Reproducible release artifacts, backup/recovery drills, and a migration strategy for vault, registry, canvas, and index formats.
 - Expanded trash browsing/restore and further keyboard and accessibility polish.
 
-The [release workflow](.github/workflows/release.yml) runs only on `workflow_dispatch`, builds unsigned desktop artifacts, and publishes them to a GitHub Release for the requested tag. The `v1.0.0` tag is the first public release; `v0.2.0` and `v0.2.1` remain available for historical comparison.
+The [release workflow](.github/workflows/release.yml) runs only on `workflow_dispatch`, builds unsigned desktop artifacts, and publishes them to a GitHub Release for the requested tag. `v1.0.0` is the current public release.
 
 ## Quick start
 
@@ -68,9 +68,9 @@ Two optional features require accounts and configuration outside the repository:
 
 No production domain, client ID, TURN credential, or signing key belongs in the repository.
 
-### Custom Google Drive Client ID
+### Custom Google OAuth client
 
-Official release and COPR packages use the built-in OAuth configuration from the release binary. You can also configure your own Google Cloud Desktop Client ID anytime in **Drive → Advanced → Change Client ID**.
+Official release and COPR packages use the built-in OAuth configuration from the release binary. To use your own Google Cloud Desktop client, open **Drive → Advanced → Use my own OAuth client** and enter both the client ID and client secret. The secret is stored in the OS keychain, and neither value is shown again after saving. Changing the OAuth client disconnects the current Google account.
 
 ## Architecture summary
 
@@ -165,7 +165,7 @@ pnpm test:visual
 cargo fmt --all -- --check
 ```
 
-At the time of the `v1.0.0` release, the suites contain 602 frontend tests in 55 files, 503 Rust tests in the workspace, and 46 Worker protocol tests. Playwright adds 14 end-to-end tests (the collaboration test is skipped without a relay), 10 accessibility tests, and 10 visual regression tests. Update these numbers when the suites change. See [Testing](docs/en/testing.md) for the strategy and current limitations.
+At the time of the `v1.0.0` release, the suites contain 601 frontend tests in 55 files, 506 Rust tests in the workspace, and 46 Worker protocol tests. Playwright adds 14 end-to-end tests (the collaboration test is skipped without a relay), 10 accessibility tests, and 10 visual regression tests. Update these numbers when the suites change. See [Testing](docs/en/testing.md) for the strategy and current limitations.
 
 ## Security and privacy
 

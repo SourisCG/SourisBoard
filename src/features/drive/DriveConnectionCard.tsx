@@ -19,45 +19,51 @@ import styles from "@/features/drive/DriveCards.module.css";
 
 export interface DriveConnectionCardProps {
   status: DriveStatus | null;
-  clientId: string | null;
+  clientConfigured: boolean;
+  customClient: boolean;
   connecting: boolean;
   disconnecting: boolean;
   savingClientId: boolean;
   offline: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
-  onSaveClientId: (clientId: string) => void;
+  onSaveCustomClient: (clientId: string, clientSecret: string) => void;
+  onClearCustomClient: () => void;
   className?: string;
 }
 
 export function DriveConnectionCard({
   status,
-  clientId,
+  clientConfigured,
+  customClient,
   connecting,
   disconnecting,
   savingClientId,
   offline,
   onConnect,
   onDisconnect,
-  onSaveClientId,
+  onSaveCustomClient,
+  onClearCustomClient,
   className,
 }: DriveConnectionCardProps) {
   const { t } = useTranslation();
-  const configuredId = clientId?.trim() ?? "";
-  const configured = configuredId.length > 0;
   const connected = Boolean(status?.connected);
   const syncing = Boolean(status?.syncing);
-  const [editing, setEditing] = useState(!configured);
-  const [draft, setDraft] = useState("");
-  const [validationError, setValidationError] = useState(false);
+  const [editing, setEditing] = useState(!clientConfigured);
+  const [draftId, setDraftId] = useState("");
+  const [draftSecret, setDraftSecret] = useState("");
+  const [validationError, setValidationError] = useState<"id" | "secret" | null>(
+    null,
+  );
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   useEffect(() => {
-    setDraft("");
-    setEditing(configuredId.length === 0);
-    setValidationError(false);
+    setDraftId("");
+    setDraftSecret("");
+    setEditing(!clientConfigured);
+    setValidationError(null);
     setAdvancedOpen(false);
-  }, [configuredId]);
+  }, [clientConfigured, customClient]);
 
   const badgeClass = syncing
     ? styles.badgeSyncing
@@ -76,18 +82,33 @@ export function DriveConnectionCard({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trimmed = draft.trim();
-    if (trimmed.length === 0) {
-      setValidationError(true);
+    const clientId = draftId.trim();
+    const clientSecret = draftSecret.trim();
+    if (clientId.length === 0) {
+      setValidationError("id");
       return;
     }
-    setValidationError(false);
-    onSaveClientId(trimmed);
+    if (clientSecret.length === 0) {
+      setValidationError("secret");
+      return;
+    }
+    setValidationError(null);
+    onSaveCustomClient(clientId, clientSecret);
+    setDraftId("");
+    setDraftSecret("");
+    setEditing(false);
+  };
+
+  const cancelEdit = () => {
+    setDraftId("");
+    setDraftSecret("");
+    setEditing(false);
+    setValidationError(null);
   };
 
   const clientForm = (
     <form className={styles.clientForm} onSubmit={handleSubmit}>
-      {configured ? (
+      {clientConfigured ? (
         <p className={styles.redirectHint}>
           {t("drive.connection.clientIdReplaceHint")}
         </p>
@@ -96,20 +117,38 @@ export function DriveConnectionCard({
         label={t("drive.connection.clientIdLabel")}
         hint={t("drive.connection.clientIdHint")}
         placeholder={t("drive.connection.clientIdPlaceholder")}
-        value={draft}
+        value={draftId}
         onChange={(event) => {
-          setDraft(event.target.value);
-          setValidationError(false);
+          setDraftId(event.target.value);
+          setValidationError(null);
         }}
         autoComplete="off"
         spellCheck={false}
-        aria-invalid={validationError || undefined}
+        aria-invalid={validationError === "id" || undefined}
+      />
+      <Input
+        label={t("drive.connection.clientSecretLabel")}
+        hint={t("drive.connection.clientSecretHint")}
+        placeholder={t("drive.connection.clientSecretPlaceholder")}
+        type="password"
+        value={draftSecret}
+        onChange={(event) => {
+          setDraftSecret(event.target.value);
+          setValidationError(null);
+        }}
+        autoComplete="new-password"
+        spellCheck={false}
+        aria-invalid={validationError === "secret" || undefined}
       />
       <p className={styles.redirectHint}>{t("drive.connection.redirectHint")}</p>
       {validationError ? (
         <p className={styles.error} role="alert">
           <AlertTriangle aria-hidden="true" />
-          <span>{t("drive.connection.clientIdRequired")}</span>
+          <span>
+            {validationError === "id"
+              ? t("drive.connection.clientIdRequired")
+              : t("drive.connection.clientSecretRequired")}
+          </span>
         </p>
       ) : null}
       <div className={styles.formActions}>
@@ -119,18 +158,10 @@ export function DriveConnectionCard({
           variant="secondary"
           loading={savingClientId}
         >
-          {t("drive.connection.saveClientId")}
+          {t("drive.connection.saveCustomClient")}
         </Button>
-        {configured ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setDraft("");
-              setEditing(false);
-              setValidationError(false);
-            }}
-          >
+        {clientConfigured ? (
+          <Button size="sm" variant="ghost" onClick={cancelEdit}>
             {t("common.cancel")}
           </Button>
         ) : null}
@@ -168,11 +199,13 @@ export function DriveConnectionCard({
         </p>
       ) : null}
 
-      {configured ? (
+      {clientConfigured ? (
         <>
           <div className={styles.clientStatus}>
             <span className={styles.clientStatusText}>
-              {t("drive.connection.clientConfiguredSummary")}
+              {customClient
+                ? t("drive.connection.customClientConfigured")
+                : t("drive.connection.builtinClientConfigured")}
             </span>
             <Button
               size="sm"
@@ -214,18 +247,36 @@ export function DriveConnectionCard({
             </p>
             {editing ? (
               clientForm
+            ) : customClient ? (
+              <div className={styles.clientConfigured}>
+                <div className={styles.formActions}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditing(true)}
+                    disabled={connecting || disconnecting}
+                  >
+                    {t("drive.connection.replaceCustomClient")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={onClearCustomClient}
+                    disabled={connecting || disconnecting || savingClientId}
+                  >
+                    {t("drive.connection.useBuiltinClient")}
+                  </Button>
+                </div>
+              </div>
             ) : (
               <div className={styles.clientConfigured}>
-                <span className={styles.clientStatusText}>
-                  {t("drive.connection.clientIdConfigured")}
-                </span>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => setEditing(true)}
                   disabled={connecting || disconnecting}
                 >
-                  {t("drive.connection.changeClientId")}
+                  {t("drive.connection.useCustomClient")}
                 </Button>
               </div>
             )}
@@ -250,7 +301,7 @@ export function DriveConnectionCard({
           <Button
             icon={<PlugZap aria-hidden="true" />}
             loading={connecting}
-            disabled={!configured || offline}
+            disabled={!clientConfigured || offline}
             onClick={onConnect}
           >
             {connecting
@@ -258,7 +309,7 @@ export function DriveConnectionCard({
               : t("drive.connection.connect")}
           </Button>
         )}
-        {!configured ? (
+        {!clientConfigured ? (
           <span className={styles.muted}>{t("drive.connection.clientIdRequired")}</span>
         ) : null}
       </div>

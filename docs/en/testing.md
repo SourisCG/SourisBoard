@@ -8,8 +8,8 @@ This page describes the test strategy, the exact commands, expected outcomes, an
 
 The repository has automated tests for the web frontend, the Rust workspace, the Cloudflare Worker protocol, and the desktop/share pages. At the time of the `v1.0.0` release:
 
-- `pnpm test`: 602 frontend tests pass across 55 files.
-- `cargo test --workspace --locked`: 503 Rust tests pass.
+- `pnpm test`: 601 frontend tests pass across 55 files.
+- `cargo test --workspace --locked`: 506 Rust tests pass.
 - `pnpm --dir infra/cloudflare test`: 46 Worker protocol tests pass.
 - `pnpm test:e2e`: 14 Playwright tests pass; the live collaboration test is skipped without a relay.
 - `pnpm test:a11y`: 10 accessibility tests pass.
@@ -38,13 +38,13 @@ Run all commands from the repository root.
 
 | Command                                                          | Expected outcome                                               | Current baseline                                       |
 | ---------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------ |
-| `pnpm test`                                                      | The Vitest suite passes and exits with code 0.                 | Passes; 602 tests in 55 files.                          |
+| `pnpm test`                                                      | The Vitest suite passes and exits with code 0.                 | Passes; 601 tests in 55 files.                          |
 | `pnpm test:watch`                                                | Vitest stays running and reruns affected tests.                | Development command.                                   |
 | `pnpm test:coverage`                                             | Vitest writes V8 coverage output.                              | Development command.                                   |
 | `pnpm test:e2e`                                                  | Desktop and share Playwright tests pass.                       | Passes; 14 tests, 1 skipped without a relay.           |
 | `pnpm test:a11y`                                                 | Axe accessibility tests pass.                                  | Passes; 10 tests.                                      |
 | `pnpm test:visual`                                               | Screenshot baselines match.                                    | Passes; 10 tests.                                      |
-| `cargo test --workspace --locked`                                | All Rust tests pass and exit with code 0.                      | Passes; 503 tests.                                     |
+| `cargo test --workspace --locked`                                | All Rust tests pass and exit with code 0.                      | Passes; 506 tests.                                     |
 | `pnpm lint`                                                      | ESLint and Stylelint pass with no errors.                      | Passes.                                                |
 | `pnpm typecheck`                                                 | TypeScript passes with no errors.                              | Passes.                                                |
 | `pnpm build`                                                     | TypeScript passes and Vite writes `dist/`.                     | Passes.                                                |

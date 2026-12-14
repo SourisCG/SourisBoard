@@ -19,7 +19,8 @@ const tauriState = vi.hoisted(() => ({ isTauri: true }));
 
 const driveMocks = vi.hoisted(() => ({
   getSettings: vi.fn<() => Promise<DriveSettings>>(),
-  setClientId: vi.fn<(clientId: string) => Promise<void>>(),
+  setCustomClient: vi.fn<(clientId: string, clientSecret: string) => Promise<void>>(),
+  clearCustomClient: vi.fn<() => Promise<void>>(),
   connect: vi.fn<() => Promise<DriveStatus>>(),
   disconnect: vi.fn<() => Promise<void>>(),
   getStatus: vi.fn<() => Promise<DriveStatus>>(),
@@ -56,7 +57,8 @@ vi.mock("@/features/drive/drive", async (importOriginal) => {
     ...actual,
     driveApi: {
       getSettings: driveMocks.getSettings,
-      setClientId: driveMocks.setClientId,
+      setCustomClient: driveMocks.setCustomClient,
+      clearCustomClient: driveMocks.clearCustomClient,
       connect: driveMocks.connect,
       disconnect: driveMocks.disconnect,
       getStatus: driveMocks.getStatus,
@@ -131,7 +133,8 @@ beforeEach(async () => {
   localStorage.clear();
 
   driveMocks.getSettings.mockReset();
-  driveMocks.setClientId.mockReset();
+  driveMocks.setCustomClient.mockReset();
+  driveMocks.clearCustomClient.mockReset();
   driveMocks.connect.mockReset();
   driveMocks.disconnect.mockReset();
   driveMocks.getStatus.mockReset();
@@ -146,8 +149,12 @@ beforeEach(async () => {
   driveMocks.subscribe.mockReset();
   driveMocks.unsubscribe.mockReset();
 
-  driveMocks.getSettings.mockResolvedValue({ clientId: "client-123" });
-  driveMocks.setClientId.mockResolvedValue(undefined);
+  driveMocks.getSettings.mockResolvedValue({
+    clientConfigured: true,
+    customClient: false,
+  });
+  driveMocks.setCustomClient.mockResolvedValue(undefined);
+  driveMocks.clearCustomClient.mockResolvedValue(undefined);
   driveMocks.connect.mockResolvedValue(connectedStatus);
   driveMocks.disconnect.mockResolvedValue(undefined);
   driveMocks.getStatus.mockResolvedValue(connectedStatus);
@@ -223,7 +230,7 @@ describe("DriveWorkspace", () => {
     expect(screen.getByText("Loading Drive settings…")).toBeInTheDocument();
 
     act(() => {
-      resolveSettings?.({ clientId: "client-123" });
+      resolveSettings?.({ clientConfigured: true, customClient: false });
     });
 
     expect(
@@ -241,14 +248,14 @@ describe("DriveWorkspace", () => {
     const connection = card("Connection");
     expect(within(connection).getByText("Connected")).toBeInTheDocument();
     expect(
-      within(connection).getByText("OAuth client configured"),
+      within(connection).getByText("Built-in OAuth client configured"),
     ).toBeInTheDocument();
     expect(within(connection).queryByText("client-123")).not.toBeInTheDocument();
     expect(
       within(connection).queryByDisplayValue("client-123"),
     ).not.toBeInTheDocument();
     expect(
-      within(connection).getByRole("button", { name: "Change client ID" }),
+      within(connection).getByRole("button", { name: "Advanced" }),
     ).toBeInTheDocument();
     expect(
       within(connection).getByRole("button", { name: "Disconnect" }),
@@ -285,12 +292,41 @@ describe("DriveWorkspace", () => {
     expect(within(sync).getByText("No sync has run yet.")).toBeInTheDocument();
 
     expect(driveMocks.subscribe).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem("sourisboard.drive.clientId")).toBe("client-123");
   });
 
-  it("saves a trimmed client id, enables connect, and connects", async () => {
+  it("clears a custom OAuth client without exposing it", async () => {
     const user = userEvent.setup();
-    driveMocks.getSettings.mockResolvedValue({ clientId: null });
+    driveMocks.getSettings.mockResolvedValue({
+      clientConfigured: true,
+      customClient: true,
+    });
+    driveMocks.getStatus.mockResolvedValue(disconnectedStatus);
+    renderWorkspace();
+
+    await screen.findByText("No Google account is connected yet.");
+    const connection = card("Connection");
+    expect(
+      within(connection).getByText("Custom OAuth client configured"),
+    ).toBeInTheDocument();
+    await user.click(
+      within(connection).getByRole("button", { name: "Advanced" }),
+    );
+    await user.click(
+      within(connection).getByRole("button", {
+        name: "Use built-in OAuth client",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(driveMocks.clearCustomClient).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("saves a custom OAuth client and connects", async () => {
+    const user = userEvent.setup();
+    driveMocks.getSettings
+      .mockResolvedValueOnce({ clientConfigured: false, customClient: false })
+      .mockResolvedValue({ clientConfigured: true, customClient: true });
     driveMocks.getStatus.mockResolvedValue(disconnectedStatus);
     driveMocks.getSelection.mockResolvedValue({ paths: [] });
     renderWorkspace();
@@ -298,7 +334,7 @@ describe("DriveWorkspace", () => {
     await screen.findByText("No Google account is connected yet.");
     const connection = card("Connection");
     const save = within(connection).getByRole("button", {
-      name: "Save client ID",
+      name: "Save custom client",
     });
     const connect = within(connection).getByRole("button", {
       name: "Connect Google Drive",
@@ -309,21 +345,31 @@ describe("DriveWorkspace", () => {
     expect(await within(connection).findByRole("alert")).toHaveTextContent(
       "Enter an OAuth client ID before connecting.",
     );
-    expect(driveMocks.setClientId).not.toHaveBeenCalled();
+    expect(driveMocks.setCustomClient).not.toHaveBeenCalled();
 
     await user.type(
       within(connection).getByLabelText("OAuth client ID"),
       "  client-abc  ",
     );
+    await user.type(
+      within(connection).getByLabelText("OAuth client secret"),
+      "  secret-xyz  ",
+    );
     await user.click(save);
 
     await waitFor(() => {
-      expect(driveMocks.setClientId).toHaveBeenCalledWith("client-abc");
+      expect(driveMocks.setCustomClient).toHaveBeenCalledWith(
+        "client-abc",
+        "secret-xyz",
+      );
     });
-    expect(localStorage.getItem("sourisboard.drive.clientId")).toBe("client-abc");
     expect(
-      await within(connection).findByText("OAuth client configured"),
+      await within(connection).findByText("Custom OAuth client configured"),
     ).toBeInTheDocument();
+    expect(within(connection).queryByText("client-abc")).not.toBeInTheDocument();
+    expect(
+      within(connection).queryByDisplayValue("secret-xyz"),
+    ).not.toBeInTheDocument();
 
     await user.click(
       within(connection).getByRole("button", { name: "Connect Google Drive" }),
@@ -337,11 +383,14 @@ describe("DriveWorkspace", () => {
     ).toBeInTheDocument();
   });
 
-  it("reports a client id save failure without persisting it", async () => {
+  it("reports a custom client save failure without exposing the secret", async () => {
     const user = userEvent.setup();
-    driveMocks.getSettings.mockResolvedValue({ clientId: null });
+    driveMocks.getSettings.mockResolvedValue({
+      clientConfigured: false,
+      customClient: false,
+    });
     driveMocks.getStatus.mockResolvedValue(disconnectedStatus);
-    driveMocks.setClientId.mockRejectedValueOnce("drive_error");
+    driveMocks.setCustomClient.mockRejectedValueOnce("drive_error");
     renderWorkspace();
 
     await screen.findByText("No Google account is connected yet.");
@@ -350,14 +399,18 @@ describe("DriveWorkspace", () => {
       within(connection).getByLabelText("OAuth client ID"),
       "client-bad",
     );
+    await user.type(
+      within(connection).getByLabelText("OAuth client secret"),
+      "secret-bad",
+    );
     await user.click(
-      within(connection).getByRole("button", { name: "Save client ID" }),
+      within(connection).getByRole("button", { name: "Save custom client" }),
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Google Drive could not complete the request.",
     );
-    expect(localStorage.getItem("sourisboard.drive.clientId")).toBeNull();
+    expect(within(connection).queryByText("secret-bad")).not.toBeInTheDocument();
   });
 
   it("reports a connect failure using the mapped error", async () => {

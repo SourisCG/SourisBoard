@@ -17,7 +17,7 @@ La última versión publicada es `1.0.0` (2026-12-13). La sección `Unreleased` 
 - Empaquetado para Fedora COPR (`packaging/fedora/sourisboard.spec`, lanzador `.desktop`, metadatos AppStream y `.copr/Makefile`).
 - Soporte de explorador de archivos nativo en Linux (`GTK_USE_PORTAL=1`) y renderizado acelerado por GPU en Wayland.
 - Endurecimiento de seguridad: validación previa de tamaño base64 al guardar assets, verificación estricta de URL `https://accounts.google.com` al abrir OAuth, embeds de video externos solo por `https://` e iframes con `sandbox`.
-- Los ajustes de Drive ocultan el ID de cliente OAuth configurado tras un estado genérico y una acción para cambiarlo; el secreto de cliente permanece solo en el backend.
+- Los ajustes de Drive permiten usar el cliente OAuth integrado o un ID y secreto de cliente propios. Las credenciales propias se guardan juntas en el llavero del sistema y ninguno de los dos valores se vuelve a mostrar después de guardarlo.
 - Menú organizado de Vaults (`VaultsDialog`) en la pantalla de inicio, la barra de título y la barra lateral: búsqueda, orden Reciente/A-Z, lista desplazable para muchos vaults y quitar del registro.
 - Manejo de raíz estilo VSCode en Notas, Dibujos y Lienzos: crear en la raíz y mover archivos a la raíz o entre carpetas con arrastrar/soltar, menú contextual o diálogo de mover.
 - La construcción de COPR ahora falla si el SHA-256 no coincide o falta; los mosaicos de OpenStreetMap se piden con `no-referrer`; se quitaron datos de contacto personales de los metadatos de empaquetado.

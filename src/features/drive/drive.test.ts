@@ -26,14 +26,12 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import {
-  DRIVE_CLIENT_ID_STORAGE_KEY,
   DRIVE_ERROR_CODES,
   driveApi,
   driveErrorCode,
   driveErrorKey,
   driveSelectionEquals,
   driveSelectionState,
-  driveSettingsStorage,
   formatDriveBytes,
   formatDriveDate,
   normalizeDriveSelection,
@@ -111,36 +109,6 @@ describe("driveErrorKey", () => {
     expect(driveErrorKey("unknown")).toBe("generic");
     expect(driveErrorKey(new Error("unknown"))).toBe("generic");
     expect(driveErrorKey(undefined)).toBe("generic");
-  });
-});
-
-describe("driveSettingsStorage", () => {
-  it("reads, writes, and clears the client id", () => {
-    expect(driveSettingsStorage.getClientId()).toBeNull();
-
-    driveSettingsStorage.setClientId("client-123");
-    expect(localStorage.getItem(DRIVE_CLIENT_ID_STORAGE_KEY)).toBe("client-123");
-    expect(driveSettingsStorage.getClientId()).toBe("client-123");
-
-    driveSettingsStorage.clearClientId();
-    expect(localStorage.getItem(DRIVE_CLIENT_ID_STORAGE_KEY)).toBeNull();
-    expect(driveSettingsStorage.getClientId()).toBeNull();
-  });
-
-  it("swallows storage failures", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-
-    expect(driveSettingsStorage.getClientId()).toBeNull();
-    expect(() => driveSettingsStorage.setClientId("client")).not.toThrow();
-    expect(() => driveSettingsStorage.clearClientId()).not.toThrow();
   });
 });
 
@@ -349,7 +317,8 @@ describe("driveApi", () => {
     invokeMock.mockResolvedValue(undefined);
 
     await driveApi.getSettings();
-    await driveApi.setClientId("client-123");
+    await driveApi.setCustomClient("client-123", "secret-456");
+    await driveApi.clearCustomClient();
     await driveApi.connect();
     await driveApi.disconnect();
     await driveApi.getStatus();
@@ -361,20 +330,22 @@ describe("driveApi", () => {
     await driveApi.resolveConflict("notes/a.md", "keepBoth");
 
     expect(invokeMock).toHaveBeenNthCalledWith(1, "drive_get_settings");
-    expect(invokeMock).toHaveBeenNthCalledWith(2, "drive_set_client_id", {
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "drive_set_custom_client", {
       clientId: "client-123",
+      clientSecret: "secret-456",
     });
-    expect(invokeMock).toHaveBeenNthCalledWith(3, "drive_connect");
-    expect(invokeMock).toHaveBeenNthCalledWith(4, "drive_disconnect");
-    expect(invokeMock).toHaveBeenNthCalledWith(5, "drive_status");
+    expect(invokeMock).toHaveBeenNthCalledWith(3, "drive_clear_custom_client");
+    expect(invokeMock).toHaveBeenNthCalledWith(4, "drive_connect");
+    expect(invokeMock).toHaveBeenNthCalledWith(5, "drive_disconnect");
     expect(invokeMock).toHaveBeenNthCalledWith(6, "drive_status");
-    expect(invokeMock).toHaveBeenNthCalledWith(7, "drive_get_selection");
-    expect(invokeMock).toHaveBeenNthCalledWith(8, "drive_set_selection", {
+    expect(invokeMock).toHaveBeenNthCalledWith(7, "drive_status");
+    expect(invokeMock).toHaveBeenNthCalledWith(8, "drive_get_selection");
+    expect(invokeMock).toHaveBeenNthCalledWith(9, "drive_set_selection", {
       paths: ["notes", "drawings"],
     });
-    expect(invokeMock).toHaveBeenNthCalledWith(9, "drive_sync_now");
-    expect(invokeMock).toHaveBeenNthCalledWith(10, "drive_get_conflicts");
-    expect(invokeMock).toHaveBeenNthCalledWith(11, "drive_resolve_conflict", {
+    expect(invokeMock).toHaveBeenNthCalledWith(10, "drive_sync_now");
+    expect(invokeMock).toHaveBeenNthCalledWith(11, "drive_get_conflicts");
+    expect(invokeMock).toHaveBeenNthCalledWith(12, "drive_resolve_conflict", {
       path: "notes/a.md",
       resolution: "keepBoth",
     });
@@ -395,12 +366,15 @@ describe("driveApi", () => {
     ];
 
     invokeMock
-      .mockResolvedValueOnce({ clientId: "client-123" })
+      .mockResolvedValueOnce({ clientConfigured: true, customClient: true })
       .mockResolvedValueOnce(status)
       .mockResolvedValueOnce(selection)
       .mockResolvedValueOnce(conflicts);
 
-    await expect(driveApi.getSettings()).resolves.toEqual({ clientId: "client-123" });
+    await expect(driveApi.getSettings()).resolves.toEqual({
+      clientConfigured: true,
+      customClient: true,
+    });
     await expect(driveApi.getStatus()).resolves.toBe(status);
     await expect(driveApi.getSelection()).resolves.toBe(selection);
     await expect(driveApi.getConflicts()).resolves.toBe(conflicts);

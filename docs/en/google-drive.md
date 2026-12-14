@@ -2,7 +2,7 @@
 
 [README](../../README.md) · **English** · [Español](../es/google-drive.md)
 
-SourisBoard can back up selected vault folders to a personal Google Drive and sync changes in both directions. The integration uses OAuth PKCE, the least-privilege `drive.file` scope, and OS keychain token storage.
+SourisBoard can back up selected vault folders to a personal Google Drive and sync changes in both directions. The integration uses OAuth PKCE, the least-privilege `drive.file` scope, and OS keychain storage for tokens and optional custom OAuth client credentials.
 
 The feature is implemented and tested with a mock Drive API and loopback OAuth tests. Sync safeguards abort before applying a plan when the local scan is incomplete or a mass remote deletion is detected, and local changes discovered during a download are preserved as conflict copies. A live Google account and production OAuth consent flow are not validated in CI. Test with non-critical data before relying on it.
 
@@ -35,7 +35,7 @@ It does not:
 - An OAuth consent screen configured.
 - An OAuth client of type **Desktop app**.
 
-No client secret is required by this app. Never paste a client secret into SourisBoard or commit one to the repository.
+Official builds include a Google OAuth client. You only need your own client if you want to use a different Google Cloud project. In that case, both the client ID and client secret are required; SourisBoard stores them in the OS keychain and never displays them again.
 
 ## Create the Google Cloud OAuth client
 
@@ -49,28 +49,27 @@ No client secret is required by this app. Never paste a client secret into Souri
    - Add your Google account as a test user while the app is in testing.
 5. Open **APIs & Services > Credentials > Create credentials > OAuth client ID**.
 6. Choose **Desktop app** as the application type.
-7. Create the client and copy the **client ID**. It looks like `1234567890-abc.apps.googleusercontent.com`.
-8. Keep the client secret out of SourisBoard. The app only needs the client ID.
+7. Create the client and copy the **client ID** and **client secret**. The ID looks like `1234567890-abc.apps.googleusercontent.com`.
+8. Enter both values in SourisBoard under **Drive → Advanced → Use my own OAuth client**. The secret is stored in the OS keychain and is not shown again.
 
 The app uses a loopback redirect on `127.0.0.1` with a random port and the path `/oauth/callback`. The system browser performs the consent flow, and the app receives the authorization code locally. The OAuth request includes PKCE S256 and a random `state` value that is validated on return.
 
 ## Connect SourisBoard
 
 1. Open the **Drive** workspace in SourisBoard.
-2. Paste the OAuth client ID.
-3. Select **Save client ID**.
-4. Select **Connect Google Drive**.
-5. In the browser, choose the Google account, review the `drive.file` access, and approve.
-6. Return to SourisBoard. The app shows the connected account and storage quota when available.
+2. To use the built-in client, skip to step 3. To use your own client, open **Advanced → Use my own OAuth client**, enter the client ID and client secret, and select **Save custom client**.
+3. Select **Connect Google Drive**.
+4. In the browser, choose the Google account, review the `drive.file` access, and approve.
+5. Return to SourisBoard. The app shows the connected account and storage quota when available.
 
 If the browser is canceled or the callback does not match the request, the app reports the error and stores no tokens. The authorization callback times out after five minutes.
 
 ### Where credentials live
 
 - Tokens are stored in the OS keychain under the service `sourisboard-drive`. The account name is the Google email when it can be read, otherwise `default`.
-- The OAuth client ID is stored in `drive.json` in the app configuration directory. The frontend also caches it in local storage for display.
+- A custom OAuth client ID and secret are stored together in the OS keychain under the account `oauth-client`. They are never written to `drive.json`, local storage, logs, or the UI after saving.
 - Access tokens are refreshed automatically when they are expired or within 60 seconds of expiry. Google usually omits the refresh token on refresh, so SourisBoard preserves the previous refresh token.
-- **Disconnect** deletes the keychain entry and clears the account state. It does not delete Drive files or vault content.
+- **Disconnect** deletes the keychain entry and clears the account state. Changing or clearing the custom OAuth client also disconnects the current account. Neither action deletes Drive files or vault content.
 
 ## Choose what to sync
 
@@ -164,13 +163,13 @@ Sync may also abort before changing files when the local scan is incomplete or t
 
 Select **Disconnect** in the Drive workspace. SourisBoard deletes the keychain entry, clears the account, quota, and connection state, and keeps Drive files and vault content untouched.
 
-To reconnect, save the client ID if needed and connect again. Google may show the consent screen again.
+To reconnect, configure the built-in or custom OAuth client if needed and connect again. Google may show the consent screen again.
 
 ## Troubleshooting
 
 | Symptom                                                | Likely cause                                                           | Action                                                                               |
 | ------------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `Add a Google OAuth client ID before connecting.`      | No client ID is saved.                                                 | Paste the Desktop app client ID and save it.                                         |
+| `Add a Google OAuth client ID before connecting.`      | No OAuth client is configured.                                         | Use the built-in client or save a custom client ID and secret.                       |
 | `Google sign-in was cancelled.`                        | The browser was closed, consent was denied, or the callback timed out. | Start the connection again and finish in the browser.                                |
 | `The sign-in response did not match this request.`     | The OAuth state check failed.                                          | Retry. Do not use a stale callback URL.                                              |
 | `Your Google session expired. Reconnect Google Drive.` | The refresh token is missing, revoked, or invalid.                     | Disconnect and connect again.                                                        |
@@ -194,7 +193,8 @@ Do not paste tokens, client secrets, or personal file names into public issues.
 - The loopback redirect accepts only `127.0.0.1` or `localhost` with an explicit port and rejects fragments and userinfo.
 - The OAuth state value is validated before the code is exchanged.
 - Tokens are stored in the OS keychain and redacted from debug output.
-- The client secret is not required or stored by the app.
+- A custom client ID and secret are stored only in the OS keychain under `oauth-client`; the app never displays them after saving.
+- Built-in OAuth credentials are compiled into official builds and are never written to user settings or the frontend.
 - Sync is selective and manual. The app does not scan unrelated Drive files.
 - Sync aborts on an incomplete local scan or a mass remote deletion, enforces per-file and per-run transfer limits, and preserves local changes discovered during a download as conflict copies.
 - Conflict handling preserves content instead of silently overwriting.

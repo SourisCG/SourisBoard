@@ -1,7 +1,8 @@
 import { errorCode, invoke, isTauri } from "@/shared/lib/tauri";
 
 export interface DriveSettings {
-  clientId: string | null;
+  clientConfigured: boolean;
+  customClient: boolean;
 }
 
 export interface DriveStatus {
@@ -150,38 +151,15 @@ export function driveErrorKey(error: unknown): string {
   return DRIVE_ERROR_KEYS[driveErrorCode(error)] ?? "generic";
 }
 
-export const DRIVE_CLIENT_ID_STORAGE_KEY = "sourisboard.drive.clientId";
-
-export const driveSettingsStorage = {
-  getClientId(): string | null {
-    try {
-      return window.localStorage.getItem(DRIVE_CLIENT_ID_STORAGE_KEY);
-    } catch {
-      return null;
-    }
-  },
-  setClientId(clientId: string): void {
-    try {
-      window.localStorage.setItem(DRIVE_CLIENT_ID_STORAGE_KEY, clientId);
-    } catch {
-      return;
-    }
-  },
-  clearClientId(): void {
-    try {
-      window.localStorage.removeItem(DRIVE_CLIENT_ID_STORAGE_KEY);
-    } catch {
-      return;
-    }
-  },
-};
-
 export const driveApi = {
   getSettings(): Promise<DriveSettings> {
     return invoke<DriveSettings>("drive_get_settings");
   },
-  setClientId(clientId: string): Promise<void> {
-    return invoke<void>("drive_set_client_id", { clientId });
+  setCustomClient(clientId: string, clientSecret: string): Promise<void> {
+    return invoke<void>("drive_set_custom_client", { clientId, clientSecret });
+  },
+  clearCustomClient(): Promise<void> {
+    return invoke<void>("drive_clear_custom_client");
   },
   connect(): Promise<DriveStatus> {
     return invoke<DriveStatus>("drive_connect");

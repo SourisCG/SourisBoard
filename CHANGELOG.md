@@ -17,7 +17,7 @@ The latest release is `1.0.0` (2026-12-13). The `Unreleased` section tracks chan
 - Fedora COPR packaging (`packaging/fedora/sourisboard.spec`, desktop entry, AppStream metadata, and `.copr/Makefile`).
 - Linux native file explorer portal support (`GTK_USE_PORTAL=1`) and GPU-accelerated Wayland compositing.
 - Security hardening for asset base64 size limits, Google OAuth browser URL validation, HTTPS-only external video embeds, and sandboxed video iframes.
-- Drive settings hide the configured OAuth client ID behind a generic status and a change action; the client secret remains backend-only.
+- Drive settings can use the built-in OAuth client or a custom client ID and secret. Custom credentials are stored together in the OS keychain and neither value is shown again after saving.
 - Organized Vaults menu (`VaultsDialog`) in the onboarding screen, title bar, and sidebar: search, Recent/A-Z sort, scrollable list for many vaults, and removal from the registry.
 - VSCode-style root handling in Notes, Drawings, and Canvases: create at the root, move files to the root or between folders via drag-and-drop, context menu, or move dialog.
 - COPR source build now fails closed on SHA-256 mismatch or missing checksums; OpenStreetMap tiles are requested with `no-referrer`; personal contact data removed from packaging metadata.

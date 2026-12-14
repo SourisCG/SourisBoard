@@ -1,3 +1,4 @@
+mod credentials;
 mod error;
 mod fs_safe;
 mod oauth;
@@ -12,20 +13,22 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 use souris_core::format_rfc3339_millis;
-use souris_drive::{DriveClient, Manifest, OAuthClient, OAuthConfig, PkcePair, TokenSet};
+use souris_drive::{DriveClient, Manifest, PkcePair, TokenSet};
 use tauri::{AppHandle, Emitter, State};
 use time::OffsetDateTime;
 
 use crate::AppState;
 
+use self::credentials::{
+    validate_custom_client, ClientCredentialStore, KeyringClientCredentialStore,
+};
 use self::error::{
     DriveFailure, DRIVE_ERROR, MISSING_CLIENT_ID, MISSING_CLIENT_SECRET, NOT_CONNECTED,
     SYNC_IN_PROGRESS, VAULT_SYNC_NOT_ENABLED,
 };
 use self::oauth::{BrowserOpener, LoopbackListener, SystemBrowserOpener};
 use self::settings::{
-    sanitize_vault_folder_name, validate_client_id, validate_selection_paths, DriveSettings,
-    StoredConflict,
+    sanitize_vault_folder_name, validate_selection_paths, DriveSettings, StoredConflict,
 };
 use self::sync::{
     ensure_app_root, ensure_vault_root, resolve_conflict, run_sync, ConflictResolution,
@@ -44,7 +47,8 @@ const EVENT_ERROR: &str = "drive://error";
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DriveSettingsDto {
-    pub client_id: Option<String>,
+    pub client_configured: bool,
+    pub custom_client: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -209,6 +213,7 @@ pub(crate) struct DriveManager {
     settings: Mutex<DriveSettings>,
     tokens: Mutex<Option<TokenSet>>,
     token_store: Arc<dyn TokenStore>,
+    credential_store: Arc<dyn ClientCredentialStore>,
     oauth_active: AtomicBool,
     syncing: AtomicBool,
     last_error: Mutex<Option<String>>,
@@ -219,6 +224,7 @@ impl DriveManager {
         config_dir: impl AsRef<Path>,
         data_dir: impl AsRef<Path>,
         token_store: Arc<dyn TokenStore>,
+        credential_store: Arc<dyn ClientCredentialStore>,
     ) -> Self {
         let config_dir = config_dir.as_ref().to_path_buf();
         let settings = DriveSettings::load(&config_dir);
@@ -228,6 +234,7 @@ impl DriveManager {
             settings: Mutex::new(settings),
             tokens: Mutex::new(None),
             token_store,
+            credential_store,
             oauth_active: AtomicBool::new(false),
             syncing: AtomicBool::new(false),
             last_error: Mutex::new(None),
@@ -235,7 +242,12 @@ impl DriveManager {
     }
 
     pub(crate) fn with_keyring(config_dir: impl AsRef<Path>, data_dir: impl AsRef<Path>) -> Self {
-        Self::new(config_dir, data_dir, Arc::new(KeyringTokenStore))
+        Self::new(
+            config_dir,
+            data_dir,
+            Arc::new(KeyringTokenStore),
+            Arc::new(KeyringClientCredentialStore),
+        )
     }
 
     pub(crate) fn hydrate(&self) {
@@ -313,15 +325,7 @@ impl DriveManager {
                 "the Google Drive token expired and no refresh token is available",
             )
         })?;
-        let client_id = settings
-            .client_id
-            .clone()
-            .filter(|client_id| !client_id.trim().is_empty())
-            .or_else(oauth::default_google_client_id)
-            .ok_or_else(|| {
-                DriveFailure::new(MISSING_CLIENT_ID, "no Google OAuth client id is configured")
-            })?;
-        let client_secret = google_client_secret()?;
+        let (client_id, client_secret) = self.oauth_credentials()?;
         let oauth = oauth::oauth_client(client_id, Some(client_secret.as_str()));
         let refreshed = oauth
             .refresh(&refresh_token)
@@ -366,16 +370,69 @@ impl DriveManager {
         }
     }
 
-    pub(crate) fn client_id(&self) -> Option<String> {
-        self.settings_snapshot()
+    fn oauth_credentials(&self) -> Result<(String, String), DriveFailure> {
+        if let Some(custom) = self.credential_store.load()? {
+            return Ok((custom.client_id, custom.client_secret));
+        }
+
+        let legacy_client_id = self
+            .settings_snapshot()
             .client_id
-            .filter(|client_id| !client_id.trim().is_empty())
-            .or_else(oauth::default_google_client_id)
+            .filter(|client_id| !client_id.trim().is_empty());
+        if let Some(client_id) = legacy_client_id {
+            let client_secret = oauth::default_google_client_secret().ok_or_else(|| {
+                DriveFailure::new(
+                    MISSING_CLIENT_SECRET,
+                    "no Google OAuth client secret is configured for this build",
+                )
+            })?;
+            return Ok((client_id, client_secret));
+        }
+
+        let client_id = oauth::default_google_client_id().ok_or_else(|| {
+            DriveFailure::new(MISSING_CLIENT_ID, "no Google OAuth client id is configured")
+        })?;
+        let client_secret = oauth::default_google_client_secret().ok_or_else(|| {
+            DriveFailure::new(
+                MISSING_CLIENT_SECRET,
+                "no Google OAuth client secret is configured for this build",
+            )
+        })?;
+        Ok((client_id, client_secret))
     }
 
-    pub(crate) fn set_client_id(&self, value: &str) -> Result<(), DriveFailure> {
-        let client_id = validate_client_id(value)?;
-        self.mutate_settings(|settings| settings.client_id = Some(client_id))?;
+    pub(crate) fn client_settings(&self) -> Result<DriveSettingsDto, DriveFailure> {
+        let custom_client = self.credential_store.load()?.is_some();
+        let legacy_client = self
+            .settings_snapshot()
+            .client_id
+            .filter(|client_id| !client_id.trim().is_empty())
+            .is_some()
+            && oauth::default_google_client_secret().is_some();
+        let builtin_client = oauth::default_google_client_id().is_some()
+            && oauth::default_google_client_secret().is_some();
+        Ok(DriveSettingsDto {
+            client_configured: custom_client || legacy_client || builtin_client,
+            custom_client,
+        })
+    }
+
+    pub(crate) fn set_custom_client(
+        &self,
+        client_id: &str,
+        client_secret: &str,
+    ) -> Result<(), DriveFailure> {
+        let credentials = validate_custom_client(client_id, client_secret)?;
+        self.disconnect_local()?;
+        self.credential_store.save(&credentials)?;
+        self.mutate_settings(|settings| settings.client_id = None)?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_custom_client(&self) -> Result<(), DriveFailure> {
+        self.disconnect_local()?;
+        self.credential_store.delete()?;
+        self.mutate_settings(|settings| settings.client_id = None)?;
         Ok(())
     }
 
@@ -406,13 +463,7 @@ impl DriveManager {
         &self,
         opener: &dyn BrowserOpener,
     ) -> Result<DriveStatusDto, DriveFailure> {
-        let client_id = self
-            .client_id()
-            .filter(|client_id| !client_id.trim().is_empty())
-            .ok_or_else(|| {
-                DriveFailure::new(MISSING_CLIENT_ID, "set a Google OAuth client id first")
-            })?;
-        let client_secret = google_client_secret()?;
+        let (client_id, client_secret) = self.oauth_credentials()?;
         let _guard = FlagGuard::acquire(
             &self.oauth_active,
             DRIVE_ERROR,
@@ -519,7 +570,6 @@ impl DriveManager {
     }
 
     pub(crate) async fn disconnect(&self) -> Result<(), DriveFailure> {
-        let settings = self.settings_snapshot();
         let token = self.load_tokens().ok().flatten().and_then(|tokens| {
             tokens
                 .refresh_token
@@ -527,10 +577,12 @@ impl DriveManager {
                 .or_else(|| Some(tokens.access_token.clone()))
                 .filter(|token| !token.trim().is_empty())
         });
-        if let (Some(token), Some(client_id)) = (token, settings.client_id.clone()) {
-            let oauth = OAuthClient::new(OAuthConfig::google(client_id));
-            if let Err(error) = oauth.revoke_token(&token).await {
-                eprintln!("failed to revoke the Google Drive token ({})", error.code());
+        if let Some(token) = token {
+            if let Ok((client_id, client_secret)) = self.oauth_credentials() {
+                let oauth = oauth::oauth_client(client_id, Some(client_secret.as_str()));
+                if let Err(error) = oauth.revoke_token(&token).await {
+                    eprintln!("failed to revoke the Google Drive token ({})", error.code());
+                }
             }
         }
         self.disconnect_local()
@@ -816,15 +868,6 @@ impl DriveManager {
     }
 }
 
-fn google_client_secret() -> Result<String, DriveFailure> {
-    oauth::default_google_client_secret().ok_or_else(|| {
-        DriveFailure::new(
-            MISSING_CLIENT_SECRET,
-            "no Google OAuth client secret is configured for this build",
-        )
-    })
-}
-
 async fn load_bases(
     path: PathBuf,
 ) -> Result<BTreeMap<String, souris_drive::BaseState>, DriveFailure> {
@@ -872,19 +915,29 @@ fn manifest_failure(error: souris_drive::ManifestError) -> DriveFailure {
 
 #[tauri::command]
 pub(crate) fn drive_get_settings(state: State<'_, AppState>) -> Result<DriveSettingsDto, String> {
-    Ok(DriveSettingsDto {
-        client_id: state.drive.client_id(),
-    })
+    state
+        .drive
+        .client_settings()
+        .map_err(|error| error.code.to_owned())
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub(crate) fn drive_set_client_id(
+pub(crate) fn drive_set_custom_client(
     client_id: String,
+    client_secret: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     state
         .drive
-        .set_client_id(&client_id)
+        .set_custom_client(&client_id, &client_secret)
+        .map_err(|error| error.code.to_owned())
+}
+
+#[tauri::command]
+pub(crate) fn drive_clear_custom_client(state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .drive
+        .clear_custom_client()
         .map_err(|error| error.code.to_owned())
 }
 
@@ -1025,6 +1078,7 @@ mod tests {
     use souris_drive::TokenSet;
     use tempfile::tempdir;
 
+    use super::credentials::MemoryClientCredentialStore;
     use super::settings::{StoredConflict, DEFAULT_SELECTION};
     use super::tokens::{MemoryTokenStore, TokenStore};
     use super::*;
@@ -1037,7 +1091,8 @@ mod tests {
         let config = tempdir().unwrap();
         let data = tempdir().unwrap();
         let store = Arc::new(MemoryTokenStore::default());
-        let manager = DriveManager::new(config.path(), data.path(), store);
+        let credentials = Arc::new(MemoryClientCredentialStore::default());
+        let manager = DriveManager::new(config.path(), data.path(), store, credentials);
         let path = manager.manifest_path("vault-1").unwrap();
         let directory = path.parent().unwrap();
         assert_eq!(
@@ -1062,9 +1117,10 @@ mod tests {
         let config = tempdir().unwrap();
         let data = tempdir().unwrap();
         let store = Arc::new(MemoryTokenStore::default());
+        let credentials = Arc::new(MemoryClientCredentialStore::default());
         let tokens = TokenSet::bearer("access", Some("refresh".to_owned()), None, None);
         store.save("user@example.test", &tokens).unwrap();
-        let manager = DriveManager::new(config.path(), data.path(), store.clone());
+        let manager = DriveManager::new(config.path(), data.path(), store.clone(), credentials);
         *manager.tokens.lock().unwrap() = Some(tokens.clone());
         manager
             .mutate_settings(|settings| {
@@ -1096,5 +1152,48 @@ mod tests {
                 .map(|path| (*path).to_owned())
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn custom_oauth_client_is_stored_only_in_the_credential_store() {
+        let config = tempdir().unwrap();
+        let data = tempdir().unwrap();
+        let store = Arc::new(MemoryTokenStore::default());
+        let credentials = Arc::new(MemoryClientCredentialStore::default());
+        let manager = DriveManager::new(
+            config.path(),
+            data.path(),
+            store.clone(),
+            credentials.clone(),
+        );
+        store
+            .save(
+                DEFAULT_KEYCHAIN_ACCOUNT,
+                &TokenSet::bearer("access", Some("refresh".to_owned()), None, None),
+            )
+            .unwrap();
+
+        manager
+            .set_custom_client("custom-client", "custom-secret")
+            .unwrap();
+
+        assert!(credentials.contains());
+        assert!(!store.contains(DEFAULT_KEYCHAIN_ACCOUNT));
+        assert_eq!(
+            manager.oauth_credentials().unwrap(),
+            ("custom-client".to_owned(), "custom-secret".to_owned())
+        );
+        let settings = manager.client_settings().unwrap();
+        assert!(settings.client_configured);
+        assert!(settings.custom_client);
+
+        let raw = fs::read_to_string(config.path().join(super::settings::SETTINGS_FILE_NAME))
+            .unwrap_or_default();
+        assert!(!raw.contains("custom-client"));
+        assert!(!raw.contains("custom-secret"));
+
+        manager.clear_custom_client().unwrap();
+        assert!(!credentials.contains());
+        assert!(!manager.client_settings().unwrap().custom_client);
     }
 }

@@ -122,7 +122,7 @@ pnpm i18n:check
 pnpm docs:check
 ```
 
-Resultado esperado: ESLint, Stylelint, TypeScript, Vitest, las pruebas del workspace de Rust, Clippy, la paridad de idiomas y la paridad de documentación pasan. Las suites actuales contienen 602 pruebas de frontend, 503 de Rust y 46 del protocolo del Worker, además de cobertura Playwright de extremo a extremo, accesibilidad y regresión visual. Consulta [Pruebas](testing.md) para más detalles.
+Resultado esperado: ESLint, Stylelint, TypeScript, Vitest, las pruebas del workspace de Rust, Clippy, la paridad de idiomas y la paridad de documentación pasan. Las suites actuales contienen 601 pruebas de frontend, 506 de Rust y 46 del protocolo del Worker, además de cobertura Playwright de extremo a extremo, accesibilidad y regresión visual. Consulta [Pruebas](testing.md) para más detalles.
 
 Compilaciones adicionales:
 

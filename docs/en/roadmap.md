@@ -74,7 +74,7 @@ This roadmap describes the current state and intended next work. It is not a rel
 - Manual release workflow for unsigned AppImage, deb, rpm, and NSIS artifacts.
 - GitHub Releases with version consistency checks, bundle smoke tests, SHA-256 checksums, and artifact uploads.
 - Fedora COPR packaging with a desktop entry and AppStream metadata.
-- Public `v1.0.0` Linux and Windows release, with `v0.2.0` and `v0.2.1` kept for comparison.
+- Public `v1.0.0` Linux and Windows release.
 
 ### Quality and documentation
 

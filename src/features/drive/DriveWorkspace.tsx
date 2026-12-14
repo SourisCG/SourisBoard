@@ -23,7 +23,6 @@ import {
 import {
   driveApi,
   driveErrorKey,
-  driveSettingsStorage,
   normalizeDriveSelection,
   subscribeToDriveEvents,
   type DriveConflict,
@@ -136,10 +135,6 @@ export function DriveWorkspace() {
 
     if (settingsResult.status === "fulfilled") {
       setSettings(settingsResult.value);
-      const clientId = settingsResult.value.clientId?.trim() ?? "";
-      if (clientId.length > 0) {
-        driveSettingsStorage.setClientId(clientId);
-      }
     } else {
       firstError = settingsResult.reason;
     }
@@ -276,18 +271,28 @@ export function DriveWorkspace() {
     }
   };
 
-  const handleSaveClientId = async (clientId: string) => {
-    const trimmed = clientId.trim();
-    if (trimmed.length === 0) {
-      setErrorKey("driveMissingClientId");
-      return;
-    }
+  const handleSaveCustomClient = async (
+    clientId: string,
+    clientSecret: string,
+  ) => {
     setSavingClientId(true);
     setErrorKey(null);
     try {
-      await driveApi.setClientId(trimmed);
-      driveSettingsStorage.setClientId(trimmed);
-      setSettings({ clientId: trimmed });
+      await driveApi.setCustomClient(clientId, clientSecret);
+      await loadAll();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setSavingClientId(false);
+    }
+  };
+
+  const handleClearCustomClient = async () => {
+    setSavingClientId(true);
+    setErrorKey(null);
+    try {
+      await driveApi.clearCustomClient();
+      await loadAll();
     } catch (cause) {
       setErrorKey(driveErrorKey(cause));
     } finally {
@@ -455,7 +460,8 @@ export function DriveWorkspace() {
               <DriveConnectionCard
                 className={styles.wide}
                 status={status}
-                clientId={settings?.clientId ?? null}
+                clientConfigured={settings?.clientConfigured ?? false}
+                customClient={settings?.customClient ?? false}
                 connecting={connecting}
                 disconnecting={disconnecting}
                 savingClientId={savingClientId}
@@ -466,8 +472,11 @@ export function DriveWorkspace() {
                 onDisconnect={() => {
                   void handleDisconnect();
                 }}
-                onSaveClientId={(clientId) => {
-                  void handleSaveClientId(clientId);
+                onSaveCustomClient={(clientId, clientSecret) => {
+                  void handleSaveCustomClient(clientId, clientSecret);
+                }}
+                onClearCustomClient={() => {
+                  void handleClearCustomClient();
                 }}
               />
 

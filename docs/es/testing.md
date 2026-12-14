@@ -8,8 +8,8 @@ Esta página describe la estrategia de pruebas, los comandos exactos, los result
 
 El repositorio tiene pruebas automatizadas para el frontend web, el workspace de Rust, el protocolo del Cloudflare Worker y las páginas de escritorio/share. En el momento de la versión `v1.0.0`:
 
-- `pnpm test`: pasan 602 pruebas de frontend en 55 archivos.
-- `cargo test --workspace --locked`: pasan 503 pruebas de Rust.
+- `pnpm test`: pasan 601 pruebas de frontend en 55 archivos.
+- `cargo test --workspace --locked`: pasan 506 pruebas de Rust.
 - `pnpm --dir infra/cloudflare test`: pasan 46 pruebas del protocolo del Worker.
 - `pnpm test:e2e`: pasan 14 pruebas Playwright; la de colaboración en vivo se omite sin relay.
 - `pnpm test:a11y`: pasan 10 pruebas de accesibilidad.
@@ -38,13 +38,13 @@ Ejecuta todos los comandos desde la raíz del repositorio.
 
 | Comando                                                          | Resultado esperado                                                     | Estado actual                                        |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- |
-| `pnpm test`                                                      | La suite de Vitest pasa y termina con código 0.                        | Pasa; 602 pruebas en 55 archivos.                    |
+| `pnpm test`                                                      | La suite de Vitest pasa y termina con código 0.                        | Pasa; 601 pruebas en 55 archivos.                    |
 | `pnpm test:watch`                                                | Vitest sigue en marcha y repite las pruebas afectadas.                 | Comando de desarrollo.                               |
 | `pnpm test:coverage`                                             | Vitest escribe cobertura V8.                                           | Comando de desarrollo.                               |
 | `pnpm test:e2e`                                                  | Las pruebas Playwright de escritorio y share pasan.                    | Pasa; 14 pruebas, 1 omitida sin relay.               |
 | `pnpm test:a11y`                                                 | Las pruebas de accesibilidad con Axe pasan.                            | Pasa; 10 pruebas.                                    |
 | `pnpm test:visual`                                               | Las capturas coinciden con las bases visuales.                         | Pasa; 10 pruebas.                                    |
-| `cargo test --workspace --locked`                                | Todas las pruebas de Rust pasan y terminan con código 0.               | Pasa; 503 pruebas.                                   |
+| `cargo test --workspace --locked`                                | Todas las pruebas de Rust pasan y terminan con código 0.               | Pasa; 506 pruebas.                                   |
 | `pnpm lint`                                                      | ESLint y Stylelint pasan sin errores.                                  | Pasa.                                                |
 | `pnpm typecheck`                                                 | TypeScript pasa sin errores.                                           | Pasa.                                                |
 | `pnpm build`                                                     | TypeScript pasa y Vite escribe `dist/`.                                | Pasa.                                                |

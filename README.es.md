@@ -26,7 +26,7 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 | Google Drive          | OAuth PKCE loopback con `drive.file`, tokens en el llavero, confirmación por vault, carpetas dedicadas `SourisBoard/<Vault>`, sincronización bidireccional selectiva, copias de conflicto y espacio de trabajo de Drive.                   |
 | Entorno de escritorio | Barra de título propia, host de Tauri 2, límite de comandos en Rust, primitivas de Radix, CSS Modules, tokens de diseño, diálogos nativos mediante el portal de Linux y composición Wayland acelerada por GPU.                            |
 | Empaquetado           | GitHub Releases genera AppImage, deb, rpm y NSIS `.exe` sin firmar con pruebas de humo y sumas SHA-256. Fedora COPR incluye metadatos AppStream. La firma de código y el actualizador están pendientes.                                    |
-| Calidad               | 602 pruebas de frontend, 503 de Rust y 46 del protocolo del Worker, más suites Playwright de extremo a extremo, accesibilidad y regresión visual. CI cubre web, share, Worker, Rust, política de dependencias y auditorías de seguridad.     |
+| Calidad               | 601 pruebas de frontend, 506 de Rust y 46 del protocolo del Worker, más suites Playwright de extremo a extremo, accesibilidad y regresión visual. CI cubre web, share, Worker, Rust, política de dependencias y auditorías de seguridad.     |
 
 ## Todavía pendiente
 
@@ -37,7 +37,7 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 - Artefactos de publicación reproducibles, simulacros de copia/recuperación y estrategia de migración para vault, registro, lienzos e índice.
 - Navegación y restauración ampliadas de la papelera, y más pulido de teclado y accesibilidad.
 
-El [flujo de publicación](.github/workflows/release.yml) se ejecuta únicamente mediante `workflow_dispatch`, compila artefactos de escritorio sin firmar y los publica en un GitHub Release para el tag indicado. El tag `v1.0.0` es la primera versión pública; `v0.2.0` y `v0.2.1` siguen disponibles para comparar el historial.
+El [flujo de publicación](.github/workflows/release.yml) se ejecuta únicamente mediante `workflow_dispatch`, compila artefactos de escritorio sin firmar y los publica en un GitHub Release para el tag indicado. `v1.0.0` es la versión pública actual.
 
 ## Inicio rápido
 
@@ -68,9 +68,9 @@ Dos funciones opcionales requieren cuentas y configuración fuera del repositori
 
 Ningún dominio de producción, ID de cliente, credencial de TURN ni clave de firma debe estar en el repositorio.
 
-### Client ID propio de Google Drive
+### Cliente OAuth propio de Google
 
-Los binarios oficiales de GitHub Releases y COPR ya incluyen la configuración OAuth por defecto compilada en CI (sin secretos en el repositorio). Si lo deseas, puedes usar tu propio Client ID de escritorio desde **Drive → Avanzado → Cambiar Client ID**.
+Los binarios oficiales de GitHub Releases y COPR ya incluyen la configuración OAuth por defecto compilada en CI (sin secretos en el repositorio). Para usar tu propio cliente de escritorio de Google Cloud, abre **Drive → Avanzado → Usar mi propio cliente OAuth** e introduce el ID y el secreto de cliente. El secreto se guarda en el llavero del sistema y ninguno de los dos valores se vuelve a mostrar después de guardarlo. Cambiar el cliente OAuth desconecta la cuenta de Google actual.
 
 ## Resumen de arquitectura
 
@@ -165,7 +165,7 @@ pnpm test:visual
 cargo fmt --all -- --check
 ```
 
-En el momento de la versión `v1.0.0`, las suites contienen 602 pruebas de frontend en 55 archivos, 503 pruebas de Rust en el workspace y 46 pruebas del protocolo del Worker. Playwright añade 14 pruebas de extremo a extremo (la de colaboración se omite sin relay), 10 de accesibilidad y 10 de regresión visual. Actualiza estas cifras cuando cambien las suites. Consulta [Pruebas](docs/es/testing.md) para la estrategia y las limitaciones actuales.
+En el momento de la versión `v1.0.0`, las suites contienen 601 pruebas de frontend en 55 archivos, 506 pruebas de Rust en el workspace y 46 pruebas del protocolo del Worker. Playwright añade 14 pruebas de extremo a extremo (la de colaboración se omite sin relay), 10 de accesibilidad y 10 de regresión visual. Actualiza estas cifras cuando cambien las suites. Consulta [Pruebas](docs/es/testing.md) para la estrategia y las limitaciones actuales.
 
 ## Seguridad y privacidad
 

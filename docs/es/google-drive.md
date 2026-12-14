@@ -2,7 +2,7 @@
 
 [README](../../README.es.md) · [English](../en/google-drive.md) · **Español**
 
-SourisBoard puede respaldar carpetas seleccionadas del vault en un Google Drive personal y sincronizar cambios en ambas direcciones. La integración usa OAuth PKCE, el permiso mínimo `drive.file` y tokens en el llavero del sistema operativo.
+SourisBoard puede respaldar carpetas seleccionadas del vault en un Google Drive personal y sincronizar cambios en ambas direcciones. La integración usa OAuth PKCE, el permiso mínimo `drive.file` y almacenamiento en el llavero del sistema para tokens y credenciales opcionales de un cliente OAuth propio.
 
 La función está implementada y probada con una API de Drive simulada y pruebas de OAuth en loopback. Las protecciones de sincronización abortan antes de aplicar un plan cuando el escaneo local está incompleto o se detecta un borrado remoto masivo, y los cambios locales detectados durante una descarga se conservan como copias de conflicto. Una cuenta real de Google y un flujo de consentimiento OAuth de producción no se validan en la CI. Prueba con datos no críticos antes de confiar en ella.
 
@@ -35,7 +35,7 @@ No hace lo siguiente:
 - Una pantalla de consentimiento OAuth configurada.
 - Un cliente OAuth de tipo **Aplicación de escritorio**.
 
-Esta app no requiere secreto de cliente. Nunca pegues un secreto de cliente en SourisBoard ni lo confirmes en el repositorio.
+Las compilaciones oficiales incluyen un cliente OAuth de Google. Solo necesitas tu propio cliente si quieres usar otro proyecto de Google Cloud. En ese caso hacen falta el ID y el secreto de cliente; SourisBoard los guarda en el llavero del sistema y no los vuelve a mostrar.
 
 ## Crear el cliente OAuth de Google Cloud
 
@@ -49,28 +49,27 @@ Esta app no requiere secreto de cliente. Nunca pegues un secreto de cliente en S
    - Añade tu cuenta de Google como usuario de prueba mientras la app esté en pruebas.
 5. Abre **APIs y servicios > Credenciales > Crear credenciales > ID de cliente de OAuth**.
 6. Elige **Aplicación de escritorio** como tipo de aplicación.
-7. Crea el cliente y copia el **ID de cliente**. Tiene un aspecto como `1234567890-abc.apps.googleusercontent.com`.
-8. Mantén el secreto de cliente fuera de SourisBoard. La app solo necesita el ID de cliente.
+7. Crea el cliente y copia el **ID de cliente** y el **secreto de cliente**. El ID tiene un aspecto como `1234567890-abc.apps.googleusercontent.com`.
+8. Introduce ambos valores en SourisBoard desde **Drive → Avanzado → Usar mi propio cliente OAuth**. El secreto se guarda en el llavero del sistema y no se vuelve a mostrar.
 
 La app usa una redirección loopback en `127.0.0.1` con un puerto aleatorio y la ruta `/oauth/callback`. El navegador del sistema realiza el consentimiento y la app recibe el código de autorización en local. La petición OAuth incluye PKCE S256 y un valor `state` aleatorio que se valida al volver.
 
 ## Conectar SourisBoard
 
 1. Abre el espacio de **Drive** en SourisBoard.
-2. Pega el ID de cliente OAuth.
-3. Selecciona **Guardar ID de cliente**.
-4. Selecciona **Conectar Google Drive**.
-5. En el navegador, elige la cuenta de Google, revisa el acceso `drive.file` y aprueba.
-6. Vuelve a SourisBoard. La app muestra la cuenta conectada y la cuota de almacenamiento cuando está disponible.
+2. Para usar el cliente integrado, salta al paso 3. Para usar tu propio cliente, abre **Avanzado → Usar mi propio cliente OAuth**, introduce el ID y el secreto, y selecciona **Guardar cliente personalizado**.
+3. Selecciona **Conectar Google Drive**.
+4. En el navegador, elige la cuenta de Google, revisa el acceso `drive.file` y aprueba.
+5. Vuelve a SourisBoard. La app muestra la cuenta conectada y la cuota de almacenamiento cuando está disponible.
 
 Si se cancela el navegador o el callback no coincide con la petición, la app informa del error y no guarda tokens. El callback de autorización caduca a los cinco minutos.
 
 ### Dónde viven las credenciales
 
 - Los tokens se guardan en el llavero del sistema operativo bajo el servicio `sourisboard-drive`. El nombre de cuenta es el correo de Google cuando se puede leer; si no, `default`.
-- El ID de cliente OAuth se guarda en `drive.json`, en el directorio de configuración de la app. El frontend también lo cachea en el almacenamiento local para mostrarlo.
+- El ID y el secreto de un cliente OAuth propio se guardan juntos en el llavero del sistema, bajo la cuenta `oauth-client`. Nunca se escriben en `drive.json`, en el almacenamiento local, en logs ni en la interfaz después de guardarlos.
 - Los tokens de acceso se refrescan automáticamente cuando caducan o cuando quedan 60 segundos o menos. Google suele omitir el token de refresco al refrescar, así que SourisBoard conserva el anterior.
-- **Desconectar** borra la entrada del llavero y limpia el estado de la cuenta. No borra archivos de Drive ni contenido del vault.
+- **Desconectar** borra la entrada del llavero y limpia el estado de la cuenta. Cambiar o quitar el cliente OAuth propio también desconecta la cuenta actual. Ninguna de estas acciones borra archivos de Drive ni contenido del vault.
 
 ## Elegir qué sincronizar
 
@@ -164,13 +163,13 @@ La sincronización también puede abortarse antes de cambiar archivos cuando el 
 
 Selecciona **Desconectar** en el espacio de Drive. SourisBoard borra la entrada del llavero, limpia la cuenta, la cuota y el estado de conexión, y deja intactos los archivos de Drive y el contenido del vault.
 
-Para volver a conectar, guarda el ID de cliente si hace falta y conéctate de nuevo. Google puede mostrar otra vez la pantalla de consentimiento.
+Para volver a conectar, configura el cliente OAuth integrado o el propio si hace falta y conéctate de nuevo. Google puede mostrar otra vez la pantalla de consentimiento.
 
 ## Resolución de problemas
 
 | Síntoma                                                 | Causa probable                                                           | Acción                                                                                       |
 | ------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `Add a Google OAuth client ID before connecting.`       | No hay ID de cliente guardado.                                           | Pega el ID de cliente de la aplicación de escritorio y guárdalo.                             |
+| `Add a Google OAuth client ID before connecting.`       | No hay cliente OAuth configurado.                                        | Usa el cliente integrado o guarda un ID y secreto de cliente propios.                        |
 | `Google sign-in was cancelled.`                         | Se cerró el navegador, se denegó el consentimiento o el callback caducó. | Inicia la conexión de nuevo y termina en el navegador.                                       |
 | `The sign-in response did not match this request.`      | Falló la comprobación de estado OAuth.                                   | Reintenta. No uses una URL de callback antigua.                                              |
 | `Your Google session expired. Reconnect Google Drive.`  | Falta el token de refresco, fue revocado o no es válido.                 | Desconecta y vuelve a conectar.                                                              |
@@ -194,7 +193,8 @@ No pegues tokens, secretos de cliente ni nombres de archivos personales en incid
 - La redirección loopback solo acepta `127.0.0.1` o `localhost` con un puerto explícito y rechaza fragmentos y userinfo.
 - El valor de estado OAuth se valida antes de intercambiar el código.
 - Los tokens se guardan en el llavero del sistema operativo y se redactan en la salida de depuración.
-- La app no requiere ni guarda el secreto de cliente.
+- El ID y el secreto de un cliente propio se guardan solo en el llavero bajo `oauth-client`; la app no los vuelve a mostrar después de guardarlos.
+- Las credenciales OAuth integradas se compilan en las compilaciones oficiales y nunca se escriben en los ajustes del usuario ni en el frontend.
 - La sincronización es selectiva y manual. La app no escanea archivos de Drive no relacionados.
 - La sincronización se aborta ante un escaneo local incompleto o un borrado remoto masivo, aplica límites de transferencia por archivo y por ejecución, y conserva los cambios locales detectados durante una descarga como copias de conflicto.
 - El manejo de conflictos conserva contenido en lugar de sobrescribirlo en silencio.

@@ -74,7 +74,7 @@ Esta hoja de ruta describe el estado actual y el trabajo previsto. No es una pro
 - Flujo de publicación manual para artefactos AppImage, deb, rpm y NSIS sin firmar.
 - GitHub Releases con comprobación de coherencia de versiones, pruebas de humo de los paquetes, sumas SHA-256 y subida de artefactos.
 - Empaquetado para Fedora COPR con lanzador `.desktop` y metadatos AppStream.
-- Versión pública `v1.0.0` para Linux y Windows, con `v0.2.0` y `v0.2.1` conservadas para comparar.
+- Versión pública `v1.0.0` para Linux y Windows.
 
 ### Calidad y documentación
 
