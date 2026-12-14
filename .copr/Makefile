@@ -32,7 +32,7 @@ srpm:
 	  exit 1; \
 	fi; \
 	cp -p packaging/fedora/sourisboard.desktop "$$workdir/SOURCES/"; \
-	cp -p packaging/fedora/sourisboard.souriscg.dev.metainfo.xml "$$workdir/SOURCES/"; \
+	cp -p packaging/fedora/dev.souriscg.sourisboard.metainfo.xml "$$workdir/SOURCES/"; \
 	cp -p LICENSE "$$workdir/SOURCES/"; \
 	rpmbuild -bs \
 	  --define "_topdir $$workdir" \

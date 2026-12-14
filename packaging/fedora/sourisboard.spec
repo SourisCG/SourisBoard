@@ -11,7 +11,7 @@ ExclusiveArch:  x86_64
 
 Source0:        SourisBoard-%{version}-1.x86_64.rpm
 Source1:        sourisboard.desktop
-Source2:        sourisboard.souriscg.dev.metainfo.xml
+Source2:        dev.souriscg.sourisboard.metainfo.xml
 Source3:        LICENSE
 
 BuildRequires:  cpio
@@ -64,13 +64,13 @@ desktop-file-install \
   %{SOURCE1}
 
 install -Dm644 %{SOURCE2} \
-  %{buildroot}%{_datadir}/metainfo/sourisboard.souriscg.dev.metainfo.xml
+  %{buildroot}%{_datadir}/metainfo/dev.souriscg.sourisboard.metainfo.xml
 
 %files
 %license LICENSE
 %{_bindir}/sourisboard
 %{_datadir}/applications/sourisboard.desktop
-%{_datadir}/metainfo/sourisboard.souriscg.dev.metainfo.xml
+%{_datadir}/metainfo/dev.souriscg.sourisboard.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/*
 
 %changelog
