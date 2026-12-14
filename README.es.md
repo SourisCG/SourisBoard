@@ -4,11 +4,11 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 
 [English](README.md) · **Español**
 
-> **Estado: v1.1.0 publicada.** Los paquetes AppImage, deb y rpm para Linux y el instalador NSIS para Windows están publicados en [GitHub Releases](https://github.com/SourisCG/SourisBoard/releases/tag/v1.1.0), con empaquetado disponible en Fedora COPR. Las compilaciones siguen sin firmar: todavía no hay firma de código, notarización ni actualizador automático. No trates las compilaciones sin firmar como tu única copia de seguridad ni las uses para datos sensibles sin tus propias copias.
+> **Estado: v1.2.0 publicada.** Los paquetes AppImage, deb y rpm para Linux y el instalador NSIS para Windows están publicados en [GitHub Releases](https://github.com/SourisCG/SourisBoard/releases/tag/v1.2.0), con empaquetado disponible en Fedora COPR. Las compilaciones siguen sin firmar: todavía no hay firma de código, notarización ni actualizador automático. No trates las compilaciones sin firmar como tu única copia de seguridad ni las uses para datos sensibles sin tus propias copias.
 
 ## Instalación
 
-- **GitHub Releases:** descarga el AppImage, `.deb`, `.rpm` o el `.exe` de Windows desde la [versión v1.1.0](https://github.com/SourisCG/SourisBoard/releases/tag/v1.1.0).
+- **GitHub Releases:** descarga el AppImage, `.deb`, `.rpm` o el `.exe` de Windows desde la [versión v1.2.0](https://github.com/SourisCG/SourisBoard/releases/tag/v1.2.0).
 - **Fedora COPR:** `sudo dnf copr enable souris/sourisboard && sudo dnf install sourisboard`. Consulta [packaging/fedora/README.md](packaging/fedora/README.md) para configurar COPR.
 
 ## Funciones
@@ -36,7 +36,7 @@ SourisBoard es una aplicación de escritorio local-first para conocimiento y piz
 - Artefactos de publicación reproducibles, simulacros de copia/recuperación y estrategia de migración para vault, registro, lienzos e índice.
 - Navegación y restauración ampliadas de la papelera, y más pulido de teclado y accesibilidad.
 
-El [flujo de publicación](.github/workflows/release.yml) se ejecuta únicamente mediante `workflow_dispatch`, compila artefactos de escritorio sin firmar y los publica en un GitHub Release para el tag indicado. `v1.1.0` es la versión pública actual.
+El [flujo de publicación](.github/workflows/release.yml) se ejecuta únicamente mediante `workflow_dispatch`, compila artefactos de escritorio sin firmar y los publica en un GitHub Release para el tag indicado. `v1.2.0` es la versión pública actual.
 
 ## Inicio rápido
 
@@ -163,7 +163,7 @@ pnpm test:a11y
 cargo fmt --all -- --check
 ```
 
-En el momento de la versión `v1.1.0`, las suites contienen 591 pruebas de frontend en 55 archivos, 510 pruebas de Rust en el workspace y 46 pruebas del protocolo del Worker. Playwright añade 14 pruebas de extremo a extremo (la de colaboración se omite sin relay) y 10 de accesibilidad. Actualiza estas cifras cuando cambien las suites. Consulta [Pruebas](docs/es/testing.md) para la estrategia y las limitaciones actuales.
+En el momento de la versión `v1.2.0`, las suites contienen 591 pruebas de frontend en 55 archivos, 510 pruebas de Rust en el workspace y 46 pruebas del protocolo del Worker. Playwright añade 14 pruebas de extremo a extremo (la de colaboración se omite sin relay) y 10 de accesibilidad. Actualiza estas cifras cuando cambien las suites. Consulta [Pruebas](docs/es/testing.md) para la estrategia y las limitaciones actuales.
 
 ## Seguridad y privacidad
 

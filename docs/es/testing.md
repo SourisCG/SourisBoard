@@ -6,7 +6,7 @@ Esta página describe la estrategia de pruebas, los comandos exactos, los result
 
 ## Estado
 
-El repositorio tiene pruebas automatizadas para el frontend web, el workspace de Rust, el protocolo del Cloudflare Worker y las páginas de escritorio/share. En el momento de la versión `v1.1.0`:
+El repositorio tiene pruebas automatizadas para el frontend web, el workspace de Rust, el protocolo del Cloudflare Worker y las páginas de escritorio/share. En el momento de la versión `v1.2.0`:
 
 - `pnpm test`: pasan 591 pruebas de frontend en 55 archivos.
 - `cargo test --workspace --locked`: pasan 510 pruebas de Rust.

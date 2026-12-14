@@ -4,9 +4,11 @@ Todos los cambios notables de SourisBoard se documentan en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
-La última versión publicada es `1.1.0` (2026-12-14). Los cambios bajo `Unreleased` quedan preparados para `1.2.0`.
+La última versión publicada es `1.2.0` (2026-12-14). La sección `Unreleased` refleja los cambios posteriores a esa versión.
 
 ## [Unreleased]
+
+## [1.2.0] - 2026-12-14
 
 ### Añadido
 
@@ -75,6 +77,7 @@ La última versión publicada es `1.1.0` (2026-12-14). Los cambios bajo `Unrelea
 
 - **Endurecimiento:** OAuth PKCE S256 con redirecciones solo loopback, validación estricta de URL `https://accounts.google.com`, almacenamiento de tokens en el llavero, CSP y capacidades restringidas en Tauri, límites de tamaño en assets base64, embeds de vídeo con `sandbox`, mosaicos OpenStreetMap con `no-referrer`, claves de sala en el fragmento `#` con señalización y-webrtc cifrada y límites de mensajes/conexiones/tasa en el Worker.
 
-[Unreleased]: https://github.com/SourisCG/SourisBoard/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/SourisCG/SourisBoard/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/SourisCG/SourisBoard/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/SourisCG/SourisBoard/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/SourisCG/SourisBoard/releases/tag/v1.0.0
