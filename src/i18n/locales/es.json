@@ -505,6 +505,22 @@
       "description": "Sube y descarga cambios de las carpetas seleccionadas.",
       "now": "Sincronizar ahora",
       "syncing": "Sincronizando…",
+      "pull": "Traer",
+      "push": "Subir",
+      "check": "Comprobar",
+      "downloadOne": "Descargar",
+      "pendingTitle": "Cambios pendientes",
+      "pendingConflicts_one": "{{count}} conflicto",
+      "pendingConflicts_other": "{{count}} conflictos",
+      "upToDate": "Todo está al día con Google Drive.",
+      "safeConflictNote": "Si un archivo cambió aquí y en Drive al mismo tiempo, SourisBoard nunca lo sobrescribe: guarda una copia de conflicto para que tú elijas.",
+      "directions": {
+        "download": "Desde Drive",
+        "upload": "Hacia Drive",
+        "delete_local": "Eliminar local",
+        "delete_remote": "Eliminar remoto",
+        "conflict": "Conflicto"
+      },
       "connectFirst": "Conecta Google Drive para empezar a sincronizar.",
       "enableVaultFirst": "Confirma si deseas sincronizar este vault en Mi unidad / {{remote}} antes de sincronizar.",
       "activity": "Actividad de la última sincronización",
@@ -515,6 +531,28 @@
       "errors": "Errores",
       "progress": "{{done}} de {{total}}",
       "percent": "{{percent}}%"
+    },
+    "titlebar": {
+      "label": "Sincronización de Google Drive: {{incoming}} por bajar, {{outgoing}} por subir",
+      "sync": "Sincronizar (Traer y Subir)",
+      "pull": "Traer de Drive",
+      "push": "Subir a Drive",
+      "check": "Comprobar cambios",
+      "openDrive": "Abrir Google Drive"
+    },
+    "remoteVaults": {
+      "title": "Vaults en Google Drive",
+      "description": "Vaults guardados en Mi unidad / SourisBoard. Trae cualquier vault a este equipo y elige dónde guardarlo.",
+      "refresh": "Actualizar",
+      "loading": "Buscando carpetas en Google Drive…",
+      "empty": "Todavía no hay carpetas de vaults en Mi unidad / SourisBoard.",
+      "linked": "Vinculado en este equipo",
+      "bringHere": "Traer a este equipo",
+      "importTitle": "Guardar «{{name}}» en este equipo",
+      "importDescription": "Elige dónde guardar este vault localmente. Por defecto, SourisBoard lo guarda dentro de Documentos/SourisBoard.",
+      "useDefaultLocation": "Usar ubicación predeterminada",
+      "chooseFolder": "Elegir carpeta…",
+      "importConfirm": "Descargar y abrir vault"
     },
     "vaultSync": {
       "promptTitle": "¿Sincronizar «{{vault}}» con Google Drive?",
@@ -584,6 +622,9 @@
     "createCanvas": "Crear lienzo",
     "goToFavorites": "Ir a Favoritos",
     "goToTags": "Ir a Etiquetas",
+    "driveSync": "Google Drive: Sincronizar ahora",
+    "drivePull": "Google Drive: Traer cambios",
+    "drivePush": "Google Drive: Subir cambios",
     "openDrawingNamed": "Abrir dibujo “{{title}}”",
     "openCanvasNamed": "Abrir lienzo “{{title}}”",
     "empty": "No hay resultados para “{{query}}”."

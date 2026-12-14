@@ -379,4 +379,30 @@ describe("driveApi", () => {
     await expect(driveApi.getSelection()).resolves.toBe(selection);
     await expect(driveApi.getConflicts()).resolves.toBe(conflicts);
   });
+
+  it("invokes preview, pull, push, single-file download, and remote vault commands", async () => {
+    tauriState.isTauri = true;
+    invokeMock.mockResolvedValue(undefined);
+
+    await driveApi.previewSync();
+    await driveApi.pullNow();
+    await driveApi.pushNow();
+    await driveApi.downloadFile("notes/a.md");
+    await driveApi.listRemoteVaults();
+    await driveApi.defaultImportPath("Work");
+    await driveApi.importVault("folder-1", "Work", "/tmp/Work");
+
+    expect(invokeMock.mock.calls).toEqual([
+      ["drive_preview_sync"],
+      ["drive_pull_now"],
+      ["drive_push_now"],
+      ["drive_download_file", { path: "notes/a.md" }],
+      ["drive_list_remote_vaults"],
+      ["drive_default_import_path", { vaultName: "Work" }],
+      [
+        "drive_import_vault",
+        { folderId: "folder-1", vaultName: "Work", localPath: "/tmp/Work" },
+      ],
+    ]);
+  });
 });

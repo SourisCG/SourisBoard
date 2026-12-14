@@ -25,7 +25,8 @@ import type {
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
-import type { VaultSummary } from "@/shared/lib/tauri";
+import { isTauri, type VaultSummary } from "@/shared/lib/tauri";
+import { subscribeToDriveEvents } from "@/features/drive/drive";
 import {
   canHandleRenameShortcut,
   documentErrorKey,
@@ -193,6 +194,34 @@ export const DrawingsWorkspace = forwardRef<
 
   useEffect(() => {
     void loadDrawings();
+  }, [loadDrawings]);
+
+  useEffect(() => {
+    if (!isTauri) {
+      return;
+    }
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+    void subscribeToDriveEvents({
+      onDone: (summary) => {
+        if (disposed) {
+          return;
+        }
+        if ((summary?.downloaded ?? 0) > 0 || (summary?.conflicts ?? 0) > 0) {
+          void loadDrawings();
+        }
+      },
+    }).then((stop) => {
+      if (disposed) {
+        stop();
+      } else {
+        unsubscribe = stop;
+      }
+    });
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
   }, [loadDrawings]);
 
   const applyDocument = useCallback(

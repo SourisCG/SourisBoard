@@ -150,10 +150,14 @@ Unresolved conflicts are listed in the Drive workspace. Resolve them before rely
 
 1. Connect Drive.
 2. Choose and save folders.
-3. Select **Sync now**.
-4. Watch the progress phases: scanning, comparing, uploading, downloading, deleting, and finalizing.
-5. Review the uploaded, downloaded, conflicts, and errors counts.
-6. Open the conflicts card and resolve anything listed.
+3. Use the VS Code-style sync indicator (`↻ 0↓ 1↑`) in the title bar or open the **Drive** section to **Check**, **Pull**, **Push**, or **Sync now**.
+4. Review the **Pending changes** list to see incoming (`↓`), outgoing (`↑`), and conflict items, or download individual files directly.
+5. Watch the progress phases: scanning, comparing, uploading, downloading, deleting, and finalizing.
+6. Review the uploaded, downloaded, conflicts, and errors counts, and resolve any conflict copies in the conflicts card.
+
+When a vault has Drive sync enabled, SourisBoard checks for pending changes in the background when opening the vault, after local saves, and periodically while visible — without modifying files automatically until you trigger **Pull**, **Push**, or **Sync**.
+
+You can also bring an existing vault from `My Drive / SourisBoard / ...` onto a new device from the **Vaults on Google Drive** card: choose the default location (`Documents/SourisBoard`) or pick a custom folder, and SourisBoard creates, links, downloads, and opens it.
 
 Only one sync or conflict resolution runs at a time. Starting another while one is active returns `sync_in_progress`. If a file fails, the run continues and reports an error count; the last error code appears in status.
 

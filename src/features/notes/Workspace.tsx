@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import type { VaultSummary } from "@/shared/lib/tauri";
 import { isTauri } from "@/shared/lib/tauri";
+import { subscribeToDriveEvents } from "@/features/drive/drive";
 import type { OpenDocumentRequest } from "@/shared/documents/documents";
 import {
   noteErrorKey,
@@ -418,6 +419,37 @@ const NotesWorkspace = forwardRef<DocumentWorkspaceHandle, WorkspaceProps>(
       return () => {
         disposed = true;
         unlisten?.();
+      };
+    }, [loadNotes, refreshTags, loadFavorites, loadFolders]);
+
+    useEffect(() => {
+      if (!isTauri) {
+        return;
+      }
+      let disposed = false;
+      let unsubscribe: (() => void) | undefined;
+      void subscribeToDriveEvents({
+        onDone: (summary) => {
+          if (disposed) {
+            return;
+          }
+          if ((summary?.downloaded ?? 0) > 0 || (summary?.conflicts ?? 0) > 0) {
+            void loadNotes({ background: true });
+            void refreshTags({ background: true });
+            void loadFavorites();
+            void loadFolders();
+          }
+        },
+      }).then((stop) => {
+        if (disposed) {
+          stop();
+        } else {
+          unsubscribe = stop;
+        }
+      });
+      return () => {
+        disposed = true;
+        unsubscribe?.();
       };
     }, [loadNotes, refreshTags, loadFavorites, loadFolders]);
 

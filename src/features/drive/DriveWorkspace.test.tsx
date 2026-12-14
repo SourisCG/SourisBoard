@@ -6,9 +6,11 @@ import type {
   DriveConflict,
   DriveConflictResolution,
   DriveEventHandlers,
+  DriveRemoteVault,
   DriveSelection,
   DriveSettings,
   DriveStatus,
+  DriveSyncPreview,
   DriveVaultSync,
 } from "@/features/drive/drive";
 import type * as TauriModule from "@/shared/lib/tauri";
@@ -29,7 +31,16 @@ const driveMocks = vi.hoisted(() => ({
   setSelection: vi.fn<(paths: string[]) => Promise<void>>(),
   getVaultSync: vi.fn<() => Promise<DriveVaultSync>>(),
   setVaultSync: vi.fn<(enabled: boolean) => Promise<DriveVaultSync>>(),
-  syncNow: vi.fn<() => Promise<void>>(),
+  syncNow: vi.fn<() => Promise<DriveStatus>>(),
+  previewSync: vi.fn<() => Promise<DriveSyncPreview>>(),
+  pullNow: vi.fn<() => Promise<DriveStatus>>(),
+  pushNow: vi.fn<() => Promise<DriveStatus>>(),
+  downloadFile: vi.fn<(path: string) => Promise<DriveStatus>>(),
+  listRemoteVaults: vi.fn<() => Promise<DriveRemoteVault[]>>(),
+  defaultImportPath: vi.fn<(vaultName: string) => Promise<string>>(),
+  importVault: vi.fn<
+    (folderId: string, vaultName: string, localPath: string) => Promise<TauriModule.VaultSummary>
+  >(),
   getConflicts: vi.fn<() => Promise<DriveConflict[]>>(),
   resolveConflict: vi.fn<
     (path: string, resolution: DriveConflictResolution) => Promise<void>
@@ -68,6 +79,13 @@ vi.mock("@/features/drive/drive", async (importOriginal) => {
       getVaultSync: driveMocks.getVaultSync,
       setVaultSync: driveMocks.setVaultSync,
       syncNow: driveMocks.syncNow,
+      previewSync: driveMocks.previewSync,
+      pullNow: driveMocks.pullNow,
+      pushNow: driveMocks.pushNow,
+      downloadFile: driveMocks.downloadFile,
+      listRemoteVaults: driveMocks.listRemoteVaults,
+      defaultImportPath: driveMocks.defaultImportPath,
+      importVault: driveMocks.importVault,
       getConflicts: driveMocks.getConflicts,
       resolveConflict: driveMocks.resolveConflict,
     },
@@ -144,6 +162,13 @@ beforeEach(async () => {
   driveMocks.getVaultSync.mockReset();
   driveMocks.setVaultSync.mockReset();
   driveMocks.syncNow.mockReset();
+  driveMocks.previewSync.mockReset();
+  driveMocks.pullNow.mockReset();
+  driveMocks.pushNow.mockReset();
+  driveMocks.downloadFile.mockReset();
+  driveMocks.listRemoteVaults.mockReset();
+  driveMocks.defaultImportPath.mockReset();
+  driveMocks.importVault.mockReset();
   driveMocks.getConflicts.mockReset();
   driveMocks.resolveConflict.mockReset();
   driveMocks.subscribe.mockReset();
@@ -161,6 +186,18 @@ beforeEach(async () => {
   driveMocks.status.mockResolvedValue(connectedStatus);
   driveMocks.getSelection.mockResolvedValue({ paths: ["notes", "drawings"] });
   driveMocks.setSelection.mockResolvedValue(undefined);
+  driveMocks.syncNow.mockResolvedValue(connectedStatus);
+  driveMocks.previewSync.mockResolvedValue({
+    incoming: 0,
+    outgoing: 0,
+    conflicts: 0,
+    items: [],
+  });
+  driveMocks.pullNow.mockResolvedValue(connectedStatus);
+  driveMocks.pushNow.mockResolvedValue(connectedStatus);
+  driveMocks.downloadFile.mockResolvedValue(connectedStatus);
+  driveMocks.listRemoteVaults.mockResolvedValue([]);
+  driveMocks.defaultImportPath.mockResolvedValue("/home/souris/Documents/SourisBoard/Vault");
   driveMocks.getVaultSync.mockResolvedValue({
     vaultId: "vault-1",
     vaultName: "Notes",
@@ -175,7 +212,7 @@ beforeEach(async () => {
     enabled,
     remoteFolderPath: "SourisBoard/Notes",
   }));
-  driveMocks.syncNow.mockResolvedValue(undefined);
+  driveMocks.syncNow.mockResolvedValue(connectedStatus);
   driveMocks.getConflicts.mockResolvedValue([]);
   driveMocks.resolveConflict.mockResolvedValue(undefined);
   driveMocks.handlers = null;
@@ -531,9 +568,9 @@ describe("DriveWorkspace", () => {
 
   it("starts a sync, renders progress events, and shows the done summary", async () => {
     const user = userEvent.setup();
-    let resolveSync: (() => void) | undefined;
+    let resolveSync: ((status: DriveStatus) => void) | undefined;
     driveMocks.syncNow.mockReturnValueOnce(
-      new Promise<void>((resolve) => {
+      new Promise<DriveStatus>((resolve) => {
         resolveSync = resolve;
       }),
     );
@@ -553,7 +590,7 @@ describe("DriveWorkspace", () => {
     expect(driveMocks.syncNow).toHaveBeenCalledTimes(1);
 
     act(() => {
-      resolveSync?.();
+      resolveSync?.(connectedStatus);
     });
 
     const handlers = await waitForEventHandlers();
@@ -804,5 +841,89 @@ describe("DriveWorkspace", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
     });
+  });
+
+  it("shows pending changes, safe conflict note, Pull/Push actions, and per-file download", async () => {
+    const user = userEvent.setup();
+    driveMocks.previewSync.mockResolvedValue({
+      incoming: 1,
+      outgoing: 1,
+      conflicts: 0,
+      items: [
+        { path: "notes/from-cloud.md", direction: "download" },
+        { path: "notes/local-draft.md", direction: "upload" },
+      ],
+    });
+
+    renderWorkspace();
+
+    expect(
+      await screen.findByText(/SourisBoard never overwrites it: it saves a conflict copy/i),
+    ).toBeInTheDocument();
+
+    const pendingList = await screen.findByRole("list", { name: "Pending changes" });
+    expect(within(pendingList).getByText("notes/from-cloud.md")).toBeInTheDocument();
+    expect(within(pendingList).getByText("notes/local-draft.md")).toBeInTheDocument();
+
+    await user.click(within(pendingList).getByRole("button", { name: "Download" }));
+    expect(driveMocks.downloadFile).toHaveBeenCalledWith("notes/from-cloud.md");
+
+    await user.click(screen.getByRole("button", { name: /Pull/ }));
+    expect(driveMocks.pullNow).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: /Push/ }));
+    expect(driveMocks.pushNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists remote vaults on Google Drive and imports one to the chosen local location", async () => {
+    const user = userEvent.setup();
+    const onVaultImported = vi.fn();
+    const importedVault: TauriModule.VaultSummary = {
+      id: "vault-remote-1",
+      name: "SecondBrain",
+      path: "/home/souris/Documents/SourisBoard/SecondBrain",
+      lastOpenedAt: "2026-12-14T12:00:00.000Z",
+    };
+    driveMocks.listRemoteVaults.mockResolvedValue([
+      {
+        id: "folder-1",
+        name: "SecondBrain",
+        remoteFolderPath: "SourisBoard/SecondBrain",
+        linkedVaultId: null,
+      },
+    ]);
+    driveMocks.defaultImportPath.mockResolvedValue(
+      "/home/souris/Documents/SourisBoard/SecondBrain",
+    );
+    driveMocks.importVault.mockResolvedValue(importedVault);
+
+    render(<DriveWorkspace onVaultImported={onVaultImported} />);
+
+    const bringButton = await screen.findByRole("button", {
+      name: "Bring to this device",
+    });
+    await user.click(bringButton);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Save “SecondBrain” on this device",
+    });
+    expect(
+      await within(dialog).findByText(
+        "/home/souris/Documents/SourisBoard/SecondBrain",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Download & open vault" }),
+    );
+
+    await waitFor(() => {
+      expect(driveMocks.importVault).toHaveBeenCalledWith(
+        "folder-1",
+        "SecondBrain",
+        "/home/souris/Documents/SourisBoard/SecondBrain",
+      );
+    });
+    expect(onVaultImported).toHaveBeenCalledWith(importedVault);
   });
 });

@@ -1,4 +1,4 @@
-import { errorCode, invoke, isTauri } from "@/shared/lib/tauri";
+import { errorCode, invoke, isTauri, type VaultSummary } from "@/shared/lib/tauri";
 
 export interface DriveSettings {
   clientConfigured: boolean;
@@ -47,6 +47,35 @@ export interface DriveDoneSummary {
   downloaded: number;
   conflicts: number;
   errors: number;
+}
+
+export type DriveSyncDirection =
+  | "download"
+  | "upload"
+  | "delete_local"
+  | "delete_remote"
+  | "conflict";
+
+export interface DriveSyncPreviewItem {
+  path: string;
+  direction: DriveSyncDirection;
+  modifiedMs?: number | null;
+  size?: number | null;
+}
+
+export interface DriveSyncPreview {
+  incoming: number;
+  outgoing: number;
+  conflicts: number;
+  items: DriveSyncPreviewItem[];
+}
+
+export interface DriveRemoteVault {
+  id: string;
+  name: string;
+  remoteFolderPath: string;
+  modifiedAt?: string | null;
+  linkedVaultId?: string | null;
 }
 
 export interface DriveErrorPayload {
@@ -185,8 +214,37 @@ export const driveApi = {
   setVaultSync(enabled: boolean): Promise<DriveVaultSync> {
     return invoke<DriveVaultSync>("drive_set_vault_sync", { enabled });
   },
-  syncNow(): Promise<void> {
-    return invoke<void>("drive_sync_now");
+  syncNow(): Promise<DriveStatus> {
+    return invoke<DriveStatus>("drive_sync_now");
+  },
+  previewSync(): Promise<DriveSyncPreview> {
+    return invoke<DriveSyncPreview>("drive_preview_sync");
+  },
+  pullNow(): Promise<DriveStatus> {
+    return invoke<DriveStatus>("drive_pull_now");
+  },
+  pushNow(): Promise<DriveStatus> {
+    return invoke<DriveStatus>("drive_push_now");
+  },
+  downloadFile(path: string): Promise<DriveStatus> {
+    return invoke<DriveStatus>("drive_download_file", { path });
+  },
+  listRemoteVaults(): Promise<DriveRemoteVault[]> {
+    return invoke<DriveRemoteVault[]>("drive_list_remote_vaults");
+  },
+  defaultImportPath(vaultName: string): Promise<string> {
+    return invoke<string>("drive_default_import_path", { vaultName });
+  },
+  importVault(
+    folderId: string,
+    vaultName: string,
+    localPath: string,
+  ): Promise<VaultSummary> {
+    return invoke<VaultSummary>("drive_import_vault", {
+      folderId,
+      vaultName,
+      localPath,
+    });
   },
   getConflicts(): Promise<DriveConflict[]> {
     return invoke<DriveConflict[]>("drive_get_conflicts");

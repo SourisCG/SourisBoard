@@ -204,15 +204,15 @@ impl RemoteBackend for DriveRemote {
     }
 }
 
-pub(crate) async fn ensure_app_root(
+pub(crate) async fn find_app_root(
     client: &DriveClient,
     current: Option<&str>,
-) -> Result<String, DriveFailure> {
+) -> Result<Option<String>, DriveFailure> {
     let root_children = list_all_files(client, "root").await?;
     if let Some(current) = current {
         if root_children.iter().any(|file| file.id == current) {
             match client.get_file_info(current).await {
-                Ok(details) if is_valid_app_root(&details) => return Ok(current.to_owned()),
+                Ok(details) if is_valid_app_root(&details) => return Ok(Some(current.to_owned())),
                 Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
                 Err(error) => return Err(DriveFailure::from_drive(error)),
             }
@@ -223,10 +223,20 @@ pub(crate) async fn ensure_app_root(
             continue;
         }
         match client.get_file_info(&file.id).await {
-            Ok(details) if is_valid_app_root(&details) => return Ok(file.id),
+            Ok(details) if is_valid_app_root(&details) => return Ok(Some(file.id)),
             Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
             Err(error) => return Err(DriveFailure::from_drive(error)),
         }
+    }
+    Ok(None)
+}
+
+pub(crate) async fn ensure_app_root(
+    client: &DriveClient,
+    current: Option<&str>,
+) -> Result<String, DriveFailure> {
+    if let Some(found) = find_app_root(client, current).await? {
+        return Ok(found);
     }
     let folder = client
         .create_folder(APP_FOLDER_NAME, Some("root"))
@@ -242,18 +252,18 @@ fn is_valid_app_root(details: &souris_drive::DriveFileDetails) -> bool {
         && details.owned_by_me == Some(true)
 }
 
-pub(crate) async fn ensure_vault_root(
+pub(crate) async fn find_vault_root(
     client: &DriveClient,
     app_root_id: &str,
     folder_name: &str,
     current: Option<&str>,
-) -> Result<String, DriveFailure> {
+) -> Result<Option<String>, DriveFailure> {
     let children = list_all_files(client, app_root_id).await?;
     if let Some(current) = current {
         if children.iter().any(|file| file.id == current) {
             match client.get_file_info(current).await {
                 Ok(details) if is_valid_vault_root(&details, folder_name) => {
-                    return Ok(current.to_owned())
+                    return Ok(Some(current.to_owned()));
                 }
                 Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
                 Err(error) => return Err(DriveFailure::from_drive(error)),
@@ -265,16 +275,63 @@ pub(crate) async fn ensure_vault_root(
             continue;
         }
         match client.get_file_info(&file.id).await {
-            Ok(details) if is_valid_vault_root(&details, folder_name) => return Ok(file.id),
+            Ok(details) if is_valid_vault_root(&details, folder_name) => return Ok(Some(file.id)),
             Ok(_) | Err(souris_drive::DriveError::NotFound { .. }) => {}
             Err(error) => return Err(DriveFailure::from_drive(error)),
         }
+    }
+    Ok(None)
+}
+
+pub(crate) async fn ensure_vault_root(
+    client: &DriveClient,
+    app_root_id: &str,
+    folder_name: &str,
+    current: Option<&str>,
+) -> Result<String, DriveFailure> {
+    if let Some(found) = find_vault_root(client, app_root_id, folder_name, current).await? {
+        return Ok(found);
     }
     let folder = client
         .create_folder(folder_name, Some(app_root_id))
         .await
         .map_err(DriveFailure::from_drive)?;
     Ok(folder.id)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RemoteVaultFolder {
+    pub id: String,
+    pub name: String,
+    pub modified_at: Option<String>,
+}
+
+pub(crate) async fn list_remote_vault_folders(
+    client: &DriveClient,
+    app_root_id: &str,
+) -> Result<Vec<RemoteVaultFolder>, DriveFailure> {
+    let children = list_all_files(client, app_root_id).await?;
+    let mut folders = Vec::new();
+    for file in children {
+        if !file.is_folder() || file.is_trashed() {
+            continue;
+        }
+        let Some(name) = file
+            .name
+            .clone()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+        else {
+            continue;
+        };
+        folders.push(RemoteVaultFolder {
+            id: file.id,
+            name,
+            modified_at: file.modified_time,
+        });
+    }
+    folders.sort_by_key(|left| left.name.to_lowercase());
+    Ok(folders)
 }
 
 fn is_valid_vault_root(details: &souris_drive::DriveFileDetails, expected_name: &str) -> bool {
@@ -384,14 +441,53 @@ struct PlanItem {
     remote: Option<RemoteEntry>,
 }
 
-pub(crate) async fn run_sync<R: RemoteBackend>(
-    backend: &R,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SyncMode {
+    #[default]
+    Both,
+    PullOnly,
+    PushOnly,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SyncPreviewItem {
+    pub path: String,
+    pub direction: &'static str,
+    pub modified_ms: Option<i64>,
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SyncPreview {
+    pub incoming: usize,
+    pub outgoing: usize,
+    pub conflicts: usize,
+    pub items: Vec<SyncPreviewItem>,
+}
+
+struct PlannedSync {
+    listing: RemoteListing,
+    skip_paths: BTreeSet<String>,
+    tracked_files: BTreeSet<String>,
+    plan: Vec<PlanItem>,
+    report: SyncReport,
+}
+
+struct NoopSyncEvents;
+
+impl SyncEvents for NoopSyncEvents {
+    fn progress(&self, _phase: &str, _path: Option<&str>, _done: usize, _total: usize) {}
+    fn conflict(&self, _path: &str, _conflict_path: &str) {}
+    fn error(&self, _code: &str, _message: &str) {}
+}
+
+fn build_sync_plan_from_listing(
+    listing: RemoteListing,
     events: &dyn SyncEvents,
-    input: SyncInput<'_>,
-) -> Result<SyncReport, DriveFailure> {
-    let listing = backend.list_tree(input.root_id).await?;
+    input: &SyncInput<'_>,
+) -> Result<PlannedSync, DriveFailure> {
     let mut report = SyncReport::default();
-    let mut skip_paths: BTreeSet<String> = input
+    let skip_paths: BTreeSet<String> = input
         .existing_conflicts
         .iter()
         .filter(|conflict| validate_conflict_pair(&conflict.path, &conflict.conflict_path))
@@ -415,14 +511,16 @@ pub(crate) async fn run_sync<R: RemoteBackend>(
     let mut paths: BTreeSet<String> = locals.keys().cloned().collect();
     paths.extend(listing.files.keys().cloned());
     paths.extend(input.bases.keys().cloned());
-    let tracked_files: BTreeSet<&String> = listing
+    let tracked_files: BTreeSet<String> = listing
         .files
         .keys()
+        .cloned()
         .chain(
             input
                 .bases
                 .keys()
-                .filter(|path| input.selection.is_selected(path)),
+                .filter(|path| input.selection.is_selected(path))
+                .cloned(),
         )
         .collect();
 
@@ -451,6 +549,128 @@ pub(crate) async fn run_sync<R: RemoteBackend>(
         }
     }
 
+    Ok(PlannedSync {
+        listing,
+        skip_paths,
+        tracked_files,
+        plan,
+        report,
+    })
+}
+
+pub(crate) fn preview_sync_with_listing(
+    listing: RemoteListing,
+    input: &SyncInput<'_>,
+) -> Result<SyncPreview, DriveFailure> {
+    let planned = build_sync_plan_from_listing(listing, &NoopSyncEvents, input)?;
+    let mut preview = SyncPreview::default();
+    for item in planned.plan {
+        let (direction, modified_ms, size) = match item.decision {
+            Decision::Download | Decision::RestoreLocal => {
+                preview.incoming += 1;
+                (
+                    "download",
+                    item.remote.as_ref().and_then(|r| r.modified_ms),
+                    item.remote.as_ref().and_then(|r| r.size),
+                )
+            }
+            Decision::DeleteLocal => {
+                preview.incoming += 1;
+                (
+                    "delete_local",
+                    item.local.as_ref().map(|l| l.modified_ms),
+                    None,
+                )
+            }
+            Decision::Upload => {
+                preview.outgoing += 1;
+                ("upload", item.local.as_ref().map(|l| l.modified_ms), None)
+            }
+            Decision::DeleteRemote => {
+                preview.outgoing += 1;
+                (
+                    "delete_remote",
+                    item.remote.as_ref().and_then(|r| r.modified_ms),
+                    item.remote.as_ref().and_then(|r| r.size),
+                )
+            }
+            Decision::ConflictKeepBoth(_) => {
+                preview.conflicts += 1;
+                (
+                    "conflict",
+                    item.remote
+                        .as_ref()
+                        .and_then(|r| r.modified_ms)
+                        .or_else(|| item.local.as_ref().map(|l| l.modified_ms)),
+                    item.remote.as_ref().and_then(|r| r.size),
+                )
+            }
+            Decision::Noop | Decision::Identical | Decision::DropBase => continue,
+        };
+        preview.items.push(SyncPreviewItem {
+            path: item.path,
+            direction,
+            modified_ms,
+            size,
+        });
+    }
+    Ok(preview)
+}
+
+pub(crate) async fn preview_sync<R: RemoteBackend>(
+    backend: &R,
+    input: SyncInput<'_>,
+) -> Result<SyncPreview, DriveFailure> {
+    let listing = backend.list_tree(input.root_id).await?;
+    preview_sync_with_listing(listing, &input)
+}
+
+fn include_decision(mode: SyncMode, decision: Decision) -> bool {
+    match mode {
+        SyncMode::Both => true,
+        SyncMode::PullOnly => matches!(
+            decision,
+            Decision::Download
+                | Decision::RestoreLocal
+                | Decision::DeleteLocal
+                | Decision::Identical
+                | Decision::DropBase
+                | Decision::ConflictKeepBoth(_)
+        ),
+        SyncMode::PushOnly => matches!(
+            decision,
+            Decision::Upload | Decision::DeleteRemote | Decision::Identical | Decision::DropBase
+        ),
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn run_sync<R: RemoteBackend>(
+    backend: &R,
+    events: &dyn SyncEvents,
+    input: SyncInput<'_>,
+) -> Result<SyncReport, DriveFailure> {
+    run_sync_with_mode(backend, events, input, SyncMode::Both).await
+}
+
+pub(crate) async fn run_sync_with_mode<R: RemoteBackend>(
+    backend: &R,
+    events: &dyn SyncEvents,
+    input: SyncInput<'_>,
+    mode: SyncMode,
+) -> Result<SyncReport, DriveFailure> {
+    let listing = backend.list_tree(input.root_id).await?;
+    let planned = build_sync_plan_from_listing(listing, events, &input)?;
+    let mut listing = planned.listing;
+    let mut skip_paths = planned.skip_paths;
+    let mut report = planned.report;
+    let tracked_files = planned.tracked_files;
+    let plan: Vec<PlanItem> = planned
+        .plan
+        .into_iter()
+        .filter(|item| include_decision(mode, item.decision))
+        .collect();
+
     let remote_deletions = plan
         .iter()
         .filter(|item| item.decision == Decision::DeleteRemote)
@@ -469,7 +689,6 @@ pub(crate) async fn run_sync<R: RemoteBackend>(
     }
 
     let total = plan.len();
-    let mut listing = listing;
     for (index, item) in plan.iter().enumerate() {
         let mut context = ApplyContext {
             backend,
@@ -490,6 +709,74 @@ pub(crate) async fn run_sync<R: RemoteBackend>(
         }
         events.progress(phase_for(item.decision), Some(&item.path), index + 1, total);
     }
+    Ok(report)
+}
+
+pub(crate) async fn download_single_file<R: RemoteBackend>(
+    backend: &R,
+    events: &dyn SyncEvents,
+    input: SyncInput<'_>,
+    rel_path: &str,
+) -> Result<SyncReport, DriveFailure> {
+    let Some(normalized) = normalize_relative_path(rel_path).filter(|value| !value.is_empty())
+    else {
+        return Err(DriveFailure::new(DRIVE_ERROR, "invalid relative file path"));
+    };
+    if !input.selection.is_selected(&normalized) {
+        return Err(DriveFailure::new(
+            DRIVE_ERROR,
+            "the requested file is outside the selected sync folders",
+        ));
+    }
+    let mut listing = backend.list_tree(input.root_id).await?;
+    let remote = listing.files.get(&normalized).cloned().ok_or_else(|| {
+        DriveFailure::new(
+            DRIVE_ERROR,
+            format!("{normalized} was not found on Google Drive"),
+        )
+    })?;
+    let mut skip_paths: BTreeSet<String> = input
+        .existing_conflicts
+        .iter()
+        .filter(|conflict| validate_conflict_pair(&conflict.path, &conflict.conflict_path))
+        .map(|conflict| conflict.conflict_path.clone())
+        .collect();
+    let local = match fs_safe::resolve_for_read(input.vault_root, &normalized) {
+        Ok(path) if path.is_file() => {
+            let bytes = read_local_bytes(&path)?;
+            let modified_ms = fs::metadata(&path)
+                .ok()
+                .and_then(|meta| metadata_ms(&meta))
+                .unwrap_or(0);
+            Some(LocalFile {
+                md5: md5_hex(&bytes),
+                modified_ms,
+            })
+        }
+        Ok(_) => None,
+        Err(_) => None,
+    };
+    let item = PlanItem {
+        path: normalized.clone(),
+        decision: Decision::Download,
+        local,
+        remote: Some(remote),
+    };
+    let mut report = SyncReport::default();
+    let mut context = ApplyContext {
+        backend,
+        events,
+        vault_root: input.vault_root,
+        listing: &mut listing,
+        report: &mut report,
+        skip_paths: &mut skip_paths,
+        now_ms: input.now_ms,
+        transfer_bytes: 0,
+        max_transfer_bytes: input.max_transfer_bytes,
+        max_sync_transfer_bytes: input.max_sync_transfer_bytes,
+    };
+    context.apply_download(&item).await?;
+    events.progress("download", Some(&normalized), 1, 1);
     Ok(report)
 }
 
@@ -2251,5 +2538,105 @@ mod tests {
         assert_eq!(parent_relative("a.md"), "");
         assert_eq!(file_name("notes/a.md"), "a.md");
         assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
+    }
+
+    #[tokio::test]
+    async fn preview_sync_counts_incoming_outgoing_and_conflicts_without_mutating() {
+        let vault = tempdir().unwrap();
+        let root = vault.path();
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::write(root.join("notes/local.md"), b"local only").unwrap();
+        fs::write(root.join("notes/shared.md"), b"local edit").unwrap();
+
+        let backend = MemoryBackend::default();
+        backend.seed("notes/remote.md", b"remote only");
+        backend.seed("notes/shared.md", b"remote edit");
+
+        let selection = SyncSelection::new(["notes"]);
+        let mut bases = BTreeMap::new();
+        bases.insert("notes/shared.md".to_owned(), BaseState::new("old-hash"));
+
+        let preview = preview_sync(&backend, sync_input(root, &selection, &bases, 30))
+            .await
+            .unwrap();
+
+        assert_eq!(preview.incoming, 1);
+        assert_eq!(preview.outgoing, 1);
+        assert_eq!(preview.conflicts, 1);
+        assert_eq!(preview.items.len(), 3);
+        assert!(!root.join("notes/remote.md").exists());
+        assert!(backend.raw_file("notes/local.md").is_none());
+    }
+
+    #[tokio::test]
+    async fn pull_only_and_push_only_modes_only_apply_their_direction() {
+        let vault = tempdir().unwrap();
+        let root = vault.path();
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::write(root.join("notes/local.md"), b"local only").unwrap();
+
+        let backend = MemoryBackend::default();
+        backend.seed("notes/remote.md", b"remote only");
+
+        let selection = SyncSelection::new(["notes"]);
+        let bases = BTreeMap::new();
+
+        let pull_report = run_sync_with_mode(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 20),
+            SyncMode::PullOnly,
+        )
+        .await
+        .unwrap();
+        assert_eq!(pull_report.downloaded, 1);
+        assert_eq!(pull_report.uploaded, 0);
+        assert_eq!(
+            fs::read(root.join("notes/remote.md")).unwrap(),
+            b"remote only"
+        );
+        assert!(backend.raw_file("notes/local.md").is_none());
+
+        let push_report = run_sync_with_mode(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 30),
+            SyncMode::PushOnly,
+        )
+        .await
+        .unwrap();
+        assert_eq!(push_report.uploaded, 1);
+        assert_eq!(push_report.downloaded, 0);
+        assert_eq!(
+            backend.raw_file("notes/local.md").as_deref(),
+            Some(b"local only".as_slice())
+        );
+    }
+
+    #[tokio::test]
+    async fn download_single_file_writes_only_requested_file() {
+        let vault = tempdir().unwrap();
+        let root = vault.path();
+        fs::create_dir_all(root.join("notes")).unwrap();
+
+        let backend = MemoryBackend::default();
+        backend.seed("notes/one.md", b"one");
+        backend.seed("notes/two.md", b"two");
+
+        let selection = SyncSelection::new(["notes"]);
+        let bases = BTreeMap::new();
+
+        let report = download_single_file(
+            &backend,
+            &NoopEvents,
+            sync_input(root, &selection, &bases, 20),
+            "notes/one.md",
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(report.downloaded, 1);
+        assert_eq!(fs::read(root.join("notes/one.md")).unwrap(), b"one");
+        assert!(!root.join("notes/two.md").exists());
     }
 }

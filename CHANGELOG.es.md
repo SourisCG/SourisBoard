@@ -10,6 +10,10 @@ La última versión publicada es `1.0.0` (2026-12-13). La sección `Unreleased` 
 
 ### Añadido
 
+- Indicador compacto estilo VS Code de sincronización con Google Drive (`↻ 0↓ 1↑`) en la barra de título con menú rápido para **Sincronizar (Traer y Subir)**, **Traer de Drive**, **Subir a Drive**, **Comprobar cambios** y **Abrir Google Drive**, respaldado por comprobaciones silenciosas en segundo plano de solo lectura (al abrir el vault, periódicamente mientras está visible, tras sincronizar y con debounce tras cambios locales) y acciones en la Paleta de comandos.
+- Controles explícitos para **Traer**, **Subir**, **Comprobar** y **Sincronizar** en la vista de Google Drive, con lista de cambios pendientes, descarga por archivo individual y una nota clara sobre la regla segura de copias de conflicto.
+- Descubrimiento de vaults remotos en `Mi unidad / SourisBoard` con el diálogo **Traer a este equipo** para elegir la ubicación predeterminada (`Documents/SourisBoard/<NombreDelVault>`) o seleccionar otra carpeta.
+- Recarga automática de Notas, Dibujos y Lienzos (y actualización del índice de búsqueda para archivos `.md` descargados) cuando Google Drive descarga archivos.
 - Opción de eliminar en los paneles de Dibujos y Lienzos (menú contextual, menú de acciones de la fila y tecla `Delete` cuando el foco está en la lista).
 - Atajos de teclado estilo VS Code:
   - Exploradores de archivos (Notas, Dibujos, Lienzos): `Ctrl+C`/`Ctrl+X`/`Ctrl+V` para copiar, cortar y pegar elementos entre carpetas, además de `Delete` sobre elementos o carpetas enfocadas.
@@ -17,6 +21,11 @@ La última versión publicada es `1.0.0` (2026-12-13). La sección `Unreleased` 
   - Editor de notas: `Alt+ArrowUp`/`Alt+ArrowDown` (mover bloque), `Ctrl+Shift+K` (eliminar bloque) y `Ctrl+D` (duplicar bloque).
   - Dibujos: `Ctrl+S` (guardar) y `Ctrl+N` (nuevo dibujo).
   - Navegación global: `Ctrl+Shift+P` (Paleta de comandos con navegación por `ArrowUp`/`ArrowDown`), `Ctrl+,` (Ajustes), `Ctrl+Shift+E` (mostrar/ocultar el panel de lista activo) y `Ctrl+1`–`Ctrl+6` (cambiar de sección).
+
+### Cambiado
+
+- Refactorizado `src-tauri/src/drive/` para que `mod.rs` solo declare submódulos y re-exporte `DriveManager`, separando los DTOs/eventos (`dto.rs`), `DriveManager` (`manager.rs`) y los comandos de Tauri (`commands.rs`).
+- Corregido el listener duplicado de teclado en `App.tsx` para que `Ctrl+\` muestre u oculte la barra lateral de forma fiable junto con los nuevos atajos estilo VS Code.
 
 ### Eliminado
 

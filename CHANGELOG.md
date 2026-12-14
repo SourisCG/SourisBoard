@@ -10,6 +10,10 @@ The latest release is `1.0.0` (2026-12-13). The `Unreleased` section tracks chan
 
 ### Added
 
+- Compact VS Code-style Google Drive sync indicator (`↻ 0↓ 1↑`) in the title bar with a quick menu for **Sync (Pull & Push)**, **Pull from Drive**, **Push to Drive**, **Check changes**, and **Open Google Drive**, backed by silent read-only background previews (on vault open, periodically while visible, after sync, and debounced after local edits) plus Command Palette actions.
+- Explicit **Pull**, **Push**, **Check**, and **Sync** controls in the Google Drive workspace with a pending changes list, per-file download, and a clear note explaining the safe conflict-copy rule.
+- Remote Google Drive vault discovery under `My Drive / SourisBoard` with a **Bring to this device** import dialog letting users choose the default `Documents/SourisBoard/<VaultName>` location or pick a custom folder.
+- Automatic reload of Notes, Drawings, and Canvases (and search index refresh for downloaded `.md` files) when Google Drive pulls files.
 - Delete action in Drawings and Canvases list panels (context menu, row actions menu, and `Delete` key when focused in the list).
 - VS Code-style keyboard shortcuts:
   - File explorers (Notes, Drawings, Canvases): `Ctrl+C`/`Ctrl+X`/`Ctrl+V` to copy, cut, and paste items between folders, plus `Delete` on focused items or folders.
@@ -17,6 +21,11 @@ The latest release is `1.0.0` (2026-12-13). The `Unreleased` section tracks chan
   - Notes editor: `Alt+ArrowUp`/`Alt+ArrowDown` (move block), `Ctrl+Shift+K` (delete block), and `Ctrl+D` (duplicate block).
   - Drawings: `Ctrl+S` (save) and `Ctrl+N` (new drawing).
   - Global navigation: `Ctrl+Shift+P` (Command Palette with `ArrowUp`/`ArrowDown` navigation), `Ctrl+,` (Settings), `Ctrl+Shift+E` (toggle active list panel), and `Ctrl+1`–`Ctrl+6` (switch sections).
+
+### Changed
+
+- Refactored `src-tauri/src/drive/` so `mod.rs` only declares submodules and re-exports `DriveManager`, separating DTOs/events (`dto.rs`), `DriveManager` (`manager.rs`), and Tauri commands (`commands.rs`).
+- Fixed duplicate keyboard listener in `App.tsx` so `Ctrl+\` toggles the sidebar reliably alongside all new VS Code-style shortcuts.
 
 ### Removed
 

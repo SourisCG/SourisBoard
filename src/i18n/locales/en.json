@@ -505,6 +505,22 @@
       "description": "Upload and download changes for the selected folders.",
       "now": "Sync now",
       "syncing": "Syncing…",
+      "pull": "Pull",
+      "push": "Push",
+      "check": "Check",
+      "downloadOne": "Download",
+      "pendingTitle": "Pending changes",
+      "pendingConflicts_one": "{{count}} conflict",
+      "pendingConflicts_other": "{{count}} conflicts",
+      "upToDate": "Everything is up to date with Google Drive.",
+      "safeConflictNote": "If a file changed both locally and on Drive, SourisBoard never overwrites it: it saves a conflict copy so you can choose what to keep.",
+      "directions": {
+        "download": "From Drive",
+        "upload": "To Drive",
+        "delete_local": "Remove local",
+        "delete_remote": "Remove remote",
+        "conflict": "Conflict"
+      },
       "connectFirst": "Connect Google Drive to start syncing.",
       "enableVaultFirst": "Confirm syncing this vault to My Drive / {{remote}} before running a sync.",
       "activity": "Last sync activity",
@@ -515,6 +531,28 @@
       "errors": "Errors",
       "progress": "{{done}} of {{total}}",
       "percent": "{{percent}}%"
+    },
+    "titlebar": {
+      "label": "Google Drive sync: {{incoming}} incoming, {{outgoing}} outgoing",
+      "sync": "Sync (Pull & Push)",
+      "pull": "Pull from Drive",
+      "push": "Push to Drive",
+      "check": "Check changes",
+      "openDrive": "Open Google Drive"
+    },
+    "remoteVaults": {
+      "title": "Vaults on Google Drive",
+      "description": "Vaults stored inside My Drive / SourisBoard. Bring any vault to this device and choose where to save it.",
+      "refresh": "Refresh",
+      "loading": "Checking Google Drive folders…",
+      "empty": "No vault folders found in My Drive / SourisBoard yet.",
+      "linked": "Linked on this device",
+      "bringHere": "Bring to this device",
+      "importTitle": "Save “{{name}}” on this device",
+      "importDescription": "Choose where to store this vault locally. By default, SourisBoard saves it inside Documents/SourisBoard.",
+      "useDefaultLocation": "Use default location",
+      "chooseFolder": "Choose folder…",
+      "importConfirm": "Download & open vault"
     },
     "vaultSync": {
       "promptTitle": "Sync “{{vault}}” to Google Drive?",
@@ -584,6 +622,9 @@
     "createCanvas": "Create canvas",
     "goToFavorites": "Go to Favorites",
     "goToTags": "Go to Tags",
+    "driveSync": "Google Drive: Sync now",
+    "drivePull": "Google Drive: Pull changes",
+    "drivePush": "Google Drive: Push changes",
     "openDrawingNamed": "Open drawing “{{title}}”",
     "openCanvasNamed": "Open canvas “{{title}}”",
     "empty": "No results for “{{query}}”."

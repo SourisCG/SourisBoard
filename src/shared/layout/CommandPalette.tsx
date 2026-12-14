@@ -3,10 +3,13 @@ import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   FilePlus2,
   LayoutDashboard,
   LoaderCircle,
   PenTool,
+  RefreshCw,
   Search,
   Star,
   Tag,
@@ -32,6 +35,9 @@ export interface CommandPaletteProps {
   onCreateDrawing: () => void;
   onCreateCanvas: () => void;
   onNavigate: (section: SidebarSection) => void;
+  onDriveSync?: () => void;
+  onDrivePull?: () => void;
+  onDrivePush?: () => void;
 }
 
 interface PaletteItem {
@@ -61,6 +67,9 @@ export function CommandPalette({
   onCreateDrawing,
   onCreateCanvas,
   onNavigate,
+  onDriveSync,
+  onDrivePull,
+  onDrivePush,
 }: CommandPaletteProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -182,6 +191,33 @@ export function CommandPalette({
         run: () => onNavigate("tags"),
       },
     );
+    if (onDriveSync) {
+      next.push({
+        id: "action:drive-sync",
+        label: t("commandPalette.driveSync"),
+        group: "actions",
+        icon: <RefreshCw aria-hidden="true" />,
+        run: onDriveSync,
+      });
+    }
+    if (onDrivePull) {
+      next.push({
+        id: "action:drive-pull",
+        label: t("commandPalette.drivePull"),
+        group: "actions",
+        icon: <ArrowDown aria-hidden="true" />,
+        run: onDrivePull,
+      });
+    }
+    if (onDrivePush) {
+      next.push({
+        id: "action:drive-push",
+        label: t("commandPalette.drivePush"),
+        group: "actions",
+        icon: <ArrowUp aria-hidden="true" />,
+        run: onDrivePush,
+      });
+    }
     return next;
   }, [
     notes,
@@ -194,6 +230,9 @@ export function CommandPalette({
     onCreateDrawing,
     onCreateCanvas,
     onNavigate,
+    onDriveSync,
+    onDrivePull,
+    onDrivePush,
     t,
   ]);
 

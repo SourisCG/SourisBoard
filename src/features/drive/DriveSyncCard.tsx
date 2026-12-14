@@ -4,8 +4,11 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
+  Download,
   GitMerge,
   RefreshCw,
+  Search,
   UploadCloud,
 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
@@ -13,6 +16,7 @@ import type {
   DriveDoneSummary,
   DriveProgress,
   DriveStatus,
+  DriveSyncPreview,
   DriveVaultSync,
 } from "@/features/drive/drive";
 import { DriveCard } from "@/features/drive/DriveCard";
@@ -24,10 +28,17 @@ export interface DriveSyncCardProps {
   savingVaultSync?: boolean;
   progress: DriveProgress | null;
   activity: DriveDoneSummary | null;
+  preview?: DriveSyncPreview | null;
+  checking?: boolean;
+  downloadingPath?: string | null;
   syncing: boolean;
   offline: boolean;
   locale: string;
   onSync: () => void;
+  onPull?: () => void;
+  onPush?: () => void;
+  onCheck?: () => void;
+  onDownloadFile?: (path: string) => void;
   onToggleVaultSync?: (enabled: boolean) => void;
   className?: string;
 }
@@ -74,10 +85,17 @@ export function DriveSyncCard({
   savingVaultSync = false,
   progress,
   activity,
+  preview,
+  checking = false,
+  downloadingPath = null,
   syncing,
   offline,
   locale,
   onSync,
+  onPull,
+  onPush,
+  onCheck,
+  onDownloadFile,
   onToggleVaultSync,
   className,
 }: DriveSyncCardProps) {
@@ -118,6 +136,44 @@ export function DriveSyncCard({
               {t("drive.vaultSync.disable")}
             </Button>
           ) : null}
+          {onCheck ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Search aria-hidden="true" />}
+              loading={checking}
+              disabled={!connected || !vaultEnabled || busy || offline}
+              onClick={onCheck}
+            >
+              {t("drive.sync.check")}
+            </Button>
+          ) : null}
+          {onPull ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<ArrowDown aria-hidden="true" />}
+              disabled={!connected || !vaultEnabled || busy || offline}
+              onClick={onPull}
+            >
+              {preview && preview.incoming > 0
+                ? `${t("drive.sync.pull")} (${formatter.format(preview.incoming)})`
+                : t("drive.sync.pull")}
+            </Button>
+          ) : null}
+          {onPush ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<ArrowUp aria-hidden="true" />}
+              disabled={!connected || !vaultEnabled || busy || offline}
+              onClick={onPush}
+            >
+              {preview && preview.outgoing > 0
+                ? `${t("drive.sync.push")} (${formatter.format(preview.outgoing)})`
+                : t("drive.sync.push")}
+            </Button>
+          ) : null}
           <Button
             size="sm"
             icon={<RefreshCw aria-hidden="true" />}
@@ -144,6 +200,72 @@ export function DriveSyncCard({
             remote: vaultSync.remoteFolderPath,
           })}
         </p>
+      ) : null}
+
+      <p className={styles.hint}>{t("drive.sync.safeConflictNote")}</p>
+
+      {connected && vaultEnabled && preview ? (
+        <div className={styles.previewBlock}>
+          <div className={styles.previewHeader}>
+            <span className={styles.sectionLabel}>{t("drive.sync.pendingTitle")}</span>
+            <span className={styles.previewSummary}>
+              <span>
+                {preview.incoming}↓ {preview.outgoing}↑
+              </span>
+              {preview.conflicts > 0 ? (
+                <span>
+                  · {t("drive.sync.pendingConflicts", { count: preview.conflicts })}
+                </span>
+              ) : null}
+            </span>
+          </div>
+          {preview.items.length === 0 ? (
+            <span className={styles.muted}>
+              <CheckCircle2
+                aria-hidden="true"
+                style={{ width: 14, height: 14, verticalAlign: "-2px", marginRight: 6 }}
+              />
+              {t("drive.sync.upToDate")}
+            </span>
+          ) : (
+            <ul className={styles.previewList} aria-label={t("drive.sync.pendingTitle")}>
+              {preview.items.map((item) => {
+                const canDownload =
+                  Boolean(onDownloadFile) &&
+                  (item.direction === "download" || item.direction === "conflict");
+                return (
+                  <li key={`${item.direction}:${item.path}`} className={styles.previewItem}>
+                    {item.direction === "upload" || item.direction === "delete_remote" ? (
+                      <ArrowUp aria-hidden="true" />
+                    ) : item.direction === "conflict" ? (
+                      <GitMerge aria-hidden="true" />
+                    ) : (
+                      <ArrowDown aria-hidden="true" />
+                    )}
+                    <span className={styles.previewPath} title={item.path}>
+                      {item.path}
+                    </span>
+                    <span className={styles.hint}>
+                      {t(`drive.sync.directions.${item.direction}`)}
+                    </span>
+                    {canDownload ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Download aria-hidden="true" />}
+                        loading={downloadingPath === item.path}
+                        disabled={busy || offline || Boolean(downloadingPath)}
+                        onClick={() => onDownloadFile?.(item.path)}
+                      >
+                        {t("drive.sync.downloadOne")}
+                      </Button>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       ) : null}
 
       {busy || progress ? (

@@ -52,7 +52,14 @@ import {
 } from "@/shared/documents/documents";
 import { noteErrorKey, notesApi, type NoteSummary } from "@/features/notes/notes";
 import { hydrateCollabSettingsFromBackend } from "@/features/drawings/collabSettings";
-import { driveApi, subscribeToDriveEvents, type DriveStatus } from "@/features/drive/drive";
+import {
+  driveApi,
+  driveErrorKey,
+  subscribeToDriveEvents,
+  type DriveStatus,
+  type DriveSyncPreview,
+  type DriveVaultSync,
+} from "@/features/drive/drive";
 import { LoaderCircle, X } from "lucide-react";
 import { cx } from "@/shared/lib/cx";
 import { useMediaQuery } from "@/shared/hooks/useMediaQuery";
@@ -128,6 +135,13 @@ export function App() {
   const [mountedSections, setMountedSections] = useState<SidebarSection[]>(["notes"]);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [driveStatus, setDriveStatus] = useState<DriveStatus | null>(null);
+  const [driveVaultSync, setDriveVaultSync] = useState<DriveVaultSync | null>(null);
+  const [drivePreview, setDrivePreview] = useState<DriveSyncPreview | null>(null);
+  const [driveChecking, setDriveChecking] = useState(false);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [online, setOnline] = useState(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
   const isNarrow = useMediaQuery("(max-width: 900px)");
   const [newNoteRequest, setNewNoteRequest] = useState(0);
   const [newDrawingRequest, setNewDrawingRequest] = useState(0);
@@ -260,6 +274,34 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const updateOnline = () => setOnline(navigator.onLine);
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+    return () => {
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("offline", updateOnline);
+    };
+  }, []);
+
+  const checkDrivePreview = useCallback(async () => {
+    if (!isTauri || !activeVault || !driveStatus?.connected || !driveVaultSync?.enabled) {
+      return;
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return;
+    }
+    setDriveChecking(true);
+    try {
+      const next = await driveApi.previewSync();
+      setDrivePreview(next);
+    } catch {
+      // Keep the previous indicator state when a background check fails.
+    } finally {
+      setDriveChecking(false);
+    }
+  }, [activeVault, driveStatus?.connected, driveVaultSync?.enabled]);
+
+  useEffect(() => {
     if (!isTauri) {
       return;
     }
@@ -274,9 +316,23 @@ export function App() {
           }
         })
         .catch(() => undefined);
+      if (activeVault) {
+        void driveApi
+          .getVaultSync()
+          .then((vaultSync) => {
+            if (!disposed) {
+              setDriveVaultSync(vaultSync);
+            }
+          })
+          .catch(() => undefined);
+      }
+    };
+    const onDone = () => {
+      refresh();
+      void checkDrivePreview();
     };
     refresh();
-    void subscribeToDriveEvents({ onDone: refresh, onError: refresh }).then(
+    void subscribeToDriveEvents({ onDone, onError: refresh }).then(
       (stop) => {
         if (disposed) {
           stop();
@@ -289,7 +345,84 @@ export function App() {
       disposed = true;
       unsubscribe?.();
     };
-  }, []);
+  }, [activeVault, checkDrivePreview]);
+
+  useEffect(() => {
+    if (!isTauri || !activeVault || !driveStatus?.connected) {
+      setDriveVaultSync(null);
+      setDrivePreview(null);
+      return;
+    }
+    let cancelled = false;
+    void driveApi
+      .getVaultSync()
+      .then((next) => {
+        if (!cancelled) {
+          setDriveVaultSync(next);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDriveVaultSync(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeVault, driveStatus?.connected]);
+
+  useEffect(() => {
+    if (!isTauri || !activeVault || !driveStatus?.connected || !driveVaultSync?.enabled) {
+      setDrivePreview(null);
+      return;
+    }
+    void checkDrivePreview();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void checkDrivePreview();
+      }
+    }, 180_000);
+    return () => window.clearInterval(intervalId);
+  }, [activeVault, checkDrivePreview, driveStatus?.connected, driveVaultSync?.enabled]);
+
+  useEffect(() => {
+    if (!isTauri || !activeVault || !driveStatus?.connected || !driveVaultSync?.enabled) {
+      return;
+    }
+    let disposed = false;
+    let timer: number | null = null;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen("vault://changed", () => {
+          if (disposed) {
+            return;
+          }
+          if (timer !== null) {
+            window.clearTimeout(timer);
+          }
+          timer = window.setTimeout(() => {
+            timer = null;
+            void checkDrivePreview();
+          }, 5000);
+        }),
+      )
+      .then((stop) => {
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+      unlisten?.();
+    };
+  }, [activeVault, checkDrivePreview, driveStatus?.connected, driveVaultSync?.enabled]);
 
   useEffect(() => {
     if (isNarrow) {
@@ -616,59 +749,6 @@ export function App() {
     return () => document.removeEventListener("keydown", handler);
   }, [activeVault, handleNavigate, section]);
 
-  useEffect(() => {
-    const sectionByDigit: Record<string, SidebarSection> = {
-      "1": "notes",
-      "2": "drawings",
-      "3": "canvases",
-      "4": "graph",
-      "5": "favorites",
-      "6": "drive",
-    };
-
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
-        return;
-      }
-      if (!event.shiftKey && (event.key === "\\" || event.code === "Backslash")) {
-        event.preventDefault();
-        setSidebarHidden((value) => !value);
-        return;
-      }
-      if (hasOpenDialog()) {
-        return;
-      }
-      if (!event.shiftKey && event.key === ",") {
-        event.preventDefault();
-        setSettingsOpen(true);
-        return;
-      }
-      if (!activeVault) {
-        return;
-      }
-      if (event.shiftKey && event.key.toLowerCase() === "e") {
-        event.preventDefault();
-        if (section === "notes") {
-          notesRef.current?.toggleListPanel?.();
-        } else if (section === "drawings") {
-          drawingsRef.current?.toggleListPanel?.();
-        } else if (section === "canvases") {
-          canvasesRef.current?.toggleListPanel?.();
-        }
-        return;
-      }
-      if (!event.shiftKey && event.key in sectionByDigit) {
-        const targetSection = sectionByDigit[event.key];
-        if (targetSection) {
-          event.preventDefault();
-          handleNavigate(targetSection);
-        }
-      }
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [activeVault, handleNavigate, section]);
-
   const handleNewNote = useCallback(() => {
     void (async () => {
       if (section === "notes") {
@@ -797,8 +877,67 @@ export function App() {
     })();
   }, [flushSection, section]);
 
+  const runDriveSyncAction = useCallback(
+    async (kind: "sync" | "pull" | "push") => {
+      if (!activeVault || driveBusy) {
+        return;
+      }
+      setDriveBusy(true);
+      setError(null);
+      try {
+        if (!(await flushSection(section))) {
+          return;
+        }
+        const status =
+          kind === "pull"
+            ? await driveApi.pullNow()
+            : kind === "push"
+              ? await driveApi.pushNow()
+              : await driveApi.syncNow();
+        setDriveStatus(status);
+        await checkDrivePreview();
+      } catch (cause) {
+        setError(driveErrorKey(cause));
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    [activeVault, checkDrivePreview, driveBusy, flushSection, section],
+  );
+
+  const handleVaultImported = useCallback((vault: VaultSummary) => {
+    setActiveVault(vault);
+    setVaults((current) => upsertVault(current, vault));
+    setSection("notes");
+  }, []);
+
   const noticeIsError = Boolean(activeVault && error);
   const noticeVisible = Boolean(successKey || noticeIsError);
+  const titleBarDriveSync =
+    activeVault && driveStatus?.connected && driveVaultSync?.enabled
+      ? {
+          incoming: drivePreview?.incoming ?? 0,
+          outgoing: drivePreview?.outgoing ?? 0,
+          conflicts: drivePreview?.conflicts ?? 0,
+          hasError: Boolean(driveStatus.error),
+          syncing: driveBusy || Boolean(driveStatus.syncing),
+          checking: driveChecking,
+          offline: !online,
+          onSync: () => {
+            void runDriveSyncAction("sync");
+          },
+          onPull: () => {
+            void runDriveSyncAction("pull");
+          },
+          onPush: () => {
+            void runDriveSyncAction("push");
+          },
+          onCheck: () => {
+            void checkDrivePreview();
+          },
+          onOpenDrive: () => handleNavigate("drive"),
+        }
+      : null;
 
   return (
     <div className={styles.app}>
@@ -808,6 +947,7 @@ export function App() {
         onToggleSidebar={() => setSidebarHidden(false)}
         onOpenVaults={!isLab && !booting ? () => setVaultsOpen(true) : undefined}
         vaultCount={vaults.length}
+        driveSync={titleBarDriveSync}
       />
       {noticeVisible ? (
         <div
@@ -964,7 +1104,12 @@ export function App() {
                 }
               >
                 {section === "drive" ? (
-                  <DriveWorkspace key={`${activeVault.id}:${activeVault.path}`} />
+                  <DriveWorkspace
+                    key={`${activeVault.id}:${activeVault.path}`}
+                    onVaultImported={handleVaultImported}
+                    onVaultSyncChanged={setDriveVaultSync}
+                    onStatusChanged={setDriveStatus}
+                  />
                 ) : section === "graph" ? (
                   <GraphWorkspace
                     key={`${activeVault.id}:${activeVault.path}`}
@@ -1059,6 +1204,27 @@ export function App() {
         onCreateDrawing={handlePaletteCreateDrawing}
         onCreateCanvas={handlePaletteCreateCanvas}
         onNavigate={handleNavigate}
+        onDriveSync={
+          titleBarDriveSync
+            ? () => {
+                void runDriveSyncAction("sync");
+              }
+            : undefined
+        }
+        onDrivePull={
+          titleBarDriveSync
+            ? () => {
+                void runDriveSyncAction("pull");
+              }
+            : undefined
+        }
+        onDrivePush={
+          titleBarDriveSync
+            ? () => {
+                void runDriveSyncAction("push");
+              }
+            : undefined
+        }
       />
     </div>
   );

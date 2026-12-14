@@ -79,8 +79,115 @@
 .titleActions {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   flex: none;
   padding-right: var(--space-2);
+}
+
+.driveSyncButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+.driveSyncButton:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.driveSyncPending {
+  border-color: color-mix(in srgb, var(--action) 38%, var(--border-subtle));
+  color: var(--text-primary);
+}
+
+.driveSyncConflict {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border-subtle));
+  color: var(--warning);
+}
+
+.driveSyncButton svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.driveSyncSpinning {
+  animation: driveSpin 1s linear infinite;
+}
+
+.driveMenu {
+  z-index: var(--z-modal);
+  min-width: 220px;
+  padding: var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lg);
+}
+
+.driveMenuItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: default;
+  user-select: none;
+  outline: none;
+}
+
+.driveMenuItem svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.driveMenuItem[data-highlighted] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.driveMenuItem[data-disabled] {
+  opacity: 0.5;
+}
+
+.driveMenuCount {
+  margin-left: auto;
+  padding-left: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-tertiary);
+}
+
+.driveMenuSeparator {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--border-subtle);
+}
+
+@keyframes driveSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .vaultsButton {
@@ -141,7 +248,8 @@
 @media (max-width: 640px) {
   .separator,
   .vaultName,
-  .vaultsLabel {
+  .vaultsLabel,
+  .driveSyncCounts {
     display: none;
   }
 

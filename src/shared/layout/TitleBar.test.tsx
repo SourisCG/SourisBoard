@@ -89,4 +89,108 @@ describe("TitleBar", () => {
     await user.click(vaultsBtn);
     expect(onOpenVaults).toHaveBeenCalledTimes(1);
   });
+
+  it("renders the VS Code-style Drive sync indicator pill and menu actions", async () => {
+    const user = userEvent.setup();
+    const onSync = vi.fn();
+    const onPull = vi.fn();
+    const onPush = vi.fn();
+    const onCheck = vi.fn();
+    const onOpenDrive = vi.fn();
+
+    render(
+      <TitleBar
+        vaultName="Personal"
+        driveSync={{
+          incoming: 2,
+          outgoing: 1,
+          conflicts: 0,
+          syncing: false,
+          checking: false,
+          offline: false,
+          onSync,
+          onPull,
+          onPush,
+          onCheck,
+          onOpenDrive,
+        }}
+      />,
+    );
+
+    const pill = screen.getByRole("button", {
+      name: "Google Drive sync: 2 incoming, 1 outgoing",
+    });
+    expect(pill).toHaveTextContent("2↓ 1↑");
+    expect(pill.closest("[data-tauri-drag-region]")).toBeNull();
+
+    await user.click(pill);
+    await user.click(await screen.findByRole("menuitem", { name: /Pull from Drive/ }));
+    expect(onPull).toHaveBeenCalledTimes(1);
+
+    await user.click(pill);
+    await user.click(await screen.findByRole("menuitem", { name: /Push to Drive/ }));
+    expect(onPush).toHaveBeenCalledTimes(1);
+
+    await user.click(pill);
+    await user.click(await screen.findByRole("menuitem", { name: /Sync \(Pull & Push\)/ }));
+    expect(onSync).toHaveBeenCalledTimes(1);
+
+    await user.click(pill);
+    await user.click(await screen.findByRole("menuitem", { name: /Check changes/ }));
+    expect(onCheck).toHaveBeenCalledTimes(1);
+
+    await user.click(pill);
+    await user.click(await screen.findByRole("menuitem", { name: /Open Google Drive/ }));
+    expect(onOpenDrive).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the Drive sync pill as alert when hasError is true or conflicts exist", () => {
+    const { rerender } = render(
+      <TitleBar
+        vaultName="Personal"
+        driveSync={{
+          incoming: 0,
+          outgoing: 0,
+          conflicts: 0,
+          hasError: true,
+          syncing: false,
+          checking: false,
+          offline: false,
+          onSync: vi.fn(),
+          onPull: vi.fn(),
+          onPush: vi.fn(),
+          onCheck: vi.fn(),
+          onOpenDrive: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Google Drive sync: 0 incoming, 0 outgoing" }),
+    ).toHaveAttribute("data-state", "alert");
+
+    rerender(
+      <TitleBar
+        vaultName="Personal"
+        driveSync={{
+          incoming: 0,
+          outgoing: 0,
+          conflicts: 1,
+          hasError: false,
+          syncing: false,
+          checking: false,
+          offline: false,
+          onSync: vi.fn(),
+          onPull: vi.fn(),
+          onPush: vi.fn(),
+          onCheck: vi.fn(),
+          onOpenDrive: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Google Drive sync: 0 incoming, 0 outgoing" }),
+    ).toHaveAttribute("data-state", "alert");
+  });
 });

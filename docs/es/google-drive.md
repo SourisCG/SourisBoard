@@ -150,10 +150,14 @@ Los conflictos sin resolver se listan en el espacio de Drive. Resuélvelos antes
 
 1. Conecta Drive.
 2. Elige y guarda las carpetas.
-3. Selecciona **Sincronizar ahora**.
-4. Observa las fases de progreso: escaneo, comparación, subida, descarga, borrado y finalización.
-5. Revisa los recuentos de subidos, descargados, conflictos y errores.
-6. Abre la tarjeta de conflictos y resuelve lo que aparezca.
+3. Usa el indicador de sincronización estilo VS Code (`↻ 0↓ 1↑`) en la barra superior o abre la sección **Drive** para **Comprobar**, **Traer (Pull)**, **Subir (Push)** o **Sincronizar ahora**.
+4. Revisa la lista de **Cambios pendientes** para ver archivos por bajar (`↓`), por subir (`↑`) y conflictos, o descarga archivos individuales directamente.
+5. Observa las fases de progreso: escaneo, comparación, subida, descarga, borrado y finalización.
+6. Revisa los recuentos de subidos, descargados, conflictos y errores, y resuelve cualquier copia de conflicto en la tarjeta de conflictos.
+
+Cuando un vault tiene la sincronización activada, SourisBoard comprueba los cambios pendientes en segundo plano al abrir el vault, tras guardar archivos locales y periódicamente mientras la ventana está visible, sin modificar archivos automáticamente hasta que pulses **Traer**, **Subir** o **Sincronizar**.
+
+También puedes traer un vault existente desde `Mi unidad / SourisBoard / ...` a otro equipo desde la tarjeta **Vaults en Google Drive**: elige la ubicación predeterminada (`Documentos/SourisBoard`) o una carpeta personalizada, y SourisBoard lo crea, vincula, descarga y abre.
 
 Solo se ejecuta una sincronización o resolución de conflicto a la vez. Iniciar otra mientras hay una activa devuelve `sync_in_progress`. Si un archivo falla, la ejecución continúa e informa de un recuento de errores; el último código de error aparece en el estado.
 

@@ -16,6 +16,7 @@ import { DriveCard } from "@/features/drive/DriveCard";
 import { DriveStorageCard } from "@/features/drive/DriveStorageCard";
 import { DriveSelectionCard } from "@/features/drive/DriveSelectionCard";
 import { DriveSyncCard } from "@/features/drive/DriveSyncCard";
+import { DriveRemoteVaultsCard } from "@/features/drive/DriveRemoteVaultsCard";
 import {
   DriveConflictsCard,
   type DriveConflictResolver,
@@ -29,12 +30,20 @@ import {
   type DriveConflictResolution,
   type DriveDoneSummary,
   type DriveProgress,
+  type DriveRemoteVault,
   type DriveSettings,
   type DriveStatus,
+  type DriveSyncPreview,
   type DriveVaultSync,
 } from "@/features/drive/drive";
-import { isTauri } from "@/shared/lib/tauri";
+import { isTauri, type VaultSummary } from "@/shared/lib/tauri";
 import styles from "@/features/drive/DriveWorkspace.module.css";
+
+export interface DriveWorkspaceProps {
+  onVaultImported?: (vault: VaultSummary) => void;
+  onVaultSyncChanged?: (vaultSync: DriveVaultSync) => void;
+  onStatusChanged?: (status: DriveStatus) => void;
+}
 
 function useOnlineStatus(): boolean {
   const [online, setOnline] = useState(() =>
@@ -54,7 +63,11 @@ function useOnlineStatus(): boolean {
   return online;
 }
 
-export function DriveWorkspace() {
+export function DriveWorkspace({
+  onVaultImported,
+  onVaultSyncChanged,
+  onStatusChanged,
+}: DriveWorkspaceProps = {}) {
   const { t, i18n } = useTranslation();
   const online = useOnlineStatus();
   const locale = i18n.resolvedLanguage?.startsWith("es") ? "es-ES" : "en";
@@ -79,6 +92,11 @@ export function DriveWorkspace() {
   const [savingVaultSync, setSavingVaultSync] = useState(false);
   const [localOnlyDismissed, setLocalOnlyDismissed] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [preview, setPreview] = useState<DriveSyncPreview | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
+  const [remoteVaults, setRemoteVaults] = useState<DriveRemoteVault[]>([]);
+  const [remoteVaultsLoading, setRemoteVaultsLoading] = useState(false);
   const [resolving, setResolving] = useState<DriveConflictResolver | null>(null);
 
   const refreshConflicts = useCallback(async () => {
@@ -104,8 +122,39 @@ export function DriveWorkspace() {
     try {
       const next = await driveApi.getStatus();
       setStatus(next);
+      onStatusChanged?.(next);
     } catch (cause) {
       setErrorKey(driveErrorKey(cause));
+    }
+  }, [onStatusChanged]);
+
+  const refreshPreview = useCallback(async () => {
+    if (!isTauri || typeof driveApi.previewSync !== "function") {
+      return;
+    }
+    setChecking(true);
+    try {
+      const next = await driveApi.previewSync();
+      setPreview(next);
+    } catch {
+      // Ignore preview failures when vault sync is disabled or offline.
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
+  const refreshRemoteVaults = useCallback(async () => {
+    if (!isTauri || typeof driveApi.listRemoteVaults !== "function") {
+      return;
+    }
+    setRemoteVaultsLoading(true);
+    try {
+      const next = await driveApi.listRemoteVaults();
+      setRemoteVaults(next);
+    } catch {
+      // Non-blocking: remote vault listing can be retried.
+    } finally {
+      setRemoteVaultsLoading(false);
     }
   }, []);
 
@@ -141,6 +190,7 @@ export function DriveWorkspace() {
 
     if (statusResult.status === "fulfilled") {
       setStatus(statusResult.value);
+      onStatusChanged?.(statusResult.value);
     } else {
       firstError ??= statusResult.reason;
     }
@@ -164,6 +214,7 @@ export function DriveWorkspace() {
     if (vaultSyncResult.status === "fulfilled") {
       setVaultSync(vaultSyncResult.value);
       setLocalOnlyDismissed(false);
+      onVaultSyncChanged?.(vaultSyncResult.value);
     }
 
     if (firstError !== null) {
@@ -171,7 +222,17 @@ export function DriveWorkspace() {
     }
     setConflictsLoading(false);
     setLoading(false);
-  }, []);
+
+    if (
+      statusResult.status === "fulfilled" &&
+      statusResult.value.connected
+    ) {
+      void refreshRemoteVaults();
+      if (vaultSyncResult.status === "fulfilled" && vaultSyncResult.value.enabled) {
+        void refreshPreview();
+      }
+    }
+  }, [onStatusChanged, onVaultSyncChanged, refreshPreview, refreshRemoteVaults]);
 
   useEffect(() => {
     void loadAll();
@@ -204,6 +265,7 @@ export function DriveWorkspace() {
         setStatus((current) => (current ? { ...current, syncing: false } : current));
         void refreshStatus();
         void refreshConflicts();
+        void refreshPreview();
       },
       onError: (payload) => {
         setErrorKey(driveErrorKey(payload));
@@ -222,7 +284,7 @@ export function DriveWorkspace() {
       disposed = true;
       unsubscribe?.();
     };
-  }, [refreshConflicts, refreshStatus]);
+  }, [refreshConflicts, refreshPreview, refreshStatus]);
 
   const handleConnect = async () => {
     setConnecting(true);
@@ -230,6 +292,7 @@ export function DriveWorkspace() {
     try {
       const next = await driveApi.connect();
       setStatus(next);
+      onStatusChanged?.(next);
       if (next.error) {
         setErrorKey(driveErrorKey(next.error));
       }
@@ -238,8 +301,13 @@ export function DriveWorkspace() {
         .then((nextVaultSync) => {
           setVaultSync(nextVaultSync);
           setLocalOnlyDismissed(false);
+          onVaultSyncChanged?.(nextVaultSync);
+          if (nextVaultSync.enabled) {
+            void refreshPreview();
+          }
         })
         .catch(() => undefined);
+      void refreshRemoteVaults();
       void refreshConflicts();
     } catch (cause) {
       setErrorKey(driveErrorKey(cause));
@@ -254,7 +322,7 @@ export function DriveWorkspace() {
     try {
       await driveApi.disconnect();
       setProgress(null);
-      setStatus({
+      const disconnectedStatus: DriveStatus = {
         connected: false,
         email: null,
         quotaUsed: null,
@@ -262,7 +330,9 @@ export function DriveWorkspace() {
         lastSyncAt: null,
         syncing: false,
         error: null,
-      });
+      };
+      setStatus(disconnectedStatus);
+      onStatusChanged?.(disconnectedStatus);
       await refreshStatus();
     } catch (cause) {
       setErrorKey(driveErrorKey(cause));
@@ -329,6 +399,12 @@ export function DriveWorkspace() {
       const next = await driveApi.setVaultSync(enabled);
       setVaultSync(next);
       setLocalOnlyDismissed(!enabled);
+      onVaultSyncChanged?.(next);
+      if (enabled) {
+        void refreshPreview();
+      } else {
+        setPreview(null);
+      }
     } catch (cause) {
       setErrorKey(driveErrorKey(cause));
     } finally {
@@ -344,10 +420,70 @@ export function DriveWorkspace() {
       await driveApi.syncNow();
       await refreshStatus();
       await refreshConflicts();
+      await refreshPreview();
     } catch (cause) {
       setErrorKey(driveErrorKey(cause));
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handlePull = async () => {
+    setSyncing(true);
+    setErrorKey(null);
+    setProgress(null);
+    try {
+      await driveApi.pullNow();
+      await refreshStatus();
+      await refreshConflicts();
+      await refreshPreview();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handlePush = async () => {
+    setSyncing(true);
+    setErrorKey(null);
+    setProgress(null);
+    try {
+      await driveApi.pushNow();
+      await refreshStatus();
+      await refreshConflicts();
+      await refreshPreview();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleDownloadFile = async (path: string) => {
+    setDownloadingPath(path);
+    setErrorKey(null);
+    try {
+      await driveApi.downloadFile(path);
+      await refreshStatus();
+      await refreshConflicts();
+      await refreshPreview();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+    } finally {
+      setDownloadingPath(null);
+    }
+  };
+
+  const handleImportVault = async (vault: DriveRemoteVault, localPath: string) => {
+    setErrorKey(null);
+    try {
+      const imported = await driveApi.importVault(vault.id, vault.name, localPath);
+      onVaultImported?.(imported);
+      await refreshRemoteVaults();
+    } catch (cause) {
+      setErrorKey(driveErrorKey(cause));
+      throw cause;
     }
   };
 
@@ -537,15 +673,42 @@ export function DriveWorkspace() {
                 savingVaultSync={savingVaultSync}
                 progress={progress}
                 activity={activity}
+                preview={preview}
+                checking={checking}
+                downloadingPath={downloadingPath}
                 syncing={syncing}
                 offline={!online}
                 locale={locale}
                 onSync={() => {
                   void handleSync();
                 }}
+                onPull={() => {
+                  void handlePull();
+                }}
+                onPush={() => {
+                  void handlePush();
+                }}
+                onCheck={() => {
+                  void refreshPreview();
+                }}
+                onDownloadFile={(path) => {
+                  void handleDownloadFile(path);
+                }}
                 onToggleVaultSync={(enabled) => {
                   void handleSetVaultSync(enabled);
                 }}
+              />
+
+              <DriveRemoteVaultsCard
+                className={styles.wide}
+                connected={Boolean(status?.connected)}
+                remoteVaults={remoteVaults}
+                loading={remoteVaultsLoading}
+                offline={!online}
+                onRefresh={() => {
+                  void refreshRemoteVaults();
+                }}
+                onImport={handleImportVault}
               />
 
               <DriveConflictsCard
