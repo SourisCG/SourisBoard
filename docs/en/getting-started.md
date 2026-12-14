@@ -140,7 +140,7 @@ pnpm --dir infra/cloudflare test
 - **OS keychain:** Google Drive access and refresh tokens, under the `sourisboard-drive` service.
 - **Browser local storage:** theme, language, collaboration identity, collaboration server, and a cached copy of the Drive client ID.
 
-The exact platform directories are resolved by Tauri for the `com.sourisboard.desktop` application identifier. They are outside the vault and must be protected like user content.
+The exact platform directories are resolved by Tauri for the `sourisboard.souriscg.dev` application identifier. They are outside the vault and must be protected like user content.
 
 ## Troubleshooting
 

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.sourisboard.desktop</id>
+  <id>sourisboard.souriscg.dev</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <developer>
     <name>SourisBoard Contributors</name>
-    <id>com.sourisboard</id>
+    <id>dev.souriscg</id>
   </developer>
   <name>SourisBoard</name>
   <summary>Local-first Markdown notes, Excalidraw drawings, and canvases</summary>

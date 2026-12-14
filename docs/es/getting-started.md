@@ -140,7 +140,7 @@ pnpm --dir infra/cloudflare test
 - **Llavero del sistema operativo:** tokens de acceso y refresco de Google Drive, bajo el servicio `sourisboard-drive`.
 - **Almacenamiento local del navegador:** tema, idioma, identidad de colaboración, servidor de colaboración y una copia en caché del ID de cliente de Drive.
 
-Tauri resuelve los directorios exactos de cada plataforma para el identificador de aplicación `com.sourisboard.desktop`. Están fuera del vault y deben protegerse como contenido del usuario.
+Tauri resuelve los directorios exactos de cada plataforma para el identificador de aplicación `sourisboard.souriscg.dev`. Están fuera del vault y deben protegerse como contenido del usuario.
 
 ## Resolución de problemas
 
