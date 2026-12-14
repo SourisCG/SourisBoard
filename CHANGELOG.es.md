@@ -4,9 +4,11 @@ Todos los cambios notables de SourisBoard se documentan en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto pretende usar [Versionado Semántico](https://semver.org/lang/es/) cuando existan versiones publicadas.
 
-La última versión publicada es `1.0.0` (2026-12-13). La sección `Unreleased` refleja los cambios posteriores a esa versión.
+La última versión publicada es `1.1.0` (2026-12-14). La sección `Unreleased` refleja los cambios posteriores a esa versión.
 
 ## [Unreleased]
+
+## [1.1.0] - 2026-12-14
 
 ### Añadido
 

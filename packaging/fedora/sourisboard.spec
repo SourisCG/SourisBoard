@@ -74,5 +74,8 @@ install -Dm644 %{SOURCE2} \
 %{_datadir}/icons/hicolor/*/apps/*
 
 %changelog
+* Mon Dec 14 2026 SourisBoard Contributors <noreply@souriscg.dev> - 1.1.0-1
+- Release 1.1.0
+
 * Sun Dec 13 2026 SourisBoard Contributors <noreply@souriscg.dev> - 1.0.0-1
 - Release 1.0.0

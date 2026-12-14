@@ -6,10 +6,10 @@ This page describes the test strategy, the exact commands, expected outcomes, an
 
 ## Status
 
-The repository has automated tests for the web frontend, the Rust workspace, the Cloudflare Worker protocol, and the desktop/share pages. At the time of the `v1.0.0` release:
+The repository has automated tests for the web frontend, the Rust workspace, the Cloudflare Worker protocol, and the desktop/share pages. At the time of the `v1.1.0` release:
 
-- `pnpm test`: 601 frontend tests pass across 55 files.
-- `cargo test --workspace --locked`: 506 Rust tests pass.
+- `pnpm test`: 613 frontend tests pass across 55 files.
+- `cargo test --workspace --locked`: 510 Rust tests pass.
 - `pnpm --dir infra/cloudflare test`: 46 Worker protocol tests pass.
 - `pnpm test:e2e`: 14 Playwright tests pass; the live collaboration test is skipped without a relay.
 - `pnpm test:a11y`: 10 accessibility tests pass.
